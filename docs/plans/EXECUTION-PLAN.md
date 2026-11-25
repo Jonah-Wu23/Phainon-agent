@@ -8,8 +8,8 @@
 
 | 阶段 | 代号 | 核心目标 | 解锁前提 |
 | :--- | :--- | :--- | :--- |
-| **Phase 0** | 关键假设验证（Spike） | 实机验证桌面版 DSH 生态复用 + SDK JSON-RPC 驱动 + 审批回调 | 仓库初始化完成（当前） |
-| **Phase 1** | 底座净化、白厄人格内核与双驱动换心 | 迁移 HSR 主壳与 Python Sidecar，内置白厄双时间线人格与分层世界书，落地 `DshSdkDriver` + `AcpDriver` | Phase 0 Spike 通过 |
+| **Phase 0** | 关键假设验证（Spike） | ✅ **已实机验证通过**（桌面 DSH `0.2.2-rc.3` + 订阅插件 `0.80.4` + SDK 握手 `0.0.1` + 真实工具/子代理/审批闭环） | 仓库初始化完成 |
+| **Phase 1** | 底座净化、白厄人格内核与双驱动换心 | 迁移 HSR 主壳与 Python Sidecar，内置白厄双时间线人格与分层世界书，权限对齐 DSH 原生四档（含 `auto-review`），落地 `DshSdkDriver` + `AcpDriver` | Phase 0 Spike 通过（当前解锁） |
 | **Phase 2** | 白厄前端视觉重塑、角色包与订阅中心 | 落地白厄三套原生主题与奥赫玛 UI 视觉系统、`CharacterBundle`（酒馆卡+MMD+像素）与三通道模型订阅中心 | Phase 1 真机联调通过 |
 | **Phase 3** | 聊天模式 3D 视觉窗 (`stage-3d`) | 抽离 Anima Three.js/R3F MMD 引擎进无边框独立窗，打通三大光影预设、通用 PMX 自动取景、触摸/注视/口型与换装 | Phase 2 角色资产协议就绪 |
 | **Phase 4** | 协作模式像素工坊 (`stage-pixel`) | 构建 PixiJS「奥赫玛阳光工坊」像素室，实现白厄与古代机械状态演出、生活彩蛋（麦穗/吉他/鉴宝）、子代理分身与审批举牌 | Phase 1 统一事件流就绪（可与 Phase 3 并行） |
@@ -18,37 +18,30 @@
 
 ---
 
-## Phase 0：桌面版 DSH 集成实机 Spike（阻塞门禁，预计 1–2 天）
+## Phase 0：桌面版 DSH 集成实机 Spike（✅ 已实机验收通过）
 
-> **目标**：用最小可运行脚本真实验证 ADR-001 的头号假设 **H1**，在编写任何业务代码前扫清所有未知风险。
+> **结论**：头号假设 **H1 已在真机实网证成**。Python 经 `ELECTRON_RUN_AS_NODE=1` 拉起桌面版 `DeepSeek Harness.exe` 内嵌 `0.2.2-rc.3` SDK 运行时，零重复登录列举 8 个 Provider 共 33 个模型（含 `codex-chatgpt: 5`、`relayone: 2`、`factory-g: 17` 等），完成真实 `read/write/pwsh/subagent` 与原生 `approval/request` 拒绝/放行闭环，桌面 `cordis.patch.yml` 前后 SHA-256 一致（取证见本地 `evidence/phase-0/`，版本锁定见 `runtimes/dsh/manifest.json`）。
 
-### 必做验证清单
-1. **桌面版 DSH Profile 与凭据复用验证**：
-   - 在 `runtimes/dsh/` 编写最小 `phainon-sdk` 启动配置（基于 `@deepseek-ai/dsh-base` + `@deepseek-ai/dsh-sdk-app` + 引用本机 `%USERPROFILE%\.dsh\profiles\desktop` 中已安装的 `@eddyskywalker/dsh-chatgpt-subscription`），共用 `$DSH_HOME=%USERPROFILE%\.dsh`。
-   - 验证无需重复登录即可列举桌面版 DSH 里已登录的订阅模型与 API 模型。
-2. **SDK JSON-RPC 协议闭环验证**：
-   - 编写最小 Python 验证脚本 `scripts/spike_dsh_sdk.py`：拉起 DSH SDK 子进程 → `initialize(approvalRequests=true)` → 新建 session → 下发真实读写文件/执行命令任务 → 收到流式工具事件与子代理事件 → 拦截一次危险操作并返回 `allowed-once` / `rejected` → 拿到完整结果。
-3. **版本锁定清单落盘**：
-   - 将验证通过的 DSH 版本、`@deepseek-ai/dsh-sdk-jsonrpc-server` 协议版本与 `dsh-chatgpt-subscription` 兼容范围写入 `runtimes/dsh/manifest.json`。
-
-### 退出门禁（Pass/Fail）
-- **Pass**：真实模型下一次完整工具调用 + 审批拦截 + 拒绝/放行闭环成功，且不污染用户原有的 `%USERPROFILE%\.dsh\profiles\desktop\cordis.patch.yml`。
-- **若失败**：立即按 ADR-001 反事实分支（独立复合 Profile 共享 `$DSH_HOME` 凭据或桥接桌面版 DSH 本地服务）调整 `runtimes/dsh/` 方案并重新通过 Spike，**绝不带病进入 Phase 1**。
+### Phase 0 → Phase 1 交接清单（4 项生产收口）
+1. 移除临时试验插件 `runtimes/dsh/spike-approval/`，改在 `phainon-sdk` 中使用 DSH 原生权限预设与常驻挂载 `@deepseek-ai/dsh-experimental-auto-review`（`0.2.2-rc.3`，已内嵌于桌面版 `app.asar`）。
+2. 修复 `runtimes/dsh/desktop-sdk.mjs` 配置透传截断（保留原 `subscriptionOverride?.config` 代理/区域字段），并对 `dsh-chatgpt-subscription` 改为最低兼容版本 + 运行期注册校验。
+3. 增强 `runtimes/dsh/__init__.py` 路径探测，持久化并读取便携安装路径（`PHAINON_DSH_EXE`）。
+4. 生产 `DshSdkDriver` 禁止把 `stderr` 重定向到 `DEVNULL`，必须接入脱敏环形诊断缓冲并补齐流式 delta 与 `cancel_turn` 验证。
 
 ---
 
-## Phase 1：底座净化与双驱动换心（核心主干，预计 4–6 天）
+## Phase 1：底座净化、白厄人格内核与双驱动换心（核心主干，预计 4–6 天）
 
-> **目标**：把 `HSR Partner Harness` 净化迁移为 `Phainon Agent` 独立底座，跑通“白厄对话 + 委派执行 + 双驱动（桌面版 DSH SDK / 官方 ACP）+ 真实审批条”全链路。
+> **目标**：把 `HSR Partner Harness` 净化迁移为 `Phainon Agent` 独立底座，权限全面对齐 DSH 原生四档（含 `auto-review`），跑通“白厄双时间线对话 + 委派执行 + 双驱动（桌面版 DSH SDK / 官方 ACP）+ 原生审批条”全链路。
 
 ### 1.1 源码净化迁移映射（来自 `E:\AI\HSR Partner Harness`）
 | 源路径 (`HSR Partner Harness`) | 目标路径 (`Phainon agent`) | 净化与改造要点 |
 | :--- | :--- | :--- |
-| `src/pair_harness/core/*` | `src/phainon_agent/core/*` | 命名空间重命名；`CodingEngine` 升级为 `ExecutionDriver`；`CharacterTurn` 增加 `EmbodimentCue`；新增 `visual_state_machine.py` |
+| `src/pair_harness/core/*` | `src/phainon_agent/core/*` | 命名空间重命名；`CodingEngine` 升级为 `ExecutionDriver`；**废除旧 HSR 三档 `ApprovalMode` 与自研 `DialogueModelReviewer`，权限统一对齐 DSH 原生四档 `PermissionPreset`（`read-only`/`workspace-write`/`danger-full-access`/`auto`）**；`CharacterTurn` 增加 `EmbodimentCue`；新增 `visual_state_machine.py` |
 | `src/pair_harness/storage/*` | `src/phainon_agent/storage/*` | 保留 SQLite + 多维长期记忆；新增 `character_bundles` 与 `driver_profiles` 表；表/数据目录迁移为 `%LOCALAPPDATA%\PhainonAgent` |
 | `src/pair_harness/character_cards/*` | `src/phainon_agent/characters/*` | 保留 SillyTavern v2/v3 PNG/JSON 双向无损编解码；扩展 `extensions.phainon_agent` 读写 |
 | `src/pair_harness/adapters/dialogue/*` | `src/phainon_agent/drivers/dialogue/*` | 保留 `OpenAICompatibleDialogueModel` 与 `incremental_json.py`，增加 `embodiment` 增量解析 |
-| `src/pair_harness/adapters/acp/engine.py` | `src/phainon_agent/drivers/execution/acp_driver.py` | 去除 DeepSeek-Reasonix 私有硬编码，泛化为支持 Claude Code / Codex / OpenCode / Copilot / Gemini CLI / Antigravity 的标准 ACP v1 客户端 |
+| `src/pair_harness/adapters/acp/engine.py` | `src/phainon_agent/drivers/execution/acp_driver.py` | 去除 DeepSeek-Reasonix 私有硬编码，泛化为支持 Claude Code / Codex / OpenCode / Copilot / Gemini CLI / Antigravity 的标准 ACP v1 客户端，并按真实能力映射四档权限 |
 | `src/pair_harness/adapters/audio/*` | `src/phainon_agent/voice/*` | 保留 PTT + Silero VAD + DashScope ASR/TTS + 音色复刻与 `VoicePolicy` |
 | `src/pair_harness/desktop_backend/*` | `src/phainon_agent/backend/*` | 升级 `EventFanout` 支持多窗口订阅（`main` / `stage-3d` / `stage-pixel`）与本地一次性鉴权 Token；保留手机远程配对与 Cloudflare Tunnel |
 | `config/pairs/phainon_ancient_machine.yaml` + `config/prompts/*/phainon.md` / `ancient_machine.md` | `config/characters/phainon/` | **彻底删除流萤/萨姆、三月七/第四面镜内置配置**；接入已定稿的 `character.yaml`、`persona_pre34.md`（默认）、`persona_36_khaslana.md`（可选互斥）、高权重 `anti_slop_phi.md` 与 `worldbook_tier1_public.yaml` / `worldbook_tier2_truth.yaml` 物理分层世界书 |
@@ -56,7 +49,10 @@
 
 ### 1.2 全新核心模块开发
 1. **`src/phainon_agent/drivers/execution/dsh_sdk.py`**：
-   - 基于 Phase 0 验证协议实现完整 `DshSdkDriver`；支持 `desktop_reuse`（自动探测本机桌面版 DSH）与 `bundled` 双模式；完整映射工具事件、子代理事件（`dispatch`）与审批请求回调。
+   - 基于 Phase 0 验证协议实现完整 `DshSdkDriver`；支持 `desktop_reuse`（含 `PHAINON_DSH_EXE` 持久化路径）与 `bundled` 双模式；
+   - 默认以 `workspace-write` 启动并在 `phainon-sdk` 常驻挂载 `@deepseek-ai/dsh-experimental-auto-review`，经 `session/query` 执行 `/permission <preset>` 按会话切换四档权限；
+   - 原生透传 `approval/request`（`allowed-once` / `rejected` / `cancelled`）、`AUTO_REVIEW_DENIED` / `AUTO_REVIEW_FAILED`、子代理事件、流式 delta、`cancel_turn` 与脱敏 `stderr` 环形诊断缓冲；
+   - 白厄委派给 DSH 的指令保留用户明确授权的动作、目标路径与范围，配合 `auto-review` 授权语义。
 2. **`src/phainon_agent/drivers/execution/registry.py`**：
    - 统一驱动工厂，支持会话级或全局切换 `DshSdkDriver` 与 `AcpDriver`（自动扫描本机已安装的官方 ACP CLI）。
 3. **`src/phainon_agent/core/visual_state_machine.py`**：
@@ -65,9 +61,9 @@
    - 依据会话选定的 `timeline_id`（`pre34` | `v36_khaslana`）严格互斥加载对应人格提示词、`anti_slop_phi.md`（置于最高权重 PHI 槽位）与对应层级世界书，确保 `pre34` 模式下 Tier 2 深层真相零加载。
 
 ### 1.3 验收门禁
-- Python 单测（契约、状态机、酒馆卡编解码、分层世界书隔离、审批沙箱）全绿；
+- Python 单测（契约、状态机、酒馆卡编解码、分层世界书隔离、权限预设映射）全绿；
 - Rust `cargo test` 与前端 `npm run typecheck && npm run build` 全绿；
-- **真实联调**：启动 Tauri 主窗 → 在 `pre34` 模式下与白厄对话验证“纯口语无旁白、无 AI 八股、不剧透铁墓/权杖” → 委派真实编程任务分别经 **桌面版 DSH SDK** 和 **至少 1 个本机官方 ACP Agent** 执行 → 触发高危审批条点击允许/拒绝 → 真实文件改动落盘且白厄给出基于 Diff 的独立裁决。
+- **真实联调**：启动 Tauri 主窗 → 在 `pre34` 模式下验证白厄纯口语无旁白/无 AI 八股/不剧透 → 分别在默认 `workspace-write` 与 `/permission auto` 模式下经 **桌面版 DSH SDK** 执行真实编程任务（验证低风险自动放行、未授权高危触发原生审批条允许/拒绝、重启后 `session/resume` 恢复 `auto` 会话成功）→ 验证至少 1 个本机官方 **ACP Agent** 真实执行 → 白厄基于 Diff 给出独立裁决。
 
 ---
 
@@ -141,7 +137,7 @@
    - 严格订阅 `event-and-visual-contract.md` 定义的 9 种 `pixel_state` 与空闲生活彩蛋调度；
    - 实现点位寻路（书桌 ↔ 书架 ↔ 青铜终端 ↔ 审批位）；DSH `subagent.spawned` 时在右侧工作垫召唤 1–3 个迷你机械小分身并行干活；
    - 实现**双向快捷交互**：
-     - 点击高举日轮感叹号审批牌的古代机械 → 立即弹出像素房快捷审批浮层（允许一次 / 本对话允许 / 拒绝）并同步主窗审批条；
+     - 点击高举日轮感叹号审批牌的古代机械 → 立即弹出像素房快捷审批浮层（单次允许 / 拒绝 / 取消）并同步主窗审批条；
      - 点击冒烟告警的古代机械或终端屏 → 立即聚焦主窗对应工具卡片与真实终端报错。
 
 ### 验收门禁

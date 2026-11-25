@@ -7,9 +7,18 @@
 ## 一、核心端口契约（Python 侧）
 
 ### 1. `ExecutionDriver`（编程执行大脑统一端口）
-演进自 `HSR Partner Harness` 的 `CodingEngine`，`DshSdkDriver` 与 `AcpDriver` 必须实现完全一致的异步接口与事件语义：
+演进自 `HSR Partner Harness` 的 `CodingEngine`，`DshSdkDriver` 与 `AcpDriver` 必须实现完全一致的异步接口与事件语义；**权限模型全面对齐桌面版 DSH 原生四档（`PermissionPreset`）**：
 
 ```python
+PermissionPreset = Literal[
+    "read-only",           # 只读：sandbox=read-only, approval=ask
+    "workspace-write",     # 工作区可写（默认）：sandbox=workspace-write, approval=ask
+    "danger-full-access",  # 完全访问：sandbox=danger-full-access, approval=never
+    "auto",                # 自动审查 [EXP]：sandbox=danger-full-access, approval=ask，由 @deepseek-ai/dsh-experimental-auto-review 逐调用审查，被拒或高风险回落原生 approval/request
+]
+
+ApprovalOutcome = Literal["allowed-once", "rejected", "cancelled"]
+
 class ExecutionDriver(ABC):
     driver_id: str  # "dsh_sdk" | "acp"
 
@@ -20,38 +29,48 @@ class ExecutionDriver(ABC):
         project: ProjectRef,
         stored_ref: EngineSessionRef | None = None,
         *,
-        approval_mode: ApprovalMode,
+        permission_preset: PermissionPreset = "workspace-write",
         developer_instructions: str | None = None,
         model_override: ModelSelection | None = None,
     ) -> EngineSessionRef: ...
+
+    async def set_permission_preset(
+        self, session_ref: EngineSessionRef, preset: PermissionPreset
+    ) -> PermissionState: ...
 
     async def run_turn(
         self, session_ref: EngineSessionRef, request: TaskRequest
     ) -> AsyncIterator[NormalizedEngineEvent]: ...
 
     async def resolve_approval(
-        self, session_ref: EngineSessionRef, approval_id: str, decision: ApprovalDecision
+        self, session_ref: EngineSessionRef, approval_id: str, outcome: ApprovalOutcome
     ) -> None: ...
 
     async def cancel_turn(self, session_ref: EngineSessionRef, turn_id: str) -> None: ...
     async def aclose(self) -> None: ...
 ```
 
+#### 权限对齐与驱动边界约定
+- **`DshSdkDriver`**：直接使用桌面版 DSH 原生 `@deepseek-ai/dsh-sandbox-local`、`@deepseek-ai/dsh-permission-presets`、`@deepseek-ai/dsh-user-approval` 与常驻挂载于 `phainon-sdk` 的 `@deepseek-ai/dsh-experimental-auto-review`；运行时经 `session/query` 执行 `/permission <preset>` 切换会话预设（默认 `workspace-write`，切入 `auto` 前 UI 弹出实验风险确认），禁止在 DSH 上叠造重复的 Python 沙箱或自研 LLM Reviewer。
+- **`AcpDriver`**：复用同一四档 UI 枚举，按外部 ACP Agent 真实能力映射；不支持原生 `auto` 时 UI 显式置灰提示，严禁静默降级或伪装已审查。
+- **错误透传（Let It Fail）**：`AUTO_REVIEW_DENIED`、`AUTO_REVIEW_FAILED`、`APPROVAL_REJECTED`、`SANDBOX_DENIED` 均须原样映射至 `tool.completed(ok=false, error_code=...)` 暴露给用户与白厄裁决。
+
 ### 2. `NormalizedEngineEvent`（执行层归一化事件）
 无论底层来自 DSH SDK 的 JSON-RPC 事件还是外部官方 CLI 的 ACP 通知，进入编排器前必须映射为以下有限枚举：
 
 | `event_type` | 语义 | 关键载荷字段 |
 | :--- | :--- | :--- |
-| `turn.started` | 执行回合开始 | `task_id`, `driver_id`, `model` |
+| `turn.started` | 执行回合开始 | `task_id`, `driver_id`, `model`, `permission_preset` |
 | `assistant.thinking` | 助手思考/规划片段 | `delta` |
 | `assistant.delta` | 助手自然语言输出增量 | `delta` |
 | `tool.started` | 工具调用启动 | `tool_call_id`, `tool_name`, `category` (`read` \| `write` \| `shell` \| `search` \| `web` \| `mcp` \| `other`), `summary`, `args` |
 | `tool.output` | 工具流式输出（终端/日志） | `tool_call_id`, `stream` (`stdout` \| `stderr`), `chunk` |
-| `tool.completed` | 工具调用结束 | `tool_call_id`, `ok`, `exit_code`, `diff_summary`, `result` |
-| `subagent.spawned` | 派生子代理（DSH `dispatch` 等） | `subagent_id`, `role`, `task_summary` |
+| `tool.completed` | 工具调用结束 | `tool_call_id`, `ok`, `error_code?` (`APPROVAL_REJECTED` \| `SANDBOX_DENIED` \| `AUTO_REVIEW_DENIED` \| `AUTO_REVIEW_FAILED` \| ...), `exit_code`, `diff_summary`, `result` |
+| `subagent.spawned` | 派生子代理（DSH `spawn` / `dispatch`） | `subagent_id`, `role`, `task_summary` |
 | `subagent.completed` | 子代理完成或失败 | `subagent_id`, `ok`, `summary` |
-| `approval.requested` | 危险操作等待用户审批 | `approval_id`, `tool_name`, `risk_level`, `summary`, `command_or_path` |
-| `approval.resolved` | 审批已裁决 | `approval_id`, `decision` (`allow_once` \| `allow_conversation` \| `deny`) |
+| `approval.requested` | 原生沙箱越界或 Auto Review 拒审后等待用户审批 | `approval_id`, `call_id`, `tool_name`, `reason`, `summary`, `command_or_path` |
+| `approval.resolved` | 审批已裁决 | `approval_id`, `outcome` (`allowed-once` \| `rejected` \| `cancelled`) |
+| `permission.changed` | 会话权限预设变更 | `preset` (`read-only` \| `workspace-write` \| `danger-full-access` \| `auto`), `sandbox`, `approval` |
 | `turn.completed` | 回合正常完成 | `task_id`, `summary`, `changed_files` |
 | `turn.failed` | 回合异常失败（Let It Fail） | `task_id`, `error_code`, `raw_error` |
 | `turn.cancelled` | 回合被用户取消 | `task_id` |

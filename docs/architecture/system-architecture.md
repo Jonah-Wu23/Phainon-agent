@@ -92,12 +92,13 @@ flowchart TB
 
 针对用户本机使用**桌面版 DSH** 的现实场景，系统提供清晰的 `DshRuntimeLocator` 双模式策略：
 
-### 模式 A：`desktop_reuse`（检测到本机桌面版 DSH 时默认启用）
-1. **自动探测**：检查 `%USERPROFILE%\.dsh`（或 `$DSH_HOME`）下的 `profiles/desktop/package.json`、`cordis.patch.yml` 与 `.credentials.yaml`。
-2. **零重复登录复用**：
-   - 不修改用户的 `profiles/desktop/cordis.patch.yml`，也不启动桌面版 DSH 的 Electron 界面壳；
-   - 通过独立的派生配置（`runtimes/dsh/profiles/phainon-sdk/`）或 `--patch` 叠加层，在**同一个 `$DSH_HOME`** 下加载 `@deepseek-ai/dsh-base` + `@deepseek-ai/dsh-sdk-app` + 用户 `desktop` profile 中已安装的 Provider 插件（如 `@eddyskywalker/dsh-chatgpt-subscription`、`dsh-factory-provider` 等），直接共享已登录的账号凭据与号池配置。
-3. **版本契约握手**：启动时校验 DSH 主版本与 `@deepseek-ai/dsh-sdk-jsonrpc-server` 协议能力；若用户桌面版 DSH 发生破坏性大版本升级导致握手不兼容，**立即按 Let It Fail 报错并提示一键切换至模式 B 或兼容版本**，绝不静默降级或乱改用户桌面版 DSH 配置。
+### 模式 A：`desktop_reuse`（检测到本机桌面版 DSH 时默认启用，Phase 0 已实机验证）
+1. **自动探测**：定位用户本机桌面版 `DeepSeek Harness.exe`（依次检查应用持久化配置 / `PHAINON_DSH_EXE`、`DSH_NODE_EXECUTABLE`、PATH 与标准安装目录），并校验 `%USERPROFILE%\.dsh`（或 `$DSH_HOME`）下的 `profiles/desktop/package.json`。
+2. **零 Node 依赖 + 零重复登录复用**：
+   - 通过 `ELECTRON_RUN_AS_NODE=1` 直接运行桌面版 `DeepSeek Harness.exe` 内嵌 `resources/app.asar` 中的 `@deepseek-ai/dsh-base` + `@deepseek-ai/dsh-sdk-app`，不启动桌面版 Electron UI 壳，也不修改用户的 `profiles/desktop/cordis.patch.yml`；
+   - 只读透传用户 `desktop` profile 的 Provider 配置（含 `@eddyskywalker/dsh-chatgpt-subscription` 及其完整代理/区域/号池配置），在共享 `$DSH_HOME` 凭据的同时，将本应用的 `phainon-sdk` profile、会话日志与存储完全隔离在 `%LOCALAPPDATA%\PhainonAgent\dsh-sdk`；
+   - 在 `phainon-sdk` 中常驻挂载内嵌于 `app.asar` 的 `@deepseek-ai/dsh-experimental-auto-review`（不改动新会话默认的 `workspace-write` 预设，既解锁 `auto [EXP]` 档位，又避免历史 `auto` 会话在 `session/resume` 时因缺少插件而失败）。
+3. **版本契约握手与权限对齐**：启动时对 SDK 核心协议包（`dsh-sdk-protocol` / `dsh-sdk-jsonrpc-server` / `serverInfo`）执行严格校验，对高频热修的第三方订阅插件采用最低兼容版本 + 运行期 Provider 注册校验；权限模型全面对齐 DSH 原生四档（`read-only` / `workspace-write` / `danger-full-access` / `auto`），不兼容时按 Let It Fail 报错并提示切至模式 B 或 `AcpDriver`。
 
 ### 模式 B：`bundled`（未安装桌面版 DSH 或用户选择完全隔离时）
 1. 启动应用内置打包的锁定版本 DSH 无头 SDK 运行时，数据与凭据隔离存储在 `%LOCALAPPDATA%\PhainonAgent\dsh-home`。
