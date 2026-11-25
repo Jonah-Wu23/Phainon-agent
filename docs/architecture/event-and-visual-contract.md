@@ -62,7 +62,9 @@ class ExecutionDriver(ABC):
     2. **中途插入式纠偏（`steer_turn`）** → `session/query` 执行 `/steer <text>`（调用 `agent.steer(createUserMessage(..., source: { kind: 'user' }))`，当前工具步结束后立刻插队生效，保留 `auto-review` 用户授权权威，不砍断在途上下文）；
     3. **优雅取消（`cancel_turn`）** → `session/query` 执行 `/cancel`（调用 `agent.cancel({ kind: 'user' })`）。
 - **外部 `AcpDriver`（降级为未来可选扩展）**：官方 ACP v1 规范不支持标准中途插入式发送且不支持 DSH Auto Review，Phase 1 不实施；保留 `ExecutionDriver` 抽象口供未来 ACP v2 标准化 `session/inject` 后按需接入。
-- **错误透传（Let It Fail）**：`AUTO_REVIEW_DENIED`、`AUTO_REVIEW_FAILED`、`APPROVAL_REJECTED`、`SANDBOX_DENIED` 均须原样映射至 `tool.completed(ok=false, error_code=...)` 暴露给用户与白厄裁决。
+- **错误透传与 Windows 沙箱目录授权体验（Let It Fail + 产品级引导）**：
+  - `AUTO_REVIEW_DENIED`、`AUTO_REVIEW_FAILED`、`APPROVAL_REJECTED`、`SANDBOX_DENIED`、`SANDBOX_PREPARATION_FAILED` 均须原样映射至 `tool.completed(ok=false, error_code=...)` 暴露给用户与白厄裁决。
+  - **Windows 项目目录授权**：当 DSH 在 `workspace grant` 步骤返回 `SANDBOX_PREPARATION_FAILED`，主窗显示 `workspace_permission_required` 卡片，列出绑定目录、原生错误和授权范围。用户确认后，Sidecar 为当前账户补充该目录可继承的完全控制权限，保留 Owner 与其他 ACE，在原会话中请求重试该工具。子进程已启动后出现的非零退出码单独显示，不触发目录授权。
 
 ### 2. `NormalizedEngineEvent`（执行层归一化事件）
 无论底层来自 DSH SDK 的 JSON-RPC 事件还是外部官方 CLI 的 ACP 通知，进入编排器前必须映射为以下有限枚举：
@@ -113,29 +115,39 @@ Python Sidecar 内的 `VisualStateMachine` 消费所有会话事件、语音事�
 ```mermaid
 stateDiagram-v2
     [*] --> IDLE
-    IDLE --> DISCUSSING : user.message / character.speaking (chat/collab)
+    IDLE --> DISCUSSING : user.message / character.speaking
+    DISCUSSING --> IDLE : character.turn.completed (no delegation)
     DISCUSSING --> DELEGATING : delegation.dispatched
+    IDLE --> DELEGATING : turn.started (direct workbench task)
     DELEGATING --> READING : tool.started(read/search)
     DELEGATING --> CODING : tool.started(write)
     DELEGATING --> RUNNING_CMD : tool.started(shell)
     READING --> CODING : tool.started(write)
     CODING --> RUNNING_CMD : tool.started(shell)
     RUNNING_CMD --> READING : tool.started(read/search)
+    DELEGATING --> WAITING_APPROVAL : approval.requested
     READING --> WAITING_APPROVAL : approval.requested
     CODING --> WAITING_APPROVAL : approval.requested
     RUNNING_CMD --> WAITING_APPROVAL : approval.requested
-    WAITING_APPROVAL --> CODING : approval.resolved(allow)
-    WAITING_APPROVAL --> IDLE : approval.resolved(deny)
+    WAITING_APPROVAL --> CODING : approval.resolved(allowed-once / rejected -> restore working state)
+    DELEGATING --> CELEBRATE : turn.completed(ok=true)
     READING --> CELEBRATE : turn.completed(ok=true)
     CODING --> CELEBRATE : turn.completed(ok=true)
     RUNNING_CMD --> CELEBRATE : turn.completed(ok=true)
+    DELEGATING --> ERROR_ALERT : turn.failed
     READING --> ERROR_ALERT : turn.failed
     CODING --> ERROR_ALERT : turn.failed
     RUNNING_CMD --> ERROR_ALERT : turn.failed
+    WAITING_APPROVAL --> ERROR_ALERT : turn.failed
     CELEBRATE --> VERDICT_SPEAKING : character.verdict.started
     ERROR_ALERT --> VERDICT_SPEAKING : character.verdict.started
     VERDICT_SPEAKING --> IDLE : character.verdict.completed
 ```
+
+> **状态机不变量（防卡死硬约束）**：
+> 1. `turn.started` 必须能从 `IDLE` / `DISCUSSING` 直接进入工作态，覆盖用户直接在助手工作台发任务的场景；
+> 2. `approval.resolved` 在 `rejected` 时绝不直接退回 `IDLE`（DSH 拒绝单个工具后回合仍继续运行，模型会调整方案或给出解释），须恢复到审批前的工作态，仅由 `turn.completed` / `turn.failed` / `turn.cancelled` 终结工作态；
+> 3. 非委派纯对话结束后经 `character.turn.completed` 回到 `IDLE`。
 
 #### 像素房间状态 → 双角色演出映射表
 房间内固定包含**角色主位（白厄 / 导入角色）**、**协处理器位（神秘的古代机械）**、**书架（代码库）**、**电脑工作台（编辑/终端）**与**子代理工作垫（最多展示 3 个小分身）**：

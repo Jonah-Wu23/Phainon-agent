@@ -54,10 +54,11 @@
 2. **`src/phainon_agent/drivers/execution/dsh_sdk.py`**：
    - 基于 Phase 0 验证协议实现完整 `DshSdkDriver`；支持 `desktop_reuse`（含 `PHAINON_DSH_EXE` 持久化路径）与 `bundled` 双模式；
    - 默认以 `workspace-write` 启动并在 `phainon-sdk` 常驻挂载 `@deepseek-ai/dsh-experimental-auto-review`，经 `session/query` 执行 `/permission <preset>` 切换四档权限、`/steer` 执行中途纠偏、`/cancel` 执行优雅打断；
-   - 原生透传 `approval/request`（`allowed-once` / `rejected` / `cancelled`）、`AUTO_REVIEW_DENIED` / `AUTO_REVIEW_FAILED`、子代理事件、流式 delta 与脱敏 `stderr` 环形诊断缓冲；
+   - 原生透传 `approval/request`（`allowed-once` / `rejected` / `cancelled`）、`AUTO_REVIEW_DENIED` / `AUTO_REVIEW_FAILED` / `SANDBOX_PREPARATION_FAILED`、子代理事件、流式 delta 与**仅脱敏凭据而保留可读报错栈**的 `stderr` 环形诊断缓冲；
+   - **Windows 沙箱工作区一键授权能力**：结构化识别 `SANDBOX_PREPARATION_FAILED`（`workspace grant` 缺 `WRITE_OWNER`），在 Sidecar 提供需用户显式确认的定向项目目录 ACL 授权命令（仅给绑定项目目录补充当前账户 `FullControl`，保留原有 ACE 与继承），供主窗展示友好一键授权卡片并重试；
    - 白厄委派给 DSH 的指令保留用户明确授权的动作、目标路径与范围，配合 `auto-review` 授权语义。
 3. **`src/phainon_agent/core/visual_state_machine.py`**：
-   - 纯函数式 + 状态机实现，将全部编排/语音/执行事件归一为 `VisualStageEvent`，带单元测试覆盖完整状态转换矩阵。
+   - 纯函数式 + 状态机实现，将全部编排/语音/执行事件归一为 `VisualStageEvent`，严格满足三项不变量（`turn.started` 直入工作态、`approval.resolved(rejected)` 恢复工作态而非跳 `IDLE`、`character.turn.completed` 回 `IDLE`），带单元测试覆盖完整状态转换矩阵。
 4. **内置白厄双时间线与分层世界书装配器 (`src/phainon_agent/characters/phainon_loader.py`)**：
    - 依据会话选定的 `timeline_id`（`pre34` | `v36_khaslana`）严格互斥加载对应人格提示词、`anti_slop_phi.md`（置于最高权重 PHI 槽位）与对应层级世界书，确保 `pre34` 模式下 Tier 2 深层真相零加载。
 

@@ -9,8 +9,8 @@ PixelState = Literal[
     "WAITING_APPROVAL", "CELEBRATE", "ERROR_ALERT", "VERDICT_SPEAKING",
 ]
 ConversationVisualEvent = Literal[
-    "user.message", "character.speaking", "delegation.dispatched",
-    "character.verdict.started", "character.verdict.completed",
+    "user.message", "character.speaking", "character.turn.completed",
+    "delegation.dispatched", "character.verdict.started", "character.verdict.completed",
 ]
 VisualEventType = Literal[
     "visual.pixel.state_changed", "visual.3d.load_character", "visual.3d.scene_preset",
@@ -24,6 +24,7 @@ _TOOL_STATES: dict[str, PixelState] = {
 _CONVERSATION_TRANSITIONS: dict[tuple[PixelState, ConversationVisualEvent], PixelState] = {
     ("IDLE", "user.message"): "DISCUSSING",
     ("IDLE", "character.speaking"): "DISCUSSING",
+    ("DISCUSSING", "character.turn.completed"): "IDLE",
     ("DISCUSSING", "delegation.dispatched"): "DELEGATING",
     ("CELEBRATE", "character.verdict.started"): "VERDICT_SPEAKING",
     ("ERROR_ALERT", "character.verdict.started"): "VERDICT_SPEAKING",
@@ -60,6 +61,7 @@ class VisualStateMachine:
     pixel_state: PixelState = "IDLE"
     approval: PixelApproval | None = None
     active_subagents: tuple[str, ...] = ()
+    resume_state: PixelState | None = None
 
     def on_conversation(self, event: ConversationVisualEvent) -> "VisualStateMachine":
         state = _CONVERSATION_TRANSITIONS.get((self.pixel_state, event), self.pixel_state)
@@ -68,6 +70,8 @@ class VisualStateMachine:
     def on_execution(self, event: NormalizedEngineEvent) -> "VisualStateMachine":
         payload = event.payload
         match event.event_type:
+            case "turn.started" if self.pixel_state in {"IDLE", "DISCUSSING"}:
+                return replace(self, pixel_state="DELEGATING")
             case "approval.requested" if self.pixel_state in _WORKING:
                 return replace(
                     self,
@@ -75,11 +79,14 @@ class VisualStateMachine:
                     approval=PixelApproval(
                         payload["approval_id"], payload["tool_name"], payload["summary"]
                     ),
+                    resume_state=self.pixel_state,
                 )
             case "approval.resolved" if self.approval is not None:
                 if payload["approval_id"] == self.approval.approval_id:
-                    state = "CODING" if payload["outcome"] == "allowed-once" else "IDLE"
-                    return replace(self, pixel_state=state, approval=None)
+                    # 单个工具审批无论放行还是被拒，原生回合仍继续运行，恢复至审批前工作态；
+                    # 仅由 turn.completed / turn.failed / turn.cancelled 终结工作态。
+                    restored = self.resume_state if self.resume_state in _WORKING else "CODING"
+                    return replace(self, pixel_state=restored, approval=None, resume_state=None)
             case "tool.started" if self.pixel_state in _WORKING:
                 state = _TOOL_STATES.get(payload["category"], self.pixel_state)
                 return replace(self, pixel_state=state)

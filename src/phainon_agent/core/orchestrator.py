@@ -118,7 +118,7 @@ class Orchestrator:
             if mode == 'chat' and reply.delegation is not None:
                 raise ValueError('角色在陪伴聊天模式返回了委派')
             if reply.delegation is None:
-                await self._visual(context, VisualStateMachine(), emit)
+                await self._visual(context, context.visual.on_conversation('character.turn.completed'), emit)
                 return
             ref = await self._open(context, profile)
             # SDK 将 prompt 作为用户来源记录，保留原文授权；角色摘要只用于展示。
@@ -144,7 +144,6 @@ class Orchestrator:
             async for event in events:
                 if event.event_type == 'turn.started':
                     context.active_turn_id = request.turn_id
-                    await self._visual(context, VisualStateMachine(pixel_state='DELEGATING'), emit)
                 if event.event_type in ('tool.started', 'tool.completed'):
                     payload = event.payload
                     key = (payload['engine_session_id'], payload['tool_call_id'])

@@ -42,8 +42,9 @@ def test_tool_handoff_approval_and_success_verdict_use_visual_wire_contract() ->
     state = state.on_execution(NormalizedEngineEvent("approval.resolved", "turn-1", {
         "approval_id": "apr-1", "outcome": "allowed-once",
     }))
-    assert state.pixel_state == "CODING"
+    assert state.pixel_state == "READING"
     assert state.approval is None
+    assert state.resume_state is None
     state = state.on_execution(NormalizedEngineEvent("subagent.completed", "turn-1", {
         "subagent_id": "agent-1", "ok": True, "summary": "Reviewed",
     }))
@@ -64,12 +65,40 @@ def request_approval(state: VisualStateMachine) -> VisualStateMachine:
     }))
 
 
-@pytest.mark.parametrize("outcome", ["rejected", "cancelled"])
-def test_native_approval_without_permission_returns_to_idle(outcome: ApprovalOutcome) -> None:
+@pytest.mark.parametrize("outcome", ["allowed-once", "rejected", "cancelled"])
+def test_approval_resolved_restores_working_state_until_turn_ends(
+    outcome: ApprovalOutcome,
+) -> None:
     state = request_approval(VisualStateMachine(pixel_state="RUNNING_CMD"))
-    assert state.on_execution(NormalizedEngineEvent("approval.resolved", "turn-1", {
+    resumed = state.on_execution(NormalizedEngineEvent("approval.resolved", "turn-1", {
         "approval_id": "apr-1", "outcome": outcome,
-    })) == VisualStateMachine()
+    }))
+    assert resumed.pixel_state == "RUNNING_CMD"
+    assert resumed.approval is None
+    assert resumed.resume_state is None
+    # 拒绝单个工具后回合仍可继续执行并正常完成。
+    finished = resumed.on_execution(NormalizedEngineEvent("turn.completed", "turn-1", {
+        "task_id": "task-1", "summary": "Adjusted plan", "changed_files": [],
+    }))
+    assert finished.pixel_state == "CELEBRATE"
+
+
+def test_direct_workbench_turn_and_non_delegated_chat_transitions() -> None:
+    idle = VisualStateMachine()
+    # 纯聊天结束回到 IDLE。
+    discussing = idle.on_conversation("user.message")
+    assert discussing.on_conversation("character.turn.completed") == idle
+    # 工作台直发任务经 turn.started 直接进入工作态。
+    working = idle.on_execution(NormalizedEngineEvent("turn.started", "turn-2", {
+        "task_id": "task-2", "driver_id": "dsh_sdk", "model": "gpt-6.2-sol",
+        "permission_preset": "workspace-write",
+    }))
+    assert working.pixel_state == "DELEGATING"
+    coding = working.on_execution(NormalizedEngineEvent("tool.started", "turn-2", {
+        "tool_call_id": "w1", "tool_name": "write", "category": "write",
+        "summary": "write", "args": {},
+    }))
+    assert coding.pixel_state == "CODING"
 
 
 @pytest.mark.parametrize(("event_type", "expected"), [("turn.failed", "ERROR_ALERT"),
