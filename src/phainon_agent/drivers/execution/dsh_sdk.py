@@ -27,6 +27,7 @@ from phainon_agent.core.execution import (
     ProviderModelInfo,
     TaskAmendment,
     TaskRequest,
+    WorkspaceToolReplay,
 )
 
 JsonObject = dict[str, Any]
@@ -55,6 +56,8 @@ _DIAGNOSTIC_CODES = {
 }
 _PUBLIC_VERSION = re.compile(r"\d{1,5}\.\d{1,5}\.\d{1,5}(?:-(?:alpha|beta|rc)\.\d{1,5})?", re.ASCII)
 _SHELL_EXIT = re.compile(r"\n\[exit code: (\d+)\]\Z", re.ASCII)
+_REPLAY_STARTED = "plugin:phainon-sdk-control/tool-replay-started"
+_REPLAY_COMPLETED = "plugin:phainon-sdk-control/tool-replay-completed"
 _WINDOWS_ACL_STEPS = {
     "workspace and temp directory resolution", "workspace grant",
     "private temp directory creation", "temp grant materialization",
@@ -483,7 +486,7 @@ class _Approval:
 class _Turn:
     ref: EngineSessionRef
     state: PermissionState
-    request: TaskRequest
+    request: TaskRequest | WorkspaceToolReplay
     events: asyncio.Queue[NormalizedEngineEvent] = field(default_factory=asyncio.Queue)
     approvals: dict[str, _Approval] = field(default_factory=dict)
     asked: dict[tuple[str, str | None, str], deque[str]] = field(default_factory=dict)
@@ -498,8 +501,12 @@ class _Turn:
     native_turn: int | None = None
     end_reason: JsonObject | None = None
     summary: str = ""
+    replay_call_id: str | None = None
+    replay_result_seen: bool = False
 
     def emit(self, event_type: EngineEventType, source: str | None = None, **payload: Any) -> None:
+        if isinstance(self.request, WorkspaceToolReplay):
+            payload["replay_of"] = self.request.original_call_id
         self.events.put_nowait(NormalizedEngineEvent(
             event_type, self.request.turn_id,
             {"engine_session_id": source or self.ref.session_id,
@@ -508,6 +515,10 @@ class _Turn:
 
     def feed_event(self, source: str, event: JsonObject) -> None:
         kind = _str(event, "type")
+        if kind in (_REPLAY_STARTED, _REPLAY_COMPLETED):
+            if source == self.ref.session_id and isinstance(self.request, WorkspaceToolReplay):
+                self._feed_replay(kind, _object(event.get("data"), "tool replay"), self.request)
+            return
         if kind not in (
             "turn/start", "turn/end", "user/message", "assistant/message", "tool/call",
             "tool/result", "approval/asked", "approval/decided",
@@ -542,6 +553,28 @@ class _Turn:
             self.asked.setdefault(key, deque()).append(_str(data, "id"))
         elif kind == "approval/decided":
             self._approval_decided(source, data)
+
+    def _feed_replay(self, kind: str, data: JsonObject, request: WorkspaceToolReplay) -> None:
+        if (self.native_turn is None or data.get("turn") != self.native_turn
+                or data.get("originalTurn") != request.original_native_turn
+                or data.get("originalCallId") != request.original_call_id):
+            raise DshProtocolError("精准重放审计记录与请求不一致")
+        source = self.ref.session_id
+        message_id = _str(data, "messageId")
+        if kind == _REPLAY_STARTED:
+            if self.replay_call_id is not None or self.logged_message_id is not None:
+                raise DshProtocolError("精准重放产生重复的原生调用记录")
+            self.replay_call_id = _str(data, "callId")
+            self.logged_message_id = message_id
+            self.message_claimed.set()
+            self._tool_call(source, data)
+            return
+        message = _object(data.get("message"), "tool replay result")
+        if (self.replay_result_seen or self.replay_call_id != _str(message, "toolCallId")
+                or self.logged_message_id != message_id):
+            raise DshProtocolError("精准重放结果与原生开始记录不一致")
+        self.replay_result_seen = True
+        self._tool_result(source, data)
 
     def _tool_call(self, source: str, data: JsonObject) -> None:
         call_id = _str(data, "callId")
@@ -628,6 +661,8 @@ class _Turn:
         ):
             raise DshProtocolError("DSH 回合记录与 prompt 回执的消息 ID 不一致")
         if kind == "completed":
+            if isinstance(self.request, WorkspaceToolReplay) and not self.replay_result_seen:
+                raise DshProtocolError("精准重放回合缺少原生工具结算记录")
             self.emit("turn.completed", task_id=task_id, summary=self.summary,
                       changed_files=list(self.changed_files))
         elif kind == "aborted" and _str(_object(self.end_reason.get("reason"), "abort"), "kind") == "user":
@@ -894,7 +929,9 @@ class DshSdkDriver(ExecutionDriver):
         self._activities.add(activity)
         activity.add_done_callback(self._activities.discard)
 
-    def _submit(self, session: _Session, request: TaskRequest, expected: int | None) -> _Turn:
+    def _submit(
+        self, session: _Session, request: TaskRequest | WorkspaceToolReplay, expected: int | None,
+    ) -> _Turn:
         self._ensure_open()
         if session.failure is not None:
             raise session.failure
@@ -906,13 +943,23 @@ class DshSdkDriver(ExecutionDriver):
         self._track(asyncio.create_task(self._enqueue(session, turn, expected)))
         return turn
 
-    async def run_turn(
+    def run_turn(
         self, session_ref: EngineSessionRef, request: TaskRequest,
+    ) -> AsyncIterator[NormalizedEngineEvent]:
+        return self._run_request(session_ref, request)
+
+    def replay_workspace_tool(
+        self, session_ref: EngineSessionRef, request: WorkspaceToolReplay,
+    ) -> AsyncIterator[NormalizedEngineEvent]:
+        return self._run_request(session_ref, request)
+
+    async def _run_request(
+        self, session_ref: EngineSessionRef, request: TaskRequest | WorkspaceToolReplay,
     ) -> AsyncIterator[NormalizedEngineEvent]:
         session = self._session(session_ref)
         async with session.control:
             if session.turns:
-                raise DshSdkError("当前 DSH 会话已有执行回合，请使用 queue_followup")
+                raise DshSdkError("当前 DSH 会话已有执行回合")
             turn = self._submit(session, request, None)
         async with aclosing(self._events(session, turn)) as events:
             async for event in events:
@@ -924,6 +971,8 @@ class DshSdkDriver(ExecutionDriver):
         # 原生 inbox 一次领取整个批次，因此每个活动回合只提交一个独立追发。
         session = self._session(session_ref)
         previous = await self._await_claim(session, active_turn_id)
+        if isinstance(previous.request, WorkspaceToolReplay):
+            raise DshSdkError("精准重放完成后才能提交新任务")
         async with session.control:
             expected = self._expect_active(session, previous)
             if any(turn.native_turn is None for turn in session.turns.values()):
@@ -945,11 +994,19 @@ class DshSdkDriver(ExecutionDriver):
                 self._track(asyncio.create_task(self._abandon(session, turn)))
 
     async def _enqueue(self, session: _Session, turn: _Turn, expected: int | None) -> None:
-        params = _text_params(session.ref.session_id, turn.request.prompt)
-        if expected is not None:
-            params["expectedTurn"] = expected
+        request = turn.request
+        if isinstance(request, WorkspaceToolReplay):
+            method = "session/replay-tool"
+            params: JsonObject = {"sessionId": session.ref.session_id,
+                                  "nativeTurn": request.original_native_turn,
+                                  "callId": request.original_call_id}
+        else:
+            method = "session/prompt"
+            params = _text_params(session.ref.session_id, request.prompt)
+            if expected is not None:
+                params["expectedTurn"] = expected
         try:
-            receipt = _object(await session.rpc.call("session/prompt", params), "prompt receipt")
+            receipt = _object(await session.rpc.call(method, params), f"{method} receipt")
             turn.prompt_id = _str(receipt, "messageId")
             turn.prompt_ready.set()
             self._settle(session, turn)
@@ -1047,6 +1104,8 @@ class DshSdkDriver(ExecutionDriver):
             raise ValueError("DSH 纠偏需要明确的消息来源与非空正文")
         session = self._session(session_ref)
         turn = await self._await_claim(session, amendment.turn_id)
+        if isinstance(turn.request, WorkspaceToolReplay):
+            raise DshSdkError("精准重放沿用原工具参数")
         async with session.control:
             expected = self._expect_active(session, turn)
             result = await self._command(session.rpc, session_ref.session_id,

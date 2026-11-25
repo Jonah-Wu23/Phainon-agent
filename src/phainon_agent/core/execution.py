@@ -44,6 +44,14 @@ class TaskRequest:
 
 
 @dataclass(frozen=True, slots=True)
+class WorkspaceToolReplay:
+    task_id: str
+    turn_id: str
+    original_native_turn: int
+    original_call_id: str
+
+
+@dataclass(frozen=True, slots=True)
 class TaskAmendment:
     turn_id: str
     text: str
@@ -111,6 +119,11 @@ class ExecutionDriver(ABC):
     @abstractmethod
     def run_turn(
         self, session_ref: EngineSessionRef, request: TaskRequest
+    ) -> AsyncIterator[NormalizedEngineEvent]: ...
+
+    @abstractmethod
+    def replay_workspace_tool(
+        self, session_ref: EngineSessionRef, request: WorkspaceToolReplay,
     ) -> AsyncIterator[NormalizedEngineEvent]: ...
 
     @abstractmethod

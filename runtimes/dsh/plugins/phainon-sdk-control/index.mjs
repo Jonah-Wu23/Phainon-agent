@@ -2,22 +2,27 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { installToolReplay } from './tool-replay.mjs';
 
 const desktop = createRequire(join(process.env.DSH_INSTALL_DIR, 'package.json'));
 const load = name => import(pathToFileURL(desktop.resolve(name)));
 const { HarnessSdkJsonRpcServer, Config } = await load('@deepseek-ai/dsh-sdk-jsonrpc-server');
 const { JsonRpcLineTransport } = await load('@deepseek-ai/dsh-sdk-protocol');
 const { parseCommand } = await load('@deepseek-ai/dsh-commands');
-const { createUserMessage } = await load('@deepseek-ai/dsh-llm');
+const { createUserMessage, createToolResultMessage } = await load('@deepseek-ai/dsh-llm');
+const { appendPluginRecord } = await load('@deepseek-ai/dsh-session');
 export { Config };
 export const name = 'phainon-sdk-control';
-export const inject = ['agents', 'commands', 'workingDirectory', 'systemPrompt', 'permissionPresets'];
+export const inject = [
+  'agents', 'commands', 'workingDirectory', 'systemPrompt', 'permissionPresets', 'tools', 'sessionPersistence',
+];
 
 export function apply(ctx, config) {
   const wire = new JsonRpcLineTransport(process.stdin, process.stdout);
   const server = new HarnessSdkJsonRpcServer(ctx, wire, config);
   const hostCommand = new AsyncLocalStorage();
   const cancelledTurns = new WeakMap();
+  const replay = installToolReplay(ctx, { appendPluginRecord, createUserMessage, createToolResultMessage });
   ctx.provide('sdkSessionActivation', { ready: true });
   const instructions = process.env.PHAINON_DSH_INSTRUCTIONS;
   delete process.env.PHAINON_DSH_INSTRUCTIONS;
@@ -129,6 +134,15 @@ export function apply(ctx, config) {
   let exiting = false;
   wire.onRequest(async (method, params) => {
     if (method === 'initialize') await ctx.loader.await();
+    if (method === 'session/replay-tool') return replay.start(openedAgent(params.sessionId), params);
+    if (['session/prompt', 'session/query', 'session/working-directory/set'].includes(method)
+        && typeof params?.sessionId === 'string' && replay.active(ctx.agents.get(params.sessionId))) {
+      const blocks = params.contentBlocks;
+      if (method !== 'session/query' || blocks?.length !== 1 || blocks[0]?.type !== 'text'
+          || blocks[0]?.text !== '/cancel') {
+        throw new Error('精准重放只接受当前回合的取消命令');
+      }
+    }
     if (method === 'session/query') {
       const result = await controlQuery(params);
       if (result !== undefined) return result;

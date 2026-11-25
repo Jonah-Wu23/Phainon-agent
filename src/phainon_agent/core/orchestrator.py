@@ -18,6 +18,7 @@ from phainon_agent.core.execution import (
     ProjectRef,
     TaskAmendment,
     TaskRequest,
+    WorkspaceToolReplay,
 )
 from phainon_agent.core.visual_state_machine import VisualStateMachine
 
@@ -47,7 +48,7 @@ class ConversationContext:
     _engine_ready: bool = field(default=False, init=False)
     _retrying: bool = field(default=False, init=False)
     _engine_lock: asyncio.Lock = field(default_factory=asyncio.Lock, init=False)
-    _workspace_retries: dict[tuple[str, str], tuple[str, str]] = field(default_factory=dict, init=False)
+    _workspace_retries: dict[tuple[str, str], tuple[str, int]] = field(default_factory=dict, init=False)
 
 
 class Orchestrator:
@@ -130,15 +131,15 @@ class Orchestrator:
             context._sending = False
 
     async def _run(
-        self, context: ConversationContext, request: TaskRequest, summary: str, emit: Emit,
-        events: AsyncIterator[NormalizedEngineEvent], profile: PhainonProfile,
+        self, context: ConversationContext, request: TaskRequest | WorkspaceToolReplay,
+        summary: str, emit: Emit, events: AsyncIterator[NormalizedEngineEvent], profile: PhainonProfile,
         history: Sequence[DialogueMessage],
     ) -> None:
         await emit('delegation.dispatched', {'turn_id': request.turn_id, 'task_id': request.task_id,
                                              'summary': summary})
         evidence: list[dict[str, Any]] = []
-        tool_calls: dict[tuple[str, str], tuple[str, Any]] = {}
-        pending_retries: dict[tuple[str, str], tuple[str, str]] = {}
+        tool_calls: dict[tuple[str, str], str] = {}
+        pending_retries: dict[tuple[str, str], tuple[str, int]] = {}
         terminal: NormalizedEngineEvent | None = None
         try:
             async for event in events:
@@ -148,21 +149,21 @@ class Orchestrator:
                     payload = event.payload
                     key = (payload['engine_session_id'], payload['tool_call_id'])
                     if event.event_type == 'tool.started':
-                        tool_calls[key] = (payload['tool_name'], payload['args'])
+                        tool_calls[key] = payload['tool_name']
                     else:
-                        tool_run = tool_calls.pop(key, None)
+                        tool_name = tool_calls.pop(key, None)
                         # 裁决凭工具状态和变更路径；原始输出与 Diff 留在本地事件流。
                         evidence.append({
-                            'tool': tool_run[0] if tool_run else None, 'ok': payload['ok'],
+                            'tool': tool_name, 'ok': payload['ok'],
                             'error_code': payload.get('error_code'), 'exit_code': payload.get('exit_code'),
                         })
                         diagnostic = payload.get('diagnostic') or {}
+                        native_turn = payload.get('native_turn')
                         ref = self._ref(context)
-                        if (tool_run and key[0] == ref.session_id
+                        if (tool_name and key[0] == ref.session_id and type(native_turn) is int
+                                and not isinstance(request, WorkspaceToolReplay)
                                 and diagnostic.get('code') == 'workspace_permission_required'):
-                            pending_retries[request.turn_id, key[1]] = (
-                                tool_run[0], json.dumps(tool_run[1], ensure_ascii=False),
-                            )
+                            pending_retries[request.turn_id, key[1]] = (tool_name, native_turn)
                 if event.event_type in ('turn.completed', 'turn.failed', 'turn.cancelled'):
                     terminal = event
                 await emit(event.event_type, {**event.payload, 'turn_id': event.turn_id})
@@ -238,13 +239,12 @@ class Orchestrator:
                 raise ValueError('该工具调用没有待重试的工作区权限诊断')
             ref = self._ref(context)
             context._sending = context._retrying = True
-        tool, args = recorded
-        summary = f'重试工具调用 {tool}'
-        prompt = (f'已确认恢复工作区权限。仅重试指定工具 {tool}，使用下列原始 JSON 参数；'
-                  '保持参数原样，不执行其他工具或原任务的后续步骤。\n' + args)
-        request = TaskRequest(uuid4().hex, uuid4().hex, prompt)
+        tool, native_turn = recorded
+        summary = f'重放工具调用 {tool}'
+        request = WorkspaceToolReplay(uuid4().hex, uuid4().hex, native_turn, tool_call_id)
         try:
-            await self._run(context, request, summary, emit, self.execution.run_turn(ref, request),
+            events = self.execution.replay_workspace_tool(ref, request)
+            await self._run(context, request, summary, emit, events,
                             load_phainon(context.timeline_id), [('user', summary)])
         finally:
             context._sending = context._retrying = False
