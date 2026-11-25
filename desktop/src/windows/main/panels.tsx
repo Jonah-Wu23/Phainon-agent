@@ -1,0 +1,115 @@
+import { AlertTriangle, BadgeCheck, ChevronRight, CircleDot, Cog, FileCode2, FileText, GitBranch, Terminal, Users } from 'lucide-react';
+import type { Approval, ApprovalOutcome, WorkspaceDiagnostic } from '../../shared/protocol';
+import type { Conversation, Run, ToolRecord } from './state';
+
+export function Crest({ size = 28 }: { size?: number }) {
+  return <svg width={size} height={size} viewBox="0 0 48 48" fill="none" aria-hidden="true">
+    <circle cx="24" cy="24" r="14.2" stroke="currentColor" strokeWidth=".9" opacity=".6" />
+    <path d="M24 1.5l3 16 14-7-11 12 16 2-16 3 10 11-13-7-3 15-3-15-13 7 10-11-16-3 16-2L7 10.5l14 7 3-16Z" stroke="currentColor" strokeWidth="1.25" strokeLinejoin="round" />
+    <path d="m24 17 7 7-7 7-7-7 7-7Z" fill="currentColor" />
+  </svg>;
+}
+
+const stateLabel: Record<Run['phase'], string> = {
+  queued: '待执行', running: '执行中', completed: '已完成', failed: '执行异常', cancelled: '已取消',
+};
+
+function renderDetail(value: unknown): string {
+  if (typeof value === 'string') return value;
+  return JSON.stringify(value, null, 2) ?? '';
+}
+
+function ToolRow({ tool }: { tool: ToolRecord }) {
+  const Icon = tool.category === 'read' ? FileText : tool.category === 'write' ? FileCode2
+    : tool.category === 'shell' ? Terminal : Cog;
+  const exitCode = tool.exitCode;
+  const exitLabel = exitCode != null && (exitCode >>> 0) === 0xc0000142 ? '0xC0000142' : exitCode;
+  return <details className="tool-row">
+    <summary>
+      <span className={`tool-icon tone-${tool.category}`}><Icon size={14} /></span>
+      <span className="tool-row-title"><strong>{tool.name}</strong><small>{tool.summary}</small></span>
+      <span className="tool-indicators">
+        <span className={tool.ok === false ? 'status-error' : 'tool-state'}>
+          {tool.ok === false ? `DSH 调用异常${tool.error ? ` · ${tool.error}` : ''}` : tool.ok === true ? 'DSH 调用已返回' : 'DSH 调用进行中'}
+        </span>
+        {exitCode != null ? <span className={exitCode === 0 ? 'tool-state' : 'status-error'}>
+          {exitCode === 0 ? '命令成功' : `命令失败 · ${exitLabel}`}
+        </span> : null}
+      </span>
+      <ChevronRight size={13} className="details-chevron" />
+    </summary>
+    <div className="tool-detail">
+      {tool.args !== undefined ? <><label>调用参数</label><pre>{renderDetail(tool.args)}</pre></> : null}
+      {tool.output ? <><label>终端输出</label><pre>{tool.output}</pre></> : null}
+      {exitCode != null ? <p>退出码 <code>{exitLabel}</code></p> : null}
+      {tool.result != null ? <><label>工具结果</label><pre>{renderDetail(tool.result)}</pre></> : null}
+      {tool.diff != null ? <><label>变更详情</label><pre>{renderDetail(tool.diff)}</pre></> : null}
+    </div>
+  </details>;
+}
+
+export function Workbench({ conversation }: { conversation?: Conversation }) {
+  const runs = Object.values(conversation?.runs ?? {});
+  const tools = Object.values(conversation?.tools ?? {});
+  const children = Object.values(conversation?.children ?? {});
+  return <aside className="workbench" aria-label="古代机械工作台">
+    <div className="workbench-heading">
+      <span className="machine-mark"><Cog size={20} strokeWidth={1.5} /></span>
+      <div><h2>古代机械</h2><p>执行记录与工具结果</p></div>
+    </div>
+    {runs.length === 0 && tools.length === 0 ? <div className="workbench-empty">
+      <CircleDot size={22} strokeWidth={1.2} />
+      <h3>工作台待命</h3>
+      <p>白厄委派任务后，调用、终端输出和文件变更会出现在这里。</p>
+    </div> : <div className="workbench-scroll">
+      {runs.map(run => <article className="run" key={run.id}>
+        <div className="run-title"><strong>{run.title}</strong><span className={`run-badge ${run.phase}`}>{stateLabel[run.phase]}</span></div>
+        {run.error ? <div className="status-error"><code>{run.error}</code></div> : null}
+        {run.detail ? <details className="run-detail"><summary>查看原始异常</summary><pre>{renderDetail(run.detail)}</pre></details> : null}
+        {run.assistant ? <p className="run-summary">{run.assistant}</p> : null}
+        {run.changedFiles?.length ? <ul className="changed-files">{run.changedFiles.map(path => <li key={path}><GitBranch size={12} /><code>{path}</code></li>)}</ul> : null}
+        <div className="tool-list">{tools.filter(tool => tool.turnId === run.id).map(tool => <ToolRow key={tool.id} tool={tool} />)}</div>
+      </article>)}
+      {tools.filter(tool => !conversation?.runs[tool.turnId]).map(tool => <ToolRow key={tool.id} tool={tool} />)}
+      {children.length ? <section className="children-work" aria-label="子代理">
+        <h3><Users size={14} /> 子代理</h3>
+        {children.map(child => <p key={child.id}><span data-state={child.ok == null ? 'running' : child.ok ? 'ok' : 'error'} />{child.caption}</p>)}
+      </section> : null}
+    </div>}
+  </aside>;
+}
+
+export function ApprovalStrip({ approval, busy, choose }: {
+  approval: Approval; busy: boolean; choose: (outcome: ApprovalOutcome) => void;
+}) {
+  return <section className="approval-strip" aria-label="操作审批">
+    <div className="approval-crest"><Crest size={23} /></div>
+    <div className="approval-copy">
+      <strong>等待你的裁决 <small>{approval.tool_name}</small></strong>
+      {approval.command_or_path ? <code>{approval.command_or_path}</code> : <p>{approval.summary}</p>}
+      {approval.reason ? <p>{approval.reason}</p> : null}
+    </div>
+    <div className="approval-actions">
+      <button className="button amber" disabled={busy} onClick={() => choose('allowed-once')}>允许一次</button>
+      <button className="button quiet" disabled={busy} onClick={() => choose('rejected')}>拒绝</button>
+      <button className="button quiet" disabled={busy} onClick={() => choose('cancelled')}>取消</button>
+    </div>
+  </section>;
+}
+
+export function DiagnosticCard({ diagnostic, busy, repaired, eligible, confirm }: {
+  diagnostic: WorkspaceDiagnostic; busy: boolean; repaired: boolean; eligible: boolean; confirm: () => void;
+}) {
+  const Icon = repaired ? BadgeCheck : AlertTriangle;
+  return <section className={`diagnostic ${repaired ? 'diagnostic-repaired' : ''}`} aria-label="工作区权限诊断">
+    <Icon size={19} strokeWidth={1.75} />
+    <div>
+      <strong>{repaired ? '工作区权限已修复' : diagnostic.summary}</strong>
+      <code>{diagnostic.project_path}</code>
+      <p>{repaired ? 'Sidecar 正在接续原任务。' : diagnostic.detail}</p>
+    </div>
+    {repaired ? null : <button className="button quiet" disabled={!eligible || busy} onClick={confirm}>
+      {busy ? '正在修复' : eligible ? '查看并修复' : '等待原任务结束'}
+    </button>}
+  </section>;
+}

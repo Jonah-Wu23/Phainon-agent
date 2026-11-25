@@ -1,6 +1,7 @@
 import { open, save } from '@tauri-apps/plugin-dialog';
 import { Download, LibraryBig, Plus, RefreshCw } from 'lucide-react';
 import { useEffect, useState } from 'react';
+import { errorText } from '../../shared/protocol';
 import './library.css';
 
 export type CardSummary = { card_id: string; name: string; spec: string; has_png: boolean };
@@ -18,12 +19,6 @@ type LibraryRequest = <K extends keyof LibraryMethods>(
 
 type LibraryProps = { request: LibraryRequest; onError: (message: string) => void };
 
-function describeError(error: unknown) {
-  if (error instanceof Error) return error.message;
-  if (error && typeof error === 'object' && 'message' in error) return String(error.message);
-  return String(error);
-}
-
 export function CharacterLibraryPanel({ request, onError }: LibraryProps) {
   const [cards, setCards] = useState<CardSummary[] | null>(null);
   const [busy, setBusy] = useState(false);
@@ -33,7 +28,7 @@ export function CharacterLibraryPanel({ request, onError }: LibraryProps) {
     void request('library.cards.list', {}).then(items => {
       if (active) setCards(items);
     }, error => {
-      if (active) setMessage(describeError(error));
+      if (active) setMessage(errorText(error));
     });
     return () => { active = false; };
   }, [request]);
@@ -43,7 +38,7 @@ export function CharacterLibraryPanel({ request, onError }: LibraryProps) {
     setMessage('');
     try { await action(); }
     catch (error) {
-      const detail = describeError(error);
+      const detail = errorText(error);
       setMessage(detail);
       onError(detail);
     } finally { setBusy(false); }
@@ -125,7 +120,7 @@ export function DshModelPicker({ request, value, onChange, locked, onError }: Li
     void request('library.models.list', {}).then(items => {
       if (active) { setModels(items); setLoading(false); }
     }, reason => {
-      if (active) { setError(describeError(reason)); setLoading(false); }
+      if (active) { setError(errorText(reason)); setLoading(false); }
     });
     return () => { active = false; };
   }, [request, reload, locked]);
