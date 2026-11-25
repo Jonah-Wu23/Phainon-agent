@@ -191,9 +191,9 @@ class Sidecar:
         elif method == 'execution.cancel':
             await engine.cancel(ctx,p['turn_id'])
         elif method == 'execution.permission':
-            await engine.set_permission(ctx,p['preset'])
-            self.save(ctx)
-            return {'preset':ctx.permission_preset}
+            state = await engine.set_permission(ctx,p['preset'])
+            await self.emit(ctx, 'permission.changed', asdict(state))
+            return {'preset':state.preset}
         elif method == 'approval.resolve':
             await engine.resolve_approval(ctx,p['approval_id'],p['outcome'])
         else:
