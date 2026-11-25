@@ -1,6 +1,17 @@
 # Desktop Shell（Tauri v2 + React 19 + Vite）
 
-本目录承载 Phainon Agent 的 Windows 桌面壳与三窗口前端，在 Phase 1 起由 `HSR Partner Harness/desktop` 净化迁移并逐步集成 3D 视觉窗与像素协作窗。
+本目录承载 Phainon Agent 的 Windows 桌面壳。主窗通过 Rust 管理真实 Python Sidecar，读取 SQLite 会话并消费 JSONL 事件。
+
+## 开发启动
+
+先在仓库根安装 Python 项目及依赖，然后在本目录运行：
+
+```powershell
+npm ci
+npm run tauri -- dev
+```
+
+Tauri 优先使用仓库 `.venv` 中的 Python。使用其他解释器时可设置 `PHAINON_PYTHON`；若从独立源码目录启动，可设置 `PHAINON_ROOT`。对话和执行模型沿用 Python Sidecar 配置。`npm run build` 构建前端，`cargo check --manifest-path src-tauri/Cargo.toml --locked` 检查原生主壳。
 
 ## 窗口与模块划分
 

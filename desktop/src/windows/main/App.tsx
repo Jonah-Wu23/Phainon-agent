@@ -293,7 +293,7 @@ export function App() {
             <div className="composer-bottom">
               <small>{activeRun ? '古代机械正在执行' : 'Enter 发送 · Shift + Enter 换行'}</small>
               <div className="composer-actions">
-                {activeId ? <VoiceControls key={activeId} conversationId={activeId} mode={mode}
+                {activeId ? <VoiceControls key={`${activeId}:${mode}`} conversationId={activeId} mode={mode}
                   enabled={isConnected && !activeRun && !busy.has('send')} /> : null}
                 {activeRun ? <><button type="button" className="button quiet" onClick={steer} disabled={!draft.trim() || !isConnected || busy.has('steer')}><CornerDownRight size={14} />中途纠偏</button>
                   <button type="button" className="button quiet cancel" disabled={!isConnected || busy.has('cancel')} onClick={cancel}><Square size={13} />停止</button></> : null}

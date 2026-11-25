@@ -51,6 +51,8 @@ class VoiceRuntime:
     ) -> 'VoiceRuntime':
         from .dashscope import DashScopeSpeech
 
+        if (os.getenv('PHAINON_VOICE_BACKEND') or 'dashscope') != 'dashscope':
+            raise ValueError('当前语音主链路需要 PHAINON_VOICE_BACKEND=dashscope')
         host = os.getenv('PHAINON_DASHSCOPE_HOST') or 'dashscope.aliyuncs.com'
         parsed = urlsplit(f'wss://{host}')
         if not parsed.hostname or parsed.username or parsed.password or parsed.path or parsed.query or parsed.fragment:
