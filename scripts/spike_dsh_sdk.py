@@ -83,6 +83,12 @@ async def run(run_dir):
             session = await driver.open_session(project)
             require((await driver.get_permission_state(session)).preset == "workspace-write",
                     "生产驱动的新会话须采用 workspace-write")
+            verified_presets = {}
+            for preset in ("read-only", "danger-full-access", "auto", "workspace-write"):
+                selected = await driver.set_permission_preset(session, preset)
+                observed = await driver.get_permission_state(session)
+                require(selected == observed and observed.preset == preset, "原生权限切换与回读须一致")
+                verified_presets[preset] = {"sandbox": observed.sandbox, "approval": observed.approval}
             pid = driver.get_runtime_pid(session)
             for phase in PHASES[:2]:
                 await _turn(driver, session, scenario, phase)
@@ -96,7 +102,7 @@ async def run(run_dir):
             scenario.resumed(pid, driver.get_runtime_pid(resumed))
             for phase in PHASES[4:]:
                 await _turn(driver, resumed, scenario, phase)
-    return {"modelCounts": dict(counts), **scenario.result()}
+    return {"modelCounts": dict(counts), "permission_presets": verified_presets, **scenario.result()}
 
 
 def main():
