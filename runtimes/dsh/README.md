@@ -32,7 +32,8 @@ python -c 'import json, subprocess; from runtimes.dsh import desktop_sdk_launch;
 - 新会话默认 `workspace-write`；`PHAINON_DEFAULT_PERMISSION_PRESET` 也可指定 `read-only` 或 `danger-full-access`。DSH 通过 `session/query` 的 `/permission <preset>` 切换当前会话，可选 `read-only`、`workspace-write`、`danger-full-access` 和 `auto`。`auto` 由官方插件注册，属于会话选择。
 - [Phainon SDK 控制插件](plugins/phainon-sdk-control/index.mjs) 沿用原生 SDK 服务端和传输。`session/permission` 返回当前预设及选项，`session/turn-state` 返回 `lastTurn`、`openTurnStartSeq` 和 `status`。
 - 在 `session/query` 的唯一文本块中发 `/steer <原文>` 或 `/cancel`，并提交 `expectedTurn`，命令只作用于对应的打开回合。`/steer` 还须提交 `source: 'user'`（真人）或 `'character'`（角色），成功回执含 `messageId`，用于关联原生消息事件。角色纠偏使用独立来源，Auto Review 将其作为事实。
-- `session/prompt` 按原生方式排队到下一回合；追发可带 `expectedTurn` 做提交时的回合校验。
+- `session/prompt` 按原生方式排队到下一回合；追发可带 `expectedTurn` 做提交时的回合校验。子代理工具公开 `provider`、`model` 和 `reasoning_effort`，选型仍由 DSH 的 Session 策略裁决。
+- Windows 的 `workspace-write` 需要当前账户能修改工作区 DACL 和完整性标签。安装版 DSH 在 `workspace grant` 阶段无法设置这些权限时返回 `SANDBOX_PREPARATION_FAILED`，PowerShell 命令不会启动。
 - 启动失败时，`stderr` 增加一条 `PHAINON_DSH_DIAGNOSTIC ` JSON 行，包含启动阶段、错误代码和适用的公开包版本。客户端只展示通过白名单的字段，原始异常沿 DSH 的 stderr 保留。
 
 ## 子目录职责
