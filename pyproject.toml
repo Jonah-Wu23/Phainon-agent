@@ -50,6 +50,7 @@ include = ["phainon_agent*", "runtimes.dsh"]
 
 [tool.setuptools.package-data]
 "phainon_agent.config" = ["characters/phainon/*.yaml", "characters/phainon/*.md"]
+"phainon_agent.voice" = ["assets/silero_vad_v5.onnx", "assets/silero-vad-LICENSE.txt"]
 "runtimes.dsh" = ["*.mjs", "manifest.json", "profiles/phainon-sdk/*.yml", "plugins/*/*.mjs"]
 
 [tool.pytest.ini_options]
