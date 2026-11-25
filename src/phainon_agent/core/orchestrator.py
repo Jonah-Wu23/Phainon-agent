@@ -1,0 +1,275 @@
+import asyncio
+import json
+from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
+from dataclasses import dataclass, field
+from typing import Any, Literal
+from uuid import uuid4
+
+from phainon_agent.characters.phainon_loader import PhainonProfile, load_phainon
+from phainon_agent.core.dialogue import CharacterTurn, DialogueMessage, DialogueModel
+from phainon_agent.core.execution import (
+    ApprovalOutcome,
+    EngineSessionRef,
+    ExecutionDriver,
+    ModelSelection,
+    NormalizedEngineEvent,
+    PermissionPreset,
+    PermissionState,
+    ProjectRef,
+    TaskAmendment,
+    TaskRequest,
+)
+from phainon_agent.core.visual_state_machine import VisualStateMachine
+
+Emit = Callable[[str, dict[str, Any]], Awaitable[None]]
+Mode = Literal['chat', 'collab']
+
+_SCHEMA = (
+    '输出一个 JSON 对象，字段依次为 speech、embodiment、delegation。'
+    'speech 是白厄实际说出的非空字符串。embodiment 是对象：'
+    'emotion 取 neutral、happy、gentle、focused、surprised、sad、worried 之一；'
+    'motion_tag 为动作名或 null，gaze_target 取 user、desk、assistant、away 之一。'
+    'delegation 为 null，或包含非空字符串 summary 的对象。'
+)
+
+
+@dataclass(slots=True)
+class ConversationContext:
+    conversation_id: str
+    project: ProjectRef
+    timeline_id: str = 'pre34'
+    permission_preset: PermissionPreset = 'workspace-write'
+    engine_session: EngineSessionRef | None = None
+    model_override: ModelSelection | None = None
+    visual: VisualStateMachine = field(default_factory=VisualStateMachine, init=False)
+    active_turn_id: str | None = field(default=None, init=False)
+    _sending: bool = field(default=False, init=False)
+    _engine_ready: bool = field(default=False, init=False)
+    _retrying: bool = field(default=False, init=False)
+    _engine_lock: asyncio.Lock = field(default_factory=asyncio.Lock, init=False)
+    _workspace_retries: dict[tuple[str, str], tuple[str, str]] = field(default_factory=dict, init=False)
+
+
+class Orchestrator:
+    def __init__(self, dialogue: DialogueModel, execution: ExecutionDriver) -> None:
+        self.dialogue = dialogue
+        self.execution = execution
+
+    async def _visual(self, context: ConversationContext, state: VisualStateMachine, emit: Emit) -> None:
+        if state != context.visual:
+            context.visual = state
+            await emit('visual.pixel.state_changed', {
+                'conversation_id': context.conversation_id,
+                'pixel_state': state.pixel_state,
+                'active_subagents': list(state.active_subagents[:3]),
+                'approval': None if state.approval is None else {
+                    'approval_id': state.approval.approval_id,
+                    'tool_name': state.approval.tool_name,
+                    'summary': state.approval.summary,
+                },
+            })
+
+    @staticmethod
+    def _dialogue_messages(
+        profile: PhainonProfile, history: Sequence[DialogueMessage], instruction: str,
+    ) -> list[DialogueMessage]:
+        lore = '\n\n'.join(entry.content for book in profile.worldbooks for entry in book.entries)
+        return [
+            ('system', f'{profile.persona_prompt}\n\n世界书：\n{lore}\n\n{_SCHEMA}'),
+            *history,
+            ('system', f'{instruction}\n\n{profile.post_history_instructions}'),
+        ]
+
+    async def _speak(self, messages: Sequence[DialogueMessage], emit: Emit) -> CharacterTurn:
+        message_id = uuid4().hex
+        rendered = ''
+        async for value in self.dialogue.stream_reply(messages):
+            if isinstance(value, str):
+                rendered += value
+                await emit('character.delta', {'message_id': message_id, 'delta': value})
+                continue
+            if value.speech != rendered:
+                await emit('character.delta', {'message_id': message_id, 'delta': value.speech[len(rendered):]})
+            await emit('character.completed', {'message_id': message_id, 'text': value.speech,
+                                               'embodiment': value.embodiment.model_dump()})
+            await emit('visual.3d.embodiment', {'message_id': message_id, **value.embodiment.model_dump()})
+            return value
+        raise RuntimeError('角色对话流未返回完整回合')
+
+    async def send(
+        self, context: ConversationContext, text: str, emit: Emit, *, mode: Mode = 'chat',
+        history: Sequence[DialogueMessage] = (),
+    ) -> None:
+        if mode not in ('chat', 'collab') or not text.strip():
+            raise ValueError('对话需要有效的模式和用户消息')
+        if context._sending:
+            raise RuntimeError('当前会话正在处理消息；运行中可使用原生跟进、插入或取消')
+        context._sending = True
+        try:
+            await emit('user.message', {'message_id': uuid4().hex, 'text': text})
+            await self._visual(context, context.visual.on_conversation('user.message'), emit)
+            profile = load_phainon(context.timeline_id)
+            recent = [*history, ('user', text)]
+            instructions = (
+                '根据用户指令决定是否委派古代机械执行工作区任务；无需执行时 delegation 为 null。'
+                if mode == 'collab' else '陪伴聊天模式，本轮 delegation 必须为 null。'
+            )
+            reply = await self._speak(self._dialogue_messages(profile, recent, instructions), emit)
+            if mode == 'chat' and reply.delegation is not None:
+                raise ValueError('角色在陪伴聊天模式返回了委派')
+            if reply.delegation is None:
+                await self._visual(context, VisualStateMachine(), emit)
+                return
+            ref = await self._open(context, profile)
+            # SDK 将 prompt 作为用户来源记录，保留原文授权；角色摘要只用于展示。
+            request = TaskRequest(uuid4().hex, uuid4().hex, text)
+            await self._run(context, request, reply.delegation.summary, emit,
+                            self.execution.run_turn(ref, request), profile,
+                            [*recent, ('assistant', reply.speech)])
+        finally:
+            context._sending = False
+
+    async def _run(
+        self, context: ConversationContext, request: TaskRequest, summary: str, emit: Emit,
+        events: AsyncIterator[NormalizedEngineEvent], profile: PhainonProfile,
+        history: Sequence[DialogueMessage],
+    ) -> None:
+        await emit('delegation.dispatched', {'turn_id': request.turn_id, 'task_id': request.task_id,
+                                             'summary': summary})
+        evidence: list[dict[str, Any]] = []
+        tool_calls: dict[tuple[str, str], tuple[str, Any]] = {}
+        pending_retries: dict[tuple[str, str], tuple[str, str]] = {}
+        terminal: NormalizedEngineEvent | None = None
+        try:
+            async for event in events:
+                if event.event_type == 'turn.started':
+                    context.active_turn_id = request.turn_id
+                    await self._visual(context, VisualStateMachine(pixel_state='DELEGATING'), emit)
+                if event.event_type in ('tool.started', 'tool.completed'):
+                    payload = event.payload
+                    key = (payload['engine_session_id'], payload['tool_call_id'])
+                    if event.event_type == 'tool.started':
+                        tool_calls[key] = (payload['tool_name'], payload['args'])
+                    else:
+                        tool_run = tool_calls.pop(key, None)
+                        # 裁决凭工具状态和变更路径；原始输出与 Diff 留在本地事件流。
+                        evidence.append({
+                            'tool': tool_run[0] if tool_run else None, 'ok': payload['ok'],
+                            'error_code': payload.get('error_code'), 'exit_code': payload.get('exit_code'),
+                        })
+                        diagnostic = payload.get('diagnostic') or {}
+                        ref = self._ref(context)
+                        if (tool_run and key[0] == ref.session_id
+                                and diagnostic.get('code') == 'workspace_permission_required'):
+                            pending_retries[request.turn_id, key[1]] = (
+                                tool_run[0], json.dumps(tool_run[1], ensure_ascii=False),
+                            )
+                if event.event_type in ('turn.completed', 'turn.failed', 'turn.cancelled'):
+                    terminal = event
+                await emit(event.event_type, {**event.payload, 'turn_id': event.turn_id})
+                if context.active_turn_id == request.turn_id:
+                    await self._visual(context, context.visual.on_execution(event), emit)
+            if terminal is None:
+                raise RuntimeError('DSH 执行流缺少终态')
+            if terminal.event_type == 'turn.cancelled':
+                return
+            context._workspace_retries.update(pending_retries)
+            result = {'state': terminal.event_type, 'tools': evidence,
+                      **{key: terminal.payload[key] for key in ('changed_files', 'error_code')
+                         if key in terminal.payload}}
+            await emit('character.verdict.started', {'turn_id': request.turn_id})
+            if context.active_turn_id == request.turn_id:
+                await self._visual(context, context.visual.on_conversation('character.verdict.started'), emit)
+            instruction = ('依据运行时证据独立裁决完成状态与实际变更；区分完成、失败和证据缺口。'
+                           '本轮 JSON 对象的 delegation 必须为 null。')
+            messages = self._dialogue_messages(profile, history, instruction)
+            messages.append(('user', '执行回合已结束，请根据下列运行时证据给出 JSON 裁决：\n'
+                             + json.dumps(result, ensure_ascii=False)))
+            verdict = await self._speak(messages, emit)
+            if verdict.delegation is not None:
+                raise ValueError('结果裁决回合返回了委派')
+            await emit('character.verdict.completed', {'turn_id': request.turn_id, 'text': verdict.speech})
+        finally:
+            if context.active_turn_id == request.turn_id:
+                context.active_turn_id = None
+                await self._visual(context, VisualStateMachine(), emit)
+
+    async def _open(self, context: ConversationContext, profile: PhainonProfile) -> EngineSessionRef:
+        async with context._engine_lock:
+            if not context._engine_ready:
+                stored = context.engine_session
+                context.engine_session = await self.execution.open_session(
+                    context.project, stored_ref=stored,
+                    permission_preset=None if stored else context.permission_preset,
+                    developer_instructions=profile.assistant_prompt, model_override=context.model_override,
+                )
+                context._engine_ready = True
+        return self._ref(context)
+
+    async def resume_context(self, context: ConversationContext) -> EngineSessionRef:
+        return await self._open(context, load_phainon(context.timeline_id))
+
+    @staticmethod
+    def _ref(context: ConversationContext) -> EngineSessionRef:
+        if context.engine_session is None:
+            raise RuntimeError('会话尚未启动 DSH')
+        return context.engine_session
+
+    async def followup(self, context: ConversationContext, active_turn_id: str, text: str, emit: Emit) -> None:
+        ref = self._ref(context)
+        if not text.strip():
+            raise ValueError('跟进消息不能为空')
+        await emit('user.message', {'message_id': uuid4().hex, 'text': text})
+        request = TaskRequest(uuid4().hex, uuid4().hex, text)
+        await self._run(context, request, text, emit,
+                        self.execution.queue_followup(ref, active_turn_id, request),
+                        load_phainon(context.timeline_id), [('user', text)])
+
+    async def retry_workspace_tool(
+        self, context: ConversationContext, failed_turn_id: str, tool_call_id: str, emit: Emit,
+    ) -> None:
+        async with context._engine_lock:
+            if context.permission_preset != 'workspace-write':
+                raise ValueError('重试需要工作区写入权限预设')
+            if context._sending or context.active_turn_id is not None:
+                raise RuntimeError('重试需要等待前一回合结束')
+            key = failed_turn_id, tool_call_id
+            recorded = context._workspace_retries.pop(key, None)
+            if recorded is None:
+                raise ValueError('该工具调用没有待重试的工作区权限诊断')
+            ref = self._ref(context)
+            context._sending = context._retrying = True
+        tool, args = recorded
+        summary = f'重试工具调用 {tool}'
+        prompt = (f'已确认恢复工作区权限。仅重试指定工具 {tool}，使用下列原始 JSON 参数；'
+                  '保持参数原样，不执行其他工具或原任务的后续步骤。\n' + args)
+        request = TaskRequest(uuid4().hex, uuid4().hex, prompt)
+        try:
+            await self._run(context, request, summary, emit, self.execution.run_turn(ref, request),
+                            load_phainon(context.timeline_id), [('user', summary)])
+        finally:
+            context._sending = context._retrying = False
+
+    async def steer(self, context: ConversationContext, turn_id: str, text: str) -> None:
+        await self.execution.steer_turn(self._ref(context), TaskAmendment(turn_id, text, 'user'))
+
+    async def cancel(self, context: ConversationContext, turn_id: str) -> None:
+        await self.execution.cancel_turn(self._ref(context), turn_id)
+
+    async def resolve_approval(self, context: ConversationContext, approval_id: str, outcome: ApprovalOutcome) -> None:
+        await self.execution.resolve_approval(self._ref(context), approval_id, outcome)
+
+    async def set_permission(self, context: ConversationContext, preset: PermissionPreset) -> PermissionState:
+        ref = await self.resume_context(context)
+        async with context._engine_lock:
+            if context._retrying:
+                raise RuntimeError('请在工作区工具重试结束后切换权限预设')
+            state = await self.execution.set_permission_preset(ref, preset)
+            context.permission_preset = state.preset
+            return state
+
+    async def aclose(self) -> None:
+        try:
+            await self.execution.aclose()
+        finally:
+            await self.dialogue.aclose()

@@ -12,6 +12,7 @@ requires-python = ">=3.11"
 dependencies = [
     "pydantic>=2.10",
     "PyYAML>=6.0",
+    "pypng>=0.20220715.0",
     "httpx>=0.27",
     "httpx-sse>=0.4",
     "aiohttp>=3.9",
@@ -33,7 +34,7 @@ dev = [
 ]
 
 [project.scripts]
-phainon-agent = "phainon_agent.backend.cli:main"
+phainon-agent = "phainon_agent.backend.sidecar:main"
 
 [tool.setuptools]
 include-package-data = false
