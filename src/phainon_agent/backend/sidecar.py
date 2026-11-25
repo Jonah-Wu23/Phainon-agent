@@ -22,7 +22,9 @@ def encode(message):
 
 
 class Sidecar:
-    def __init__(self, store, output):
+    def __init__(self, store, output, library_path):
+        self.library_path = library_path
+        self.library = None
         self.store = store
         self.output = output
         self.stream = uuid4().hex
@@ -52,6 +54,7 @@ class Sidecar:
         self.store.save_conversation(ctx.conversation_id, {
             'conversation_id': ctx.conversation_id, 'project_path': str(ctx.project.cwd),
             'timeline_id': ctx.timeline_id, 'permission_preset': ctx.permission_preset,
+            'model_override': asdict(ctx.model_override) if ctx.model_override else None,
             'engine_session': {'driver_id': ref.driver_id, 'session_id': ref.session_id,
                                'model': asdict(ref.model)} if ref else None,
         })
@@ -72,6 +75,8 @@ class Sidecar:
                                    ModelSelection(**stored['model'])) if stored else None
             ctx = ConversationContext(cid, ProjectRef(path), timeline,
                                       source.get('permission_preset','workspace-write') if saved else 'workspace-write', ref)
+            if selection := source.get('model_override'):
+                ctx.model_override = ModelSelection(**selection)
             self.contexts[cid] = ctx
             self.save(ctx)
         return {**self.store.get_conversation(cid), 'messages': self.store.list_messages(cid)}
@@ -84,13 +89,14 @@ class Sidecar:
                    else 'conversation' if event.startswith(('character.', 'user.', 'conversation.')) else 'execution')
         msg = {'kind':'event', 'stream_id':self.stream, 'sequence':self.sequence, 'channel':channel,
                'event':event, 'timestamp':datetime.now(UTC).isoformat(), 'payload':payload}
-        self.store.append_event(cid, msg)
+        msg['storage_cursor'] = self.store.append_event(cid, msg)
         if event in ('user.message','character.completed'):
             self.store.append_message(cid, {'message_id':payload['message_id'], 'role':
                                       'user' if event == 'user.message' else 'character', 'text':payload['text']})
         if payload.get('task_id'):
             self.store.save_task(cid, payload['task_id'], {'event':event, **payload})
-        self.save(ctx)
+        if event in ('delegation.dispatched', 'permission.changed'):
+            self.save(ctx)
         self.output(msg)
         for queue in self.listeners:
             queue.put_nowait(msg)
@@ -138,6 +144,18 @@ class Sidecar:
     async def dispatch(self, method, p):
         if method == 'conversation.open':
             return self.open(p)
+        if method == 'library.models.list':
+            from .library import list_dsh_models
+            return await list_dsh_models(self.orchestrator().execution)
+        if method.startswith('library.cards.') and self.library is None:
+            from .library import CharacterLibrary
+            self.library = CharacterLibrary(self.library_path)
+        if method == 'library.cards.list':
+            return self.library.list_cards()
+        if method == 'library.cards.import':
+            return self.library.import_card(Path(p['path']))
+        if method == 'library.cards.export':
+            return self.library.export_card(p['card_id'], Path(p['path']))
         if method == 'conversation.list':
             return self.store.list_conversations()
         if method == 'events.connect':
@@ -245,7 +263,7 @@ def main():
     def output(message):
         sys.stdout.buffer.write((encode(message)+'\n').encode())
         sys.stdout.buffer.flush()
-    asyncio.run(Sidecar(SQLiteStore(state/'phainon.sqlite3'),output).run())
+    asyncio.run(Sidecar(SQLiteStore(state/'phainon.sqlite3'),output,state/'library').run())
 
 
 if __name__ == '__main__':

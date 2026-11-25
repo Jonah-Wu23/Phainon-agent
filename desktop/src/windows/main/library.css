@@ -1,0 +1,19 @@
+.ph-library { padding: 16px; min-width: 0; display: grid; gap: 12px; }
+.ph-library__header { display: flex; gap: 12px; align-items: end; justify-content: space-between; }
+.ph-library__header h2 { font: 600 22px/1.2 var(--serif); }
+.ph-library__index { font-size: 11px; letter-spacing: .06em; color: var(--gold-text); }
+.ph-library__notice { font-size: 12px; overflow-wrap: anywhere; }
+.ph-library__empty { display: grid; justify-items: start; gap: 8px; padding: 18px 12px; border-block: 1px solid var(--separator); color: var(--text-secondary); font-size: 13px; }
+.ph-library__empty svg { color: var(--accent); }
+.ph-library__cards { padding: 0; margin: 0; list-style: none; }
+.ph-library__cards li { display: flex; flex-wrap: wrap; gap: 8px; padding: 10px 0; border-bottom: 1px solid var(--separator); }
+.ph-library__card-name { display: grid; flex: 1 1 100px; overflow-wrap: anywhere; min-width: 0; gap: 2px; }
+.ph-library__card-name small { color: var(--text-secondary); font: 11px var(--mono); }
+.ph-library__actions { display: flex; gap: 4px; align-items: center; }
+.ph-library__action { display: inline-flex; gap: 4px; align-items: center; padding: 4px 7px; color: inherit; background: var(--bg-panel); border: 1px solid var(--separator); border-radius: 4px; font-size: 11px; white-space: nowrap; }
+.ph-library__action:hover:not(:disabled) { border-color: var(--accent); }
+.ph-model { display: inline-flex; align-items: center; gap: 5px; flex-wrap: wrap; min-width: 0; }
+.ph-model label { display: inline-flex; align-items: center; gap: 6px; min-width: 0; color: var(--text-secondary); font-size: 11px; }
+.ph-model label > span { white-space: nowrap; }
+.ph-model select { max-width: min(190px, 42vw); border: 1px solid var(--separator); color: var(--text-primary); background: var(--bg-panel); border-radius: 4px; padding: 4px; }
+.ph-model__status { color: var(--text-secondary); font-size: 11px; }

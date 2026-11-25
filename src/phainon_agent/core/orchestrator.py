@@ -174,7 +174,7 @@ class Orchestrator:
                 return
             context._workspace_retries.update(pending_retries)
             result = {'state': terminal.event_type, 'tools': evidence,
-                      **{key: terminal.payload[key] for key in ('changed_files', 'error_code')
+                      **{key: terminal.payload[key] for key in ('summary', 'changed_files', 'error_code')
                          if key in terminal.payload}}
             await emit('character.verdict.started', {'turn_id': request.turn_id})
             if context.active_turn_id == request.turn_id:
