@@ -7,17 +7,19 @@
 
 ## 一、明确裁决（结论先行）
 
-**采用「自控 Tauri v2 主壳 + Python Sidecar 双脑解耦 + 桌面版 DSH SDK 与通用 ACP 双驱动执行网关」架构。**
+**采用「自控 Tauri v2 主壳 + Python Sidecar 双脑解耦 + 桌面版 DSH SDK & Subscription Hub 唯一主力执行架构（保留 `ExecutionDriver` 抽象端口，外部 ACP 降级为未来可选扩展）」。**
 
 - **否决「全量重构为桌面版 DSH 插件整合包」**：平庸 60 分方案。桌面版 DSH 的 Electron 外壳与封闭 UI Slot（`root/sidebar/main/rightbar/details/shell.overlay`）结构性排斥多独立 3D MMD 视觉窗、像素房间与透明桌宠态，且 DSH 处于 Developer Preview，强耦合前端会导致上游每次小版本破坏性更新连坐整个产品。
 - **否决「Fork `t3code` 重构底座」**：方向性错配 50 分方案。`t3code` 是纯编码控制面（无 LLM 直连层、无角色卡/记忆/语音/3D、国内订阅支持薄弱），用编码 CLI 跑 VAD 语音角色聊天会造成高首字延迟与系统提示词冲突（OOC），且 1.37 万+ commit 的 Effect-TS Electron Monorepo 会吞噬 90% 的开发精力。
-- **确立唯一最优解（90 分架构）**：
+- **否决「Phase 1 并行直连外部官方 ACP v1」**：官方 ACP v1 规范明确不支持中途插入式发送（`session/prompt` 单回合阻塞，运行中并发请求直接报错，仅靠暴力 `session/cancel` 砍回合重发无法实现无损纠偏），且各家外部 CLI 无法统一支持 DSH 原生四档权限与 `auto-review`。
+- **确立唯一最优解（95 分架构）**：
   1. 以 `HSR Partner Harness` 的 **Tauri v2 + React 19 + Python Sidecar + SQLite** 为桌面主壳，保留成熟的双轨编排、酒馆 v2/v3 卡引擎、审批条、语音主链路与手机远程能力，将内置角色精简为**仅留白厄**。
   2. 抽离 `anima-companion` 的 Three.js / R3F MMD 3D 渲染、触摸射线、注视跟随、表情/口型同步与换装能力，剥离 Next.js 后运行在独立 Tauri 窗口 `stage-3d`。
   3. 用 **PixiJS** 构建独立的协作模式像素小人房间窗口 `stage-pixel`，完全由归一化语义事件流驱动。
-  4. 执行层替换为**双引擎网关（`ExecutionDriver`）**：
-     - **默认主力 `DshSdkDriver`**：对接**桌面版 DSH** 运行时（优先复用用户本机桌面版 DSH 的 `$DSH_HOME` / `desktop` profile 中已安装的 `dsh-chatgpt-subscription` 与已登录账号池，零重复登录；未装桌面版 DSH 时回退内置锁定版 DSH SDK Sidecar）。
-     - **合规扩展 `AcpDriver`**：通用 ACP v1 客户端，直连用户本机官方登录的 Claude Code、Codex、OpenCode、Copilot、Gemini CLI、Antigravity，零逆向、低封号风险。
+  4. 执行层收口为 **`DshSdkDriver`（唯一主力，基于 `ExecutionDriver` 抽象端口）**：
+     - 对接**桌面版 DSH** 运行时（通过 `ELECTRON_RUN_AS_NODE=1` 直启 `DeepSeek Harness.exe` 内嵌 `app.asar`，复用 `$DSH_HOME` / `desktop` profile 中已安装的 `dsh-chatgpt-subscription` 15 条国内外订阅线路与标准 API，零重复登录；未装桌面版 DSH 时回退内置锁定版 DSH SDK Sidecar）；
+     - 全面对齐 DSH 原生四档权限（含常驻挂载 `@deepseek-ai/dsh-experimental-auto-review`），并通过极简 `phainon-sdk-control` 插件暴露 DSH 原生 `agent.steer()`（`/steer` 真·中途插入纠偏）与 `agent.cancel()`（`/cancel` 优雅取消）；
+     - 外部官方 `AcpDriver` 降级为未来可选扩展（待 ACP v2 标准化 `session/inject` 或存在明确外部直连需求时接入）。
   5. 对话层保持独立 **`DialogueModel`** 端口：默认直连标准 LLM API 保障极低语音延迟与不 OOC，同时提供极简 **DSH 订阅无工具转发桥（`DshBridgeDialogueModel`）**，覆盖“只有订阅套餐、没有额外 API Key”的用户。
 
 ---
@@ -26,11 +28,12 @@
 
 三份前置评审（方案一偏重 DSH Python SDK + 统一运行时，方案二提出 Tauri 自控壳 + 双脑解耦 + DSH SDK & ACP 双驱动，方案三主张全部走 ACP 含 `dsh --profile acp`）在**主壳选型、主体—协处理器模型、PixiJS 像素房、剥离 Anima 3D、版本锁定**五大基础点上完全一致。真正决定成败的是以下 **4 处核心分歧**，在此逐项拍板：
 
-### 分歧 1：对接桌面版 DSH 走 `SDK JSON-RPC` 还是 `dsh --profile acp`？
-- **裁决：连 DSH 必须走 SDK JSON-RPC（`@deepseek-ai/dsh-sdk-jsonrpc-server`），外部官方 CLI 才走 `AcpDriver`。否决方案三“全部经 `dsh --profile acp` 一锅端”的偷懒方案。**
-- **依据**：
-  - `dsh --profile acp` 是为外部自动化裁剪的最小接口，丢弃了 DSH 的子代理派生树（`dispatch`）、完整 Preset 控制与细粒度会话投影——直接削弱像素房间“召唤小分身并行干活”与丰富状态演出的核心体验。
-  - 在 Python Sidecar 侧用 `ExecutionDriver` 统一接口向上收敛，向下分别接 `DshSdkDriver` 和 `AcpDriver`，既吃满桌面版 DSH 全部运行时能力，又无缝拥抱官方 ACP 40+ 生态，没有任何多余复杂度。
+### 分歧 1：对接桌面版 DSH 走 `SDK JSON-RPC` 还是 `ACP v1`？外部官方 ACP 是否纳入 Phase 1？
+- **裁决：全面收口到「桌面版 DSH SDK + Subscription Hub（`dsh-chatgpt-subscription`）」唯一主力路线，外部 `AcpDriver` 暂缓为未来可选扩展。否决方案三“全部经 ACP v1 一锅端”的做法。**
+- **实机与协议铁证**：
+  - 官方 ACP v1 的 `session/prompt` 为单回合同步阻塞（`dsh-acp` 运行中直接拒绝并发 prompt），无法实现标准**中途插入式发送（Mid-turn Steering）**；强行 `session/cancel` 重发会丢失上下文；同时 `dsh --profile acp` 会丢失 DSH 子代理树与细粒度事件。
+  - Subscription Hub（`dsh-chatgpt-subscription`）已将 15 条国内外订阅与中转线路（含 Codex、Claude、Kimi、MiniMax、GLM、RelayOne 及 `antigravity-acp`）统一收编为 DSH LLM Adapter，上方统一跑在 **`dsh-agent-loop`** 上——原生具备 `agent.steer()`（当前步结束即插队纠偏）、`agent.followup()`（回合末排队）、`agent.cancel()`（优雅打断）以及完整的 DSH 四档权限（含 `@deepseek-ai/dsh-experimental-auto-review`）。
+  - 仅需在 `phainon-sdk` 挂载 ~35 行的轻量 `phainon-sdk-control` 命令插件（`/steer`、`/cancel`），即可经现有 `session/query` JSON-RPC 通道完整解锁中途插入与打断能力。
 
 ### 分歧 2：角色聊天模式走「独立直连 API + DSH 订阅兜底」还是「全部强走 DSH Chat Preset」？
 - **裁决：采纳方案二的双通道 `DialogueModel`（直连 API 为默认主力，DSH 无工具转发桥为订阅兜底）。否决方案一/三“聊天必须绕道 DSH Preset”的做法。**
@@ -60,21 +63,22 @@
 
 | 编号 | 关键假设 | 反事实检验：撤掉该假设，结论是否还成立？ | 应对与验证门禁 |
 | :--- | :--- | :--- | :--- |
-| **H1** | 桌面版 DSH 所在 `$DSH_HOME` 的 `desktop` profile 插件（尤其是 `dsh-chatgpt-subscription`）与凭据，可以通过同 `$DSH_HOME` 下叠加 `@deepseek-ai/dsh-sdk-jsonrpc-server` 的自定义启动配置被 Python Sidecar 稳定拉起、列举模型并执行带 `approvalRequests` 审批回调的完整 Turn。 | **撤掉 H1，具体集成路径需降级，但“Tauri 主壳 + 双驱动”顶层架构仍成立。** 若 SDK profile 无法直接共享 `desktop` profile 的 `node_modules` 或订阅适配器，则改由专用复合 Profile（只包含 `dsh-base` + `dsh-sdk-app` + 指向同一 `dsh-chatgpt-subscription` + 共享 `$DSH_HOME` 凭据）或桥接桌面版 DSH 本地 HTTP/WS API 解决。 | **Phase 0 最高优先级实机 Spike 验证**，跑通真实模型列表 + 工具执行 + 审批回调后，才解锁 Phase 1 编码。 |
+| **H1** | 桌面版 DSH 所在 `$DSH_HOME` 的 `desktop` profile 插件与凭据，可经同 `$DSH_HOME` 下的 `phainon-sdk` 被 Python Sidecar 稳定拉起、列举模型并执行完整工具/子代理/审批闭环。 | **✅ Phase 0 已实机证成**（`ELECTRON_RUN_AS_NODE=1` 直启 `DeepSeek Harness.exe` 内嵌 `0.2.2-rc.3`，列出 8 Provider 33 模型，桌面配置零改动）。 | 已通过 Phase 0 门禁，版本锁定于 `runtimes/dsh/manifest.json`。 |
 | **H2** | 存在两类核心用户：一类使用标准 API（追求极致语音低延迟），另一类仅持有 ChatGPT/Claude/Kimi/GLM/MiniMax 订阅套餐不愿额外充 API。 | **撤掉 H2（假设全部用户都有独立标准 API Key）**，则 `DshBridgeDialogueModel` 不再必要，可砍掉 ~150 行聊天转发桥，聊天模式纯走 `DirectApiDialogueModel`，整体架构更简洁。 | `DshBridgeDialogueModel` 放在 Phase 5 实现，不阻塞主干交付。 |
 | **H3** | 用户机器为 Windows x64，拥有基本 DX11/WebGL2 显卡支持，且能接受 3D 聊天窗与像素协作窗互斥活跃以控制显存占用。 | **撤掉 H3（要求 3D MMD 与像素房 60fps 同屏常驻）**，则需在 `stage-3d` 增加低画质/关闭后处理（Bloom/DoF）档位与按需暂停物理计算（Ammo.js），否则核显本将出现明显掉帧。 | 在 Phase 3/4 默认提供“互斥活跃”与“省电/降动画”开关，避免核显过载。 |
-| **H4** | 第三方订阅插件（`dsh-chatgpt-subscription`）的逆向/非公开协议线路会随上游平台风控随时变动或失效。 | **该假设极高概率为真。** 若将其硬编码进主程序或当唯一通道，主程序将随之瘫痪且背负合规风险。 | 严格执行双通道隔离：`AcpDriver` 保底官方合规接入；`dsh-chatgpt-subscription` 外部按需加载且可独立升级，UI 明确标注风险等级。 |
+| **H4** | 第三方订阅插件（`dsh-chatgpt-subscription`）中部分非公开协议线路会随上游平台风控随时变动或失效；同时用户明确接受以桌面版 DSH + Subscription Hub（含标准 API 路线 + 15 条订阅路线）作为主力执行架构。 | **若撤掉该假设**（未来必须脱离 DSH 直连某个官方外部 ACP CLI，且可接受不支持中途插入与不支持 DSH Auto Review），由于保留了 `ExecutionDriver` 抽象接口，届时可作为可选扩展挂回 `AcpDriver`，主架构零返工。 | 外部按需加载且可独立升级，UI 对每条线路明确区分标准 API 与第三方订阅风险等级；DSH 内标准 API 路线随时保底。 |
 
 ---
 
 ## 四、方案综合评级对照
 
-| 维度 | 路子一：全量桌面版 DSH 插件整合包 | 路子二：Fork `t3code` | 路子三：纯 ACP（含 `dsh --profile acp`） | **最终裁决：Tauri 自控壳 + 双脑 + 桌面版 DSH SDK & ACP 双驱动** |
+| 维度 | 路子一：全量桌面版 DSH 插件整合包 | 路子二：Fork `t3code` | 路子三：纯 ACP v1 | **最终裁决：Tauri 自控壳 + 双脑 + 桌面版 DSH SDK & Subscription Hub 主力路线** |
 | :--- | :---: | :---: | :---: | :---: |
 | 多视觉窗口（3D MMD + 像素房） | 不可行（封闭 Slot + Electron 不透明壳） | 极差（重度 IDE 布局改造） | 优 | **优（Tauri 原生三窗 + 互斥省显存）** |
-| 桌面版 DSH 订阅与插件零重复配置 | 优 | 无 | 未验证且丢子代理树 | **优（复用桌面版 DSH `$DSH_HOME` + SDK 完整事件）** |
-| 官方合规低封号风险渠道 | 弱 | 优 | 优 | **优（内置通用 ACP Driver 直连官方 CLI）** |
+| 中途插入式发送（Mid-turn Steering） | 优 | 视外部 CLI 而定 | **不可行（ACP v1 单回合阻塞）** | **优（`dsh-agent-loop` 原生 `agent.steer()` + `/steer` 插件）** |
+| 权限四档与自动审查对齐 | 优 | 无 DSH Auto Review | 碎片化不支持 | **优（100% 对齐 DSH 原生四档 + 常驻 `auto-review`）** |
+| 桌面版 DSH 订阅与插件零重复配置 | 优 | 无 | 未验证且丢子代理树 | **优（Phase 0 已验证复用 `$DSH_HOME` 15 条线路 + 标准 API）** |
 | VAD 语音聊天低延迟 + 酒馆卡不 OOC | 一般 | 差（编码 CLI 冲突） | 一般（绕 DSH 增延迟） | **优（独立 `DialogueModel` 直连 API + 订阅桥兜底）** |
 | 复用现有两仓库资产 | < 20% | < 10% | ~75% | **85%+（HSR 主壳/后端 + Anima 3D 核心）** |
-| 上游破坏性更新隔离度 | 极差 | 极差（1.37万+ commit） | 良 | **优（双边协议边界完全收口）** |
-| **综合定级** | **60 分（不采纳）** | **50 分（否决）** | **78 分（次优）** | **90 分（唯一拍板方案）** |
+| 上游破坏性更新隔离度 | 极差 | 极差（1.37万+ commit） | 良 | **优（双边协议边界完全收口 + `ExecutionDriver` 留扩展口）** |
+| **综合定级** | **60 分（不采纳）** | **50 分（否决）** | **72 分（中途插入硬伤）** | **95 分（唯一拍板方案）** |

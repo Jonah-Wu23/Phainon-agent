@@ -61,13 +61,11 @@
      - `stage-3d`：聊天模式 3D 视觉窗（Three.js / R3F + MMD 触摸/注视/口型/换装，从 `anima-companion` 抽离并去 Next.js 化）。
      - `stage-pixel`：协作模式 2D 视觉窗（PixiJS 像素小人房间：白厄 + 编程助手 + 状态交互，纯由归一化 `VisualStageEvent` 驱动）。
    - **显存与渲染隔离**：3D 与 2D 像素视觉窗严禁共享同一重型 WebGL 场景；切入协作模式时自动挂起/降帧 3D 渲染循环，切回聊天模式时挂起像素房高频帧循环。
-3. **双脑解耦 + 双驱动执行网关**
+3. **双脑解耦 + 桌面版 DSH SDK 唯一主力执行架构**
    - **角色大脑（`DialogueModel`）**：负责聊天、第一人称人格装配、世界书深度注入、长期记忆提取、情绪/动作表达、委派决策与白盒结果裁决。默认直连标准 LLM API（保障 VAD 语音低延迟与不 OOC），同时提供 `DshBridgeDialogueModel` 兜底，让只有订阅套餐的用户无需额外 API Key 也能语音聊天。
-   - **编程执行大脑（`ExecutionDriver`）**：双驱动并行、向上吐出统一事件流：
-     - `DshSdkDriver`（默认主力）：对接**桌面版 DSH** 运行时（优先探测并复用用户本机桌面版 DSH 的 `$DSH_HOME` / `desktop` profile 中已安装的 `dsh-chatgpt-subscription` 与已登录订阅凭据，通过叠加 SDK 协议层驱动；未安装桌面版 DSH 时回退应用内置的锁定版 DSH SDK Sidecar）；
-     - `AcpDriver`（合规官方通道）：通过标准 ACP 协议直连用户本机官方登录的 Claude Code、Codex、OpenCode、Copilot、Gemini CLI、Antigravity 等，零逆向、低封号风险。
-   - **桌面版 DSH 严密隔离与权限对齐**：绝不把桌面 UI、语音设备、3D 渲染或角色业务写成桌面版 DSH 的前端 UI 插件；所有 DSH 交互（profile 探测、SDK JSON-RPC 驱动、极简无工具聊天转发桥）必须收口在 `runtimes/dsh/` 与 `src/phainon_agent/drivers/execution/dsh_sdk.py` 两处边界内。全应用权限模型统一对齐桌面版 DSH 原生四档（`read-only` / `workspace-write` 默认 / `danger-full-access` / `auto [EXP]`），在 `phainon-sdk` 中常驻挂载 `@deepseek-ai/dsh-experimental-auto-review` 并经 `session/query` `/permission <preset>` 按会话切换；禁止在 DSH 上叠造重复审批层，严禁吞掉 `AUTO_REVIEW_DENIED` / `AUTO_REVIEW_FAILED`。
-   - **合规边界清晰**：UI 与文档必须明确区分“标准 API”“官方 ACP 代理登录”与“第三方订阅适配（如 DSH Subscription Hub，标注潜在服务条款与风控提示）”，不将第三方逆向线路宣传为官方授权 API。
+   - **编程执行大脑（`ExecutionDriver`）**：以 **`DshSdkDriver`** 为唯一主力（对接**桌面版 DSH** 运行时：`ELECTRON_RUN_AS_NODE=1` 直启 `DeepSeek Harness.exe` 内嵌 `app.asar`，复用 `$DSH_HOME` / `desktop` profile 中已安装的 `dsh-chatgpt-subscription` 15 条订阅线路与标准 API；未装桌面版 DSH 时回退内置锁定版 DSH SDK Sidecar）。因官方 ACP v1 不支持标准中途插入式发送且无法统一支持 DSH Auto Review，外部 `AcpDriver` 暂缓为未来可选扩展（保留 `ExecutionDriver` 抽象口）。
+   - **桌面版 DSH 严密隔离、中途插入与权限对齐**：绝不把桌面 UI、语音设备、3D 渲染或角色业务写成桌面版 DSH 的前端 UI 插件；所有 DSH 交互必须收口在 `runtimes/dsh/` 与 `src/phainon_agent/drivers/execution/dsh_sdk.py` 两处边界内。全应用权限模型统一对齐桌面版 DSH 原生四档（`read-only` / `workspace-write` 默认 / `danger-full-access` / `auto [EXP]`），在 `phainon-sdk` 中常驻挂载 `@deepseek-ai/dsh-experimental-auto-review` 与轻量 `phainon-sdk-control` 插件，经 `session/query` 调用 `/permission <preset>` 切换权限、`/steer <text>` 触发 `agent.steer()` 真·中途插入纠偏、`/cancel` 触发 `agent.cancel()` 优雅取消；禁止在 DSH 上叠造重复审批层，严禁吞掉 `AUTO_REVIEW_DENIED` / `AUTO_REVIEW_FAILED`。
+   - **合规边界清晰**：UI 与文档必须明确区分“标准 API”与“第三方订阅适配（如 DSH Subscription Hub 中标注潜在服务条款与风控提示的线路）”，不将第三方非公开协议线路宣传为官方授权 API。
 4. **语音与远程边界**
    - 默认沿用 PTT + Silero VAD + DashScope ASR/TTS（含音色复刻）链路，后续扩展本地 SenseVoice / GPT-SoVITS 为可选本地语音 Provider。
    - 严格保持“**角色自然语言发声，工具记录/命令输出/助手静音**”规则。
@@ -84,7 +82,7 @@
 | `docs/architecture/` | 架构决策记录（ADR）、系统总架构、统一事件与视觉状态机契约 |
 | `docs/plans/` | 全局执行计划（`EXECUTION-PLAN.md`）与阶段里程碑 |
 | `src/phainon_agent/core/` | 领域契约、编排器、审批与沙箱、记忆、提示词装配、视觉状态机 |
-| `src/phainon_agent/drivers/` | `execution/`（`DshSdkDriver`、`AcpDriver`）与 `dialogue/`（直连 API、DSH 订阅桥） |
+| `src/phainon_agent/drivers/` | `execution/`（主力 `DshSdkDriver`，留扩展口）与 `dialogue/`（直连 API、DSH 订阅桥） |
 | `src/phainon_agent/characters/` | 酒馆 v2/v3 编解码、内置白厄配置加载、`CharacterBundle` 资产契约 |
 | `src/phainon_agent/voice/` | PTT/VAD、DashScope 主链路与可选本地 ASR/TTS 适配器 |
 | `src/phainon_agent/storage/` | SQLite 持久化、Schema 迁移、多维作用域长期记忆 |

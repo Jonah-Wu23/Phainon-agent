@@ -33,14 +33,14 @@ flowchart TB
         end
 
         subgraph Execution["脑 2：编程执行大脑 (ExecutionDriver)"]
-            DshDriver["DshSdkDriver (默认主力)\nJSON-RPC SDK 驱动"]
-            AcpDriver["AcpDriver (官方合规扩展)\nACP v1 stdio 客户端"]
+            DshDriver["DshSdkDriver (唯一主力)\nJSON-RPC SDK + /permission + /steer + /cancel"]
+            AcpDriver["AcpDriver (未来可选扩展)\n待 ACP v2 标准化 steering 后按需接入"]
         end
     end
 
     subgraph Runtimes["隔离外部运行时（进程级解耦）"]
-        DesktopDSH["桌面版 DSH 运行时 / 内置锁定 DSH\n复用 $DSH_HOME 凭据 & desktop profile 插件\n(dsh-chatgpt-subscription / 号池 / 全部 API)"]
-        OfficialCLI["本机官方 Coding Agent\nClaude Code · Codex · OpenCode\nCopilot · Gemini CLI · Antigravity"]
+        DesktopDSH["桌面版 DSH 运行时 / 内置锁定 DSH\nELECTRON_RUN_AS_NODE 直启 app.asar · 复用 $DSH_HOME\n(dsh-chatgpt-subscription 15条线路 + 标准 API + auto-review)"]
+        OfficialCLI["外部官方 ACP CLI（未来可选）"]
     end
 
     WMain <--> Bus
@@ -61,7 +61,7 @@ flowchart TB
 
     DshBridge --> DesktopDSH
     DshDriver --> DesktopDSH
-    AcpDriver --> OfficialCLI
+    AcpDriver -.未来按需.-> OfficialCLI
 ```
 
 ---

@@ -23,7 +23,7 @@
 1. **自控桌面主壳**：以 `HSR Partner Harness` 的 **Tauri v2 + React + Python Sidecar + SQLite** 架构为蓝本演进，避免 Electron 不透明外壳与封闭插件槽对多视觉窗口的限制。
 2. **双脑解耦**：
    - **角色大脑（`DialogueModel`）**：负责第一人称人格装配、世界书注入、长期记忆与语音低延迟对话；默认直连标准 API，同时通过极简 DSH 订阅转发桥支持“无 API Key 仅用订阅套餐”的场景。
-   - **编程执行大脑（`ExecutionDriver`）**：采用双引擎并行网关——内置主力为隔离进程运行的 **`DSH SDK Driver`**（面向**桌面版 DSH** 运行时：优先复用用户本机桌面版 DSH 的 `desktop` profile 插件与已登录订阅凭据，零重复登录直接吃下 `dsh-chatgpt-subscription` 全部订阅与号池；未装桌面版 DSH 时回退内置锁定版 DSH Sidecar），合规扩展为通用 **`ACP Driver`**（直连本机官方登录的 Claude Code / Codex / OpenCode / Copilot / Gemini CLI / Antigravity）。
+   - **编程执行大脑（`ExecutionDriver`）**：以隔离进程运行的 **`DshSdkDriver`** 为唯一主力（面向**桌面版 DSH** 运行时：零重复登录复用 `desktop` profile 的 `dsh-chatgpt-subscription` 15 条订阅线路与标准 API，原生对齐四档权限含 `auto-review`，并经轻量插件支持 `/steer` 真·中途插入纠偏与 `/cancel` 优雅取消；保留 `ExecutionDriver` 抽象口供未来按需扩展）。
 3. **单一真相源 + 归一化视觉事件流**：Python Sidecar 维护全部业务状态，通过统一 `VisualStageEvent` 驱动 3D 窗口与像素房间；底层切换任意模型或编程 Agent，前端视觉演出层零改动。
 4. **内置唯一角色 + 统一角色包**：内置仅保留白厄；通过角色卡 `extensions.phainon_agent` 统一绑定 MMD 模型包、语音配置与可选像素图集（未提供时自动回退通用可染色像素模板）。
 

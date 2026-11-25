@@ -20,7 +20,7 @@ PermissionPreset = Literal[
 ApprovalOutcome = Literal["allowed-once", "rejected", "cancelled"]
 
 class ExecutionDriver(ABC):
-    driver_id: str  # "dsh_sdk" | "acp"
+    driver_id: str  # "dsh_sdk"（唯一主力）；保留扩展口供未来可选驱动接入
 
     async def probe_capabilities(self) -> DriverCapabilities: ...
     async def list_models(self) -> list[ProviderModelInfo]: ...
@@ -42,6 +42,10 @@ class ExecutionDriver(ABC):
         self, session_ref: EngineSessionRef, request: TaskRequest
     ) -> AsyncIterator[NormalizedEngineEvent]: ...
 
+    async def steer_turn(
+        self, session_ref: EngineSessionRef, amendment: TaskAmendment
+    ) -> None: ...  # 真·中途插入纠偏（DSH 走 /steer -> agent.steer(next-step)）
+
     async def resolve_approval(
         self, session_ref: EngineSessionRef, approval_id: str, outcome: ApprovalOutcome
     ) -> None: ...
@@ -50,9 +54,14 @@ class ExecutionDriver(ABC):
     async def aclose(self) -> None: ...
 ```
 
-#### 权限对齐与驱动边界约定
-- **`DshSdkDriver`**：直接使用桌面版 DSH 原生 `@deepseek-ai/dsh-sandbox-local`、`@deepseek-ai/dsh-permission-presets`、`@deepseek-ai/dsh-user-approval` 与常驻挂载于 `phainon-sdk` 的 `@deepseek-ai/dsh-experimental-auto-review`；运行时经 `session/query` 执行 `/permission <preset>` 切换会话预设（默认 `workspace-write`，切入 `auto` 前 UI 弹出实验风险确认），禁止在 DSH 上叠造重复的 Python 沙箱或自研 LLM Reviewer。
-- **`AcpDriver`**：复用同一四档 UI 枚举，按外部 ACP Agent 真实能力映射；不支持原生 `auto` 时 UI 显式置灰提示，严禁静默降级或伪装已审查。
+#### 权限对齐、控制通道与驱动边界约定
+- **`DshSdkDriver`（唯一主力路线）**：
+  - 权限与审查：直接使用桌面版 DSH 原生 `@deepseek-ai/dsh-sandbox-local`、`@deepseek-ai/dsh-permission-presets`、`@deepseek-ai/dsh-user-approval` 与常驻挂载于 `phainon-sdk` 的 `@deepseek-ai/dsh-experimental-auto-review`；运行时经 `session/query` 执行 `/permission <preset>` 切换会话预设（默认 `workspace-write`，切入 `auto` 前 UI 弹出实验风险确认），禁止在 DSH 上叠造重复的 Python 沙箱或自研 LLM Reviewer。
+  - 三种回合控制语义（由 `runtimes/dsh/plugins/phainon-sdk-control/` ~35 行轻量插件补齐，零魔改 `app.asar`）：
+    1. **常规任务 / 回合末排队** → 原生 `session/prompt`（DSH 内部走 `agent.followup`，当前回合结束后运行）；
+    2. **中途插入式纠偏（`steer_turn`）** → `session/query` 执行 `/steer <text>`（调用 `agent.steer(createUserMessage(..., source: { kind: 'user' }))`，当前工具步结束后立刻插队生效，保留 `auto-review` 用户授权权威，不砍断在途上下文）；
+    3. **优雅取消（`cancel_turn`）** → `session/query` 执行 `/cancel`（调用 `agent.cancel({ kind: 'user' })`）。
+- **外部 `AcpDriver`（降级为未来可选扩展）**：官方 ACP v1 规范不支持标准中途插入式发送且不支持 DSH Auto Review，Phase 1 不实施；保留 `ExecutionDriver` 抽象口供未来 ACP v2 标准化 `session/inject` 后按需接入。
 - **错误透传（Let It Fail）**：`AUTO_REVIEW_DENIED`、`AUTO_REVIEW_FAILED`、`APPROVAL_REJECTED`、`SANDBOX_DENIED` 均须原样映射至 `tool.completed(ok=false, error_code=...)` 暴露给用户与白厄裁决。
 
 ### 2. `NormalizedEngineEvent`（执行层归一化事件）
