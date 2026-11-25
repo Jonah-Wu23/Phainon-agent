@@ -1,0 +1,136 @@
+import asyncio
+import json
+import os
+from collections.abc import AsyncIterator, Sequence
+from pathlib import Path
+from typing import Any
+
+from dotenv import dotenv_values
+
+from phainon_agent.core.dialogue import CharacterTurn, DialogueMessage
+from phainon_agent.core.execution import ModelSelection
+from phainon_agent.drivers.dialogue.structured import CharacterTurnStream
+from runtimes.dsh import desktop_sdk_launch
+
+_BOOT_DIAGNOSTIC = b'PHAINON_DSH_DIAGNOSTIC '
+
+
+def dialogue_settings() -> dict[str, str]:
+    configured_path = os.environ.get('PHAINON_DIALOGUE_ENV_FILE')
+    path = Path(configured_path).resolve(strict=True) if configured_path else Path('.env')
+    loaded = dotenv_values(path, interpolate=False, encoding='utf-8-sig') if path.is_file() else {}
+    names = ('BACKEND', 'DSH_PROVIDER', 'DSH_MODEL', 'DSH_REASONING_EFFORT')
+    return {name: os.environ.get(f'PHAINON_DIALOGUE_{name}', loaded.get(f'PHAINON_DIALOGUE_{name}') or '')
+            for name in names}
+
+
+class DshBridgeDialogueModel:
+    def __init__(self, selection: ModelSelection | None = None) -> None:
+        self._selection = selection
+        self._process: asyncio.subprocess.Process | None = None
+        self._stderr: asyncio.Task[None] | None = None
+        self._boot_code: str | None = None
+        self._wire_lock = asyncio.Lock()
+        self._closed = False
+
+    @classmethod
+    def from_env(cls) -> 'DshBridgeDialogueModel':
+        return cls()
+
+    async def _drain_stderr(self, stream: asyncio.StreamReader) -> None:
+        # 桌面 Provider 的自由文本可能带账号信息；只取启动器结构化诊断码。
+        async for line in stream:
+            if line.startswith(_BOOT_DIAGNOSTIC):
+                self._boot_code = json.loads(line[len(_BOOT_DIAGNOSTIC):])['code']
+
+    async def _frame(self, process: asyncio.subprocess.Process) -> dict[str, Any]:
+        assert process.stdout is not None
+        if line := await asyncio.wait_for(process.stdout.readline(), timeout=120):
+            value = json.loads(line)
+            if isinstance(value, dict):
+                return value
+            raise ValueError('DSH 对话桥返回了无效的事件对象')
+        await process.wait()
+        if self._stderr is not None:
+            await self._stderr
+        raise RuntimeError(f'DSH 对话桥退出：{process.returncode}，诊断：{self._boot_code}')
+
+    async def _connect(self) -> asyncio.subprocess.Process:
+        if self._process is not None:
+            return self._process
+        argv, env = desktop_sdk_launch(dialogue=True)
+        self._boot_code = None
+        process = self._process = await asyncio.create_subprocess_exec(
+            *argv, env=env, stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.PIPE, limit=1024 * 1024,
+        )
+        assert process.stderr is not None
+        self._stderr = asyncio.create_task(self._drain_stderr(process.stderr))
+        if await self._frame(process) != {'type': 'ready'}:
+            raise RuntimeError('DSH 对话桥未确认就绪')
+        return process
+
+    async def _stop(self) -> None:
+        process, self._process = self._process, None
+        stderr, self._stderr = self._stderr, None
+        if process is not None:
+            assert process.stdin is not None
+            process.stdin.close()
+            try:
+                await asyncio.wait_for(process.wait(), timeout=3)
+            except TimeoutError:
+                if process.returncode is None:
+                    process.kill()
+                await process.wait()
+        if stderr is not None:
+            await stderr
+
+    async def stream_reply(self, messages: Sequence[DialogueMessage]) -> AsyncIterator[str | CharacterTurn]:
+        async with self._wire_lock:
+            if self._closed:
+                raise RuntimeError('DSH 对话桥已关闭')
+            if self._selection is None:
+                config = dialogue_settings()
+                if not config['DSH_PROVIDER'] or not config['DSH_MODEL']:
+                    raise ValueError('订阅对话需要配置 PHAINON_DIALOGUE_DSH_PROVIDER 和 PHAINON_DIALOGUE_DSH_MODEL')
+                self._selection = ModelSelection(config['DSH_PROVIDER'], config['DSH_MODEL'],
+                                                 config['DSH_REASONING_EFFORT'] or None)
+            route = self._selection
+            turn = CharacterTurnStream()
+            received_terminal = False
+            try:
+                process = await self._connect()
+                assert process.stdin is not None
+                payload = {
+                    'provider': route.provider, 'model': route.model,
+                    'messages': [{'role': role, 'content': text} for role, text in messages],
+                }
+                if route.reasoning_effort is not None:
+                    payload['reasoningEffort'] = route.reasoning_effort
+                process.stdin.write(json.dumps(payload, ensure_ascii=False).encode('utf-8') + b'\n')
+                await process.stdin.drain()
+                while True:
+                    frame = await self._frame(process)
+                    if frame['type'] == 'delta':
+                        if delta := turn.feed(frame['text']):
+                            yield delta
+                        continue
+                    if frame['type'] not in ('finish', 'error'):
+                        raise ValueError('DSH 对话桥返回了未知事件类型')
+                    received_terminal = True
+                    if frame.get('reason') != 'stop':
+                        code = frame.get('code') or frame.get('reason')
+                        status = frame.get('status')
+                        detail = f'{code}（HTTP {status}）' if status is not None else code
+                        raise RuntimeError(f'DSH 订阅对话失败：{detail}')
+                    result = turn.finish()
+                    break
+            finally:
+                if not received_terminal:
+                    await self._stop()
+        yield result
+
+    async def aclose(self) -> None:
+        async with self._wire_lock:
+            self._closed = True
+            await self._stop()

@@ -1,0 +1,55 @@
+import { randomUUID } from 'node:crypto';
+import { once } from 'node:events';
+import { createInterface } from 'node:readline';
+
+async function send(frame) {
+  if (!process.stdout.write(`${JSON.stringify(frame)}\n`)) {
+    await once(process.stdout, 'drain');
+  }
+}
+
+function options({ provider, model, reasoningEffort, messages }) {
+  if (typeof provider !== 'string' || !provider || typeof model !== 'string' || !model
+      || !Array.isArray(messages) || !messages.length) {
+    throw new Error('INVALID_DIALOGUE_REQUEST');
+  }
+  const initial = [];
+  const history = [];
+  for (const { role, content } of messages) {
+    if (!['system', 'assistant', 'user'].includes(role) || typeof content !== 'string') {
+      throw new Error('INVALID_DIALOGUE_REQUEST');
+    }
+    if (!history.length && role === 'system') {
+      initial.push(content);
+      continue;
+    }
+    const blocks = [{ type: 'text', text: content }];
+    if (role === 'user') {
+      history.push({ role, content: blocks });
+    } else {
+      const source = role === 'system' ? { kind: 'system-prompt' } : { kind: 'model', provider, model };
+      history.push({ id: randomUUID(), role, source, content: blocks });
+    }
+  }
+  return { provider, model, reasoningEffort, messages: history, system: initial.join('\n\n'), tools: [] };
+}
+
+export async function serveDialogue(llm) {
+  const input = createInterface({ input: process.stdin, crlfDelay: Infinity });
+  await send({ type: 'ready' });
+  for await (const line of input) {
+    try {
+      const request = JSON.parse(line);
+      let finish;
+      for await (const chunk of llm.stream(options(request))) {
+        if (chunk.type === 'text-delta') await send({ type: 'delta', text: chunk.text });
+        if (chunk.type === 'finish') finish = chunk.reason;
+      }
+      if (!finish) throw new Error('MISSING_DIALOGUE_FINISH');
+      await send({ type: 'finish', reason: finish.kind, code: finish.failure?.code, status: finish.failure?.status });
+    } catch (error) {
+      const known = ['INVALID_DIALOGUE_REQUEST', 'MISSING_DIALOGUE_FINISH'];
+      await send({ type: 'error', code: known.includes(error.message) ? error.message : error.code ?? error.name });
+    }
+  }
+}

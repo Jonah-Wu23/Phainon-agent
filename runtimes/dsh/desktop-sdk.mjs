@@ -90,7 +90,9 @@ try {
     .find(({ id }) => id === 'sdk-jsonrpc-server');
   if (!sdkServer) throw new Error('DSH SDK bundle 缺少 sdk-jsonrpc-server 插入行。');
   sdkServer.name = new URL('./plugins/phainon-sdk-control/index.mjs', import.meta.url).href;
-  if (mode === 'models') profile.patches.push({ id: sdkServer.id, disabled: true });
+  if (mode === 'models' || mode === 'dialogue') {
+    profile.patches.push({ id: sdkServer.id, disabled: true });
+  }
 
   diagnostic = { phase: 'runtime-boot', code: 'boot-failed' };
   const { ctx, shutdown } = await runProfile({
@@ -113,7 +115,15 @@ try {
     throw new Error(`phainon-sdk 启动后缺少注册项：${missing.join('、')}`);
   }
 
-  if (mode === 'models') {
+  if (mode === 'dialogue') {
+    diagnostic = { phase: 'dialogue-bridge', code: 'dialogue-bridge-failed' };
+    const { serveDialogue } = await import('./dialogue-bridge.mjs');
+    try {
+      await serveDialogue(ctx.llm);
+    } finally {
+      await shutdown.shutdown(0);
+    }
+  } else if (mode === 'models') {
     diagnostic = { phase: 'model-catalog', code: 'catalog-failed' };
     try {
       const catalog = await Promise.all(providers.map(async ({ id }) => ({

@@ -46,7 +46,16 @@ class Sidecar:
             if bool(route) != bool(model):
                 raise ValueError('请同时配置执行模型的 provider 和 model')
             execution = DshSdkDriver(default_model=ModelSelection(route, model)) if route else DshSdkDriver()
-            self.engine = Orchestrator(OpenAICompatibleDialogueModel.from_env(), execution)
+            from phainon_agent.drivers.dialogue.dsh_bridge import dialogue_settings
+            backend = dialogue_settings()['BACKEND'] or 'standard_api'
+            if backend == 'standard_api':
+                dialogue = OpenAICompatibleDialogueModel.from_env()
+            elif backend == 'dsh_subscription':
+                from phainon_agent.drivers.dialogue.dsh_bridge import DshBridgeDialogueModel
+                dialogue = DshBridgeDialogueModel.from_env()
+            else:
+                raise ValueError('未知角色对话线路，请选择 standard_api 或 dsh_subscription')
+            self.engine = Orchestrator(dialogue, execution)
         return self.engine
 
     def save(self, ctx):
@@ -103,7 +112,8 @@ class Sidecar:
         if self.voice and event in ('user.message', 'character.completed'):
             await self.voice.on_conversation_event(ctx,event,payload)
         diagnostic = payload.get('diagnostic') or {}
-        if (diagnostic.get('code') == 'workspace_permission_required' and ctx.engine_session
+        if (event == 'tool.completed' and not payload.get('replay_of') and ctx.engine_session
+                and diagnostic.get('code') == 'workspace_permission_required'
                 and payload.get('engine_session_id') == ctx.engine_session.session_id):
             did = uuid4().hex
             self.diagnostics[did] = (cid, payload['turn_id'], payload['tool_call_id'])

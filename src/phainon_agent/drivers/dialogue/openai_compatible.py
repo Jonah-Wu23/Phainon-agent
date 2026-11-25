@@ -6,9 +6,9 @@ from pathlib import Path
 import httpx
 from dotenv import dotenv_values
 from httpx_sse import aconnect_sse
-from pydantic_core import from_json
 
 from phainon_agent.core.dialogue import CharacterTurn, DialogueMessage
+from phainon_agent.drivers.dialogue.structured import CharacterTurnStream
 
 
 class OpenAICompatibleDialogueModel:
@@ -64,8 +64,7 @@ class OpenAICompatibleDialogueModel:
             'response_format': {'type': 'json_object'},
             'stream': True,
         }
-        buffer = ''
-        rendered = ''
+        turn = CharacterTurnStream()
         stop = None
         async with aconnect_sse(client, 'POST', 'chat/completions', json=request) as source:
             if not source.response.is_success:
@@ -85,23 +84,11 @@ class OpenAICompatibleDialogueModel:
                 chunk = choice['delta'].get('content')
                 if not chunk:
                     continue
-                buffer += chunk
-                try:
-                    preview = from_json(buffer, allow_partial='trailing-strings')
-                except ValueError:
-                    # 流式片段可能尚未构成有效 JSON；完整响应由严格模型校验。
-                    continue
-                speech = preview.get('speech') if isinstance(preview, dict) else None
-                if isinstance(speech, str) and speech.startswith(rendered) and speech != rendered:
-                    delta = speech[len(rendered):]
-                    rendered = speech
+                if delta := turn.feed(chunk):
                     yield delta
         if stop != 'stop':
             raise RuntimeError(f'角色对话未正常结束：finish_reason={stop!r}')
-        result = CharacterTurn.model_validate_json(buffer)
-        if not result.speech.startswith(rendered):
-            raise ValueError('角色对话完整台词与流式预览不一致')
-        yield result
+        yield turn.finish()
 
     async def aclose(self) -> None:
         if self._client is not None:

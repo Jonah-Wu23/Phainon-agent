@@ -39,8 +39,11 @@ def desktop_sdk_launch(
     *,
     patch_files: Iterable[Path | str] = (),
     list_models: bool = False,
+    dialogue: bool = False,
     dotenv_path: Path | str | None = None,
 ) -> tuple[list[str], dict[str, str]]:
+    if list_models and dialogue:
+        raise ValueError('DSH 启动只能选择模型列表或订阅对话中的一种模式。')
     env = os.environ.copy()
     settings_path = Path(dotenv_path).resolve(strict=True) if dotenv_path is not None else _DOTENV
     settings = dotenv_values(settings_path, interpolate=False)
@@ -72,6 +75,8 @@ def desktop_sdk_launch(
         DSH_TELEMETRY_DISABLED="1",
         PHAINON_DSH_STATE_DIR=str(state),
     )
-    mode = "models" if list_models else "serve"
+    mode = "dialogue" if dialogue else "models" if list_models else "serve"
+    if dialogue:
+        env['DSH_PROFILE_DIR'] = str(state / 'profiles' / 'phainon-dialogue')
     return [str(executable), str(_ROOT / "desktop-sdk.mjs"), mode,
             *(str(Path(path).resolve(strict=True)) for path in patch_files)], env
