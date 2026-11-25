@@ -114,7 +114,7 @@ stateDiagram-v2
 
 | 状态 (`pixel_state`) | 白厄（角色）动作 | 编程助手（古代机械）动作 | 环境与交互反馈 |
 | :--- | :--- | :--- | :--- |
-| `IDLE` | 书桌旁休闲待机 / 喝茶 / 眨眼 | 充电座低频呼吸待机 | 暖色房间灯光，鼠标悬停显示当前项目名 |
+| `IDLE` | 书桌旁休闲待机 / 喝茶 / 眨眼；白厄空闲彩蛋随机轮换（轻拨吉他 `strum_guitar`、放大镜鉴宝 `appraise_antique`、望窗外麦穗 `watch_wheat`） | 充电座低频呼吸待机 | 拱窗随本地昼夜切换天色（晨曦/晴昼/暮金/星夜），鼠标悬停显示当前项目名 |
 | `DISCUSSING` | 转身面向屏幕、说话气泡与情绪表情 | 待机倾听，指示灯亮起 | 聊天语音播放时同步气泡脉冲 |
 | `DELEGATING` | 递出任务卷轴/挥手示意 | 走向工作台接取任务 | 简短展示任务摘要气泡（来自真实委派文本） |
 | `READING` | 在旁观察或翻看笔记 | 走到书架/文件柜检索代码 | 浮现当前读取的文件名徽章 |
@@ -127,9 +127,10 @@ stateDiagram-v2
 ### 2. 聊天模式 3D 视觉窗事件契约 (`stage-3d`)
 
 #### 下行事件（Sidecar → `stage-3d`）
-- `visual.3d.load_character`: `{ character_id, outfit_id, pmx_url, rig, motion_manifest_url }`
+- `visual.3d.load_character`: `{ character_id, timeline_id?, outfit_id, pmx_url, rig, motion_manifest_url }`
+- `visual.3d.scene_preset`: `{ lighting_preset: "elysiae_afternoon" | "okhema_morning" | "minimal_eco", theme_id: "okhema_daylight" | "dawncloud_night" | "khaslana_blaze" }`
 - `visual.3d.pipeline_stage`: `{ stage: "idle" | "listening" | "vad_active" | "thinking" | "speaking" | "error" }`
-- `visual.3d.embodiment`: `{ emotion, motion_tag, gaze_target }`
+- `visual.3d.embodiment`: `{ emotion, motion_tag, gaze_target }`（`speech` 保持纯口语文本，动作与微表情全部通过该字段驱动视觉演出）
 - `visual.3d.lip_sync`: `{ active: bool, energy: float, viseme?: string }`（高频帧通道，走轻量事件不写 SQLite）
 - `visual.3d.render_lifecycle`: `{ active: bool, reduced_motion: bool }`（模式切换时挂起/恢复渲染循环）
 

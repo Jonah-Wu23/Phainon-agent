@@ -37,6 +37,8 @@
 - [docs/architecture/ADR-001-architecture-decision.md](docs/architecture/ADR-001-architecture-decision.md) — 底层架构选型裁决书（三方案综合分析）
 - [docs/architecture/system-architecture.md](docs/architecture/system-architecture.md) — 系统分层架构、多窗口同步与 `CharacterBundle` 规范
 - [docs/architecture/event-and-visual-contract.md](docs/architecture/event-and-visual-contract.md) — `ExecutionDriver`、`DialogueModel` 与统一视觉状态机契约
+- [docs/design/frontend-phainon-identity.md](docs/design/frontend-phainon-identity.md) — 白厄专属前端视觉体系、三套主题令牌与三窗口界面改造规范
+- [docs/design/phainon-persona-and-lore-spec.md](docs/design/phainon-persona-and-lore-spec.md) — 白厄双时间线人格内核、反 AI 八股语言宪法与分层世界书规范
 - [docs/plans/EXECUTION-PLAN.md](docs/plans/EXECUTION-PLAN.md) — 从 Phase 0 验证到 Phase 6 打包发布的完整执行计划
 
 ---

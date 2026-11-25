@@ -10,6 +10,13 @@
 | [system-architecture.md](architecture/system-architecture.md) | 系统分层总架构：Tauri v2 三窗口拓扑、Python Sidecar 真相源、双脑解耦、双驱动网关、统一 `CharacterBundle` 规范与语音/远程边界 |
 | [event-and-visual-contract.md](architecture/event-and-visual-contract.md) | 统一事件总线、`ExecutionDriver` / `DialogueModel` 抽象契约、3D 聊天窗交互事件与像素房间动画状态机映射 |
 
+## 设计规范 (`docs/design/`)
+
+| 文档 | 内容 |
+| :--- | :--- |
+| [frontend-phainon-identity.md](design/frontend-phainon-identity.md) | 白厄 Agent 前端视觉系统与三窗口改造规范：三套白厄原生主题色板、太阳光轮与奥赫玛几何母题、3D 三大光影预设、像素「奥赫玛阳光工坊」与导入角色换肤机制 |
+| [phainon-persona-and-lore-spec.md](design/phainon-persona-and-lore-spec.md) | 内置白厄人格内核、3.4 前 / 3.6 顶点互斥时间线裁决、声线/触发/关系三补丁、反 AI 八股 PHI 宪法与 Tier 1/2 分层世界书架构 |
+
 ## 执行计划 (`docs/plans/`)
 
 | 文档 | 内容 |

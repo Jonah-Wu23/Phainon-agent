@@ -9,10 +9,10 @@
 | 阶段 | 代号 | 核心目标 | 解锁前提 |
 | :--- | :--- | :--- | :--- |
 | **Phase 0** | 关键假设验证（Spike） | 实机验证桌面版 DSH 生态复用 + SDK JSON-RPC 驱动 + 审批回调 | 仓库初始化完成（当前） |
-| **Phase 1** | 底座净化与双驱动换心 | 迁移 HSR 主壳与 Python Sidecar，精简内置仅留白厄，落地 `DshSdkDriver` + `AcpDriver` | Phase 0 Spike 通过 |
-| **Phase 2** | 统一角色包与模型订阅中心 | 落地 `CharacterBundle`（酒馆卡 v2/v3 + MMD + 像素扩展）与三通道模型/订阅设置页 | Phase 1 真机联调通过 |
-| **Phase 3** | 聊天模式 3D 视觉窗 (`stage-3d`) | 抽离 Anima Three.js/R3F MMD 引擎进 Tauri 独立窗，打通通用 PMX 导入、触摸/注视/口型与换装 | Phase 2 角色资产协议就绪 |
-| **Phase 4** | 协作模式像素房间 (`stage-pixel`) | 构建 PixiJS 像素工作室，由 `VisualStageEvent` 驱动白厄、古代机械、子代理分身与快捷审批 | Phase 1 统一事件流就绪（可与 Phase 3 并行） |
+| **Phase 1** | 底座净化、白厄人格内核与双驱动换心 | 迁移 HSR 主壳与 Python Sidecar，内置白厄双时间线人格与分层世界书，落地 `DshSdkDriver` + `AcpDriver` | Phase 0 Spike 通过 |
+| **Phase 2** | 白厄前端视觉重塑、角色包与订阅中心 | 落地白厄三套原生主题与奥赫玛 UI 视觉系统、`CharacterBundle`（酒馆卡+MMD+像素）与三通道模型订阅中心 | Phase 1 真机联调通过 |
+| **Phase 3** | 聊天模式 3D 视觉窗 (`stage-3d`) | 抽离 Anima Three.js/R3F MMD 引擎进无边框独立窗，打通三大光影预设、通用 PMX 自动取景、触摸/注视/口型与换装 | Phase 2 角色资产协议就绪 |
+| **Phase 4** | 协作模式像素工坊 (`stage-pixel`) | 构建 PixiJS「奥赫玛阳光工坊」像素室，实现白厄与古代机械状态演出、生活彩蛋（麦穗/吉他/鉴宝）、子代理分身与审批举牌 | Phase 1 统一事件流就绪（可与 Phase 3 并行） |
 | **Phase 5** | 语音增强、订阅聊天桥与体验闭环 | 落地 ~150 行 DSH 无工具订阅聊天桥、可选本地 SenseVoice/GPT-SoVITS、双窗显存互斥优化与手机远程回归 | Phase 3 & Phase 4 贯通 |
 | **Phase 6** | 稳定化、合规收口与打包发布 | 端到端实网回归、首次运行数据重置、DSH 版本锁定打包、NSIS Windows 安装包与发布说明 | Phase 5 全部验收通过 |
 
@@ -51,8 +51,8 @@
 | `src/pair_harness/adapters/acp/engine.py` | `src/phainon_agent/drivers/execution/acp_driver.py` | 去除 DeepSeek-Reasonix 私有硬编码，泛化为支持 Claude Code / Codex / OpenCode / Copilot / Gemini CLI / Antigravity 的标准 ACP v1 客户端 |
 | `src/pair_harness/adapters/audio/*` | `src/phainon_agent/voice/*` | 保留 PTT + Silero VAD + DashScope ASR/TTS + 音色复刻与 `VoicePolicy` |
 | `src/pair_harness/desktop_backend/*` | `src/phainon_agent/backend/*` | 升级 `EventFanout` 支持多窗口订阅（`main` / `stage-3d` / `stage-pixel`）与本地一次性鉴权 Token；保留手机远程配对与 Cloudflare Tunnel |
-| `config/pairs/phainon_ancient_machine.yaml` + `config/prompts/*/phainon.md` / `ancient_machine.md` | `config/characters/phainon/` | **彻底删除流萤/萨姆、三月七/第四面镜内置配置**，内置唯一主角白厄 + 神秘的古代机械 |
-| `desktop/` (Tauri v2 + React 19) | `desktop/` | 重命名为 `phainon-agent`，`tauri.conf.json` 配置多窗口权限与 `phainon-asset://` 协议；Rust 保留 Windows Job Object 强托管 |
+| `config/pairs/phainon_ancient_machine.yaml` + `config/prompts/*/phainon.md` / `ancient_machine.md` | `config/characters/phainon/` | **彻底删除流萤/萨姆、三月七/第四面镜内置配置**；接入已定稿的 `character.yaml`、`persona_pre34.md`（默认）、`persona_36_khaslana.md`（可选互斥）、高权重 `anti_slop_phi.md` 与 `worldbook_tier1_public.yaml` / `worldbook_tier2_truth.yaml` 物理分层世界书 |
+| `desktop/` (Tauri v2 + React 19) | `desktop/` | 重命名为 `phainon-agent`，`tauri.conf.json` 配置多窗口权限与 `phainon-asset://` 协议；Rust 保留 Windows Job Object 强托管；清理旧版流萤/三月七主题与立绘引用 |
 
 ### 1.2 全新核心模块开发
 1. **`src/phainon_agent/drivers/execution/dsh_sdk.py`**：
@@ -61,32 +61,37 @@
    - 统一驱动工厂，支持会话级或全局切换 `DshSdkDriver` 与 `AcpDriver`（自动扫描本机已安装的官方 ACP CLI）。
 3. **`src/phainon_agent/core/visual_state_machine.py`**：
    - 纯函数式 + 状态机实现，将全部编排/语音/执行事件归一为 `VisualStageEvent`，带单元测试覆盖完整状态转换矩阵。
+4. **内置白厄双时间线与分层世界书装配器 (`src/phainon_agent/characters/phainon_loader.py`)**：
+   - 依据会话选定的 `timeline_id`（`pre34` | `v36_khaslana`）严格互斥加载对应人格提示词、`anti_slop_phi.md`（置于最高权重 PHI 槽位）与对应层级世界书，确保 `pre34` 模式下 Tier 2 深层真相零加载。
 
 ### 1.3 验收门禁
-- Python 单测（契约、状态机、酒馆卡编解码、审批沙箱）全绿；
+- Python 单测（契约、状态机、酒馆卡编解码、分层世界书隔离、审批沙箱）全绿；
 - Rust `cargo test` 与前端 `npm run typecheck && npm run build` 全绿；
-- **真实联调**：启动 Tauri 主窗 → 在本地测试项目中与白厄对话 → 委派真实编程任务分别经 **桌面版 DSH SDK** 和 **至少 1 个本机官方 ACP Agent** 执行 → 触发高危审批条点击允许/拒绝 → 真实文件改动落盘且白厄给出基于 Diff 的裁决。
+- **真实联调**：启动 Tauri 主窗 → 在 `pre34` 模式下与白厄对话验证“纯口语无旁白、无 AI 八股、不剧透铁墓/权杖” → 委派真实编程任务分别经 **桌面版 DSH SDK** 和 **至少 1 个本机官方 ACP Agent** 执行 → 触发高危审批条点击允许/拒绝 → 真实文件改动落盘且白厄给出基于 Diff 的独立裁决。
 
 ---
 
-## Phase 2：统一角色包与模型/订阅接入中心（预计 3–4 天）
+## Phase 2：白厄前端视觉重塑、统一角色包与模型/订阅中心（预计 4–5 天）
 
-> **目标**：打通“内置白厄 + 任意酒馆卡 + MMD 模型导入”数据闭环，以及“标准 API / 官方 ACP / 桌面版 DSH 订阅中心”三轨模型配置界面。
+> **目标**：按 [frontend-phainon-identity.md](../design/frontend-phainon-identity.md) 将传统主工作台彻底升级为具备白厄专属视觉辨识度的桌面端，并打通统一角色包与三通道模型订阅中心。
 
 ### 核心任务
-1. **`CharacterBundle` 导入导出与工作室升级**：
-   - 在角色创作工作室与角色库中新增 **外观绑定面板**：
-     - 导入 PMX 模型目录或压缩包（自动扫描 `.pmx` + 贴图完整性校验 + 自动生成 `rig.json` 骨骼映射与缩略图）；
-     - 导入/切换多套服装（Wardrobe）；
-     - 导入 VMD 动作映射或一键复用内置通用动作包；
-     - 可选导入自定义像素 Sprite Sheet（未导入时自动启用通用像素模板 + 主题色实时预览）。
-   - 酒馆卡 v2/v3 PNG/JSON 导入后自动生成独立 `CharacterBundle`；重新导出无损保留全部原始扩展。
-2. **三通道模型与订阅中心 UI (`desktop/src/windows/main/settings/models/`)**：
+1. **白厄专属前端设计系统与主壳改造 (`desktop/src/shared/theme/` & `desktop/src/windows/main/`)**：
+   - 重写 `tokens.css`，落地三套原生白厄主题令牌：**「圣城晴昼 · 奥赫玛」（浅色默认）**、**「永夜逐火 · 黎明云崖」（深色默认）**、**「炽阳破晓 · 卡厄斯兰那」（深色高能可选）**，同步实现自定义导入角色卡的动态语义色覆盖层；
+   - 实现核心 SVG 视觉母题组件：**黎明太阳光轮（品牌徽记 / 旋转加载器 / 审批印章）**、**奥赫玛极细 `1px` 回纹与金线分割**、**哀丽秘榭麦穗水印**；
+   - 重构顶栏（TopBar）为「角色身份与时间线胶囊 + 陪伴聊天/并肩协作模式切换 + `stage-3d`/`stage-pixel` 独立视觉窗一键唤出开关 + 主题与语音胶囊」；
+   - 重构空白新会话欢迎页（「哀丽秘榭与奥赫玛的一隅」）、白厄蓝金微光气泡（纯口语 + 单句重播 + 记忆溯源角标）、古代机械青铜金工作台标头与日轮印章审批条。
+2. **`CharacterBundle` 导入导出与工作室升级**：
+   - 角色库首页置顶「白厄」专属横幅卡（内置切换 `3.4 前常态` / `3.6 顶点态`、直达 3D 换装与音色管理）；下方网格展示用户自建与导入角色；
+   - 创作工作室新增 **「3D 外观与动作」** 与 **「像素形象」** 标签页：支持导入 PMX 目录/压缩包（贴图校验 + 自动生成 `rig.json` 骨骼映射与缩略图）、多套服装管理、可选自定义像素图集与通用像素染色预览；
+   - 酒馆卡 v2/v3 PNG/JSON 双向导入导出 100% 无损保留第三方未知扩展。
+3. **三通道模型与订阅中心 UI (`desktop/src/windows/main/settings/models/`)**：
    - **通道 1：标准 API / 本地模型**（DeepSeek / OpenAI / Anthropic / Gemini / OpenRouter / Ollama），支持“角色对话模型”与“编程执行模型”独立或共用绑定。
    - **通道 2：官方编程 Agent（ACP 合规通道）**，自动探测本机 CLI 登录状态，一键绑定为协作执行引擎。
    - **通道 3：桌面版 DSH 订阅中心**，显示本机桌面版 DSH 探测状态、已加载的 `dsh-chatgpt-subscription` 线路与可用模型列表；未安装或使用 `bundled` 模式时提供一键安装/打开受保护本地配置页入口，并明确标示第三方订阅协议风险提示。
 
 ### 验收门禁
+- 视觉验收：三套白厄原生主题在浅/深色下对比度与代码/Diff 可读性达标，无通用冷灰 SaaS 违和感；切换自定义导入角色时主题平滑切色不冲突；
 - 导入一张全新的第三方酒馆 v3 PNG 卡 + 一个任意第三方 PMX 模型文件夹 → 持久化后重启应用无丢失 → 重新导出 PNG 卡字段校验 100% 无损；
 - 在 UI 中切换 3 种模型通道均可成功触发连通性测试并正常发消息。
 
@@ -94,7 +99,7 @@
 
 ## Phase 3：聊天模式 3D 视觉窗 `stage-3d`（预计 4–6 天）
 
-> **目标**：将 `E:\AI\二次元情感陪伴助手` 的 3D MMD 互动体验无损移植并重构为通用、去 Next.js 化、支持任意导入 PMX 的 Tauri 独立窗口。
+> **目标**：将 `E:\AI\二次元情感陪伴助手` 的 3D MMD 互动体验无损移植并重构为通用、去 Next.js 化、符合白厄官图光影质感且支持任意导入 PMX 的 Tauri 无边框独立窗口。
 
 ### 3.1 源码迁移与去耦合映射（来自 `E:\AI\二次元情感陪伴助手`）
 | 源路径 (`二次元情感陪伴助手`) | 目标路径 (`Phainon agent`) | 重构要点 |
@@ -105,40 +110,43 @@
 | `web/src/components/Viewport3D.tsx` + `MMDCharacter.tsx` + `TouchFeedback.tsx` | `desktop/src/windows/stage-3d/scene/` | 去 `"use client"` 与 Next.js Store；实现基于 BoundingBox 的通用 PMX 自动取景；支持窗口活跃态渲染挂起 |
 | `web/src/components/wardrobe/*` | `desktop/src/windows/stage-3d/wardrobe/` | 对接 `CharacterBundle` 的多服装列表，支持换装即时热切换与缓存回收 |
 
-### 3.2 新增桌面专属能力
-- **独立 Tauri 窗口控制**：窗口置顶（Always-on-top）切换、快捷唤出/收起、一键切换“标准暖光室内场景 (`scene.glb`) / 简洁纯色背景 / 省电无后处理模式”。
-- **语音互动闭环**：在 `stage-3d` 叠加极简 PTT 按键 / VAD 状态指示器与字幕条，用户可以直接看着白厄说话、摸头触发即兴语音回应，同时口型随真实 TTS 音频能量实时开合。
-- **内置白厄资产规范化**：将 `anima-companion` 中白厄的默认 PMX/VMD 动作清单与本地场景配置整理为 `config/characters/phainon/` 的默认模板（大体积模型二进制放本地开发资源目录或发布资产包，不直接污损 Git 历史）。
+### 3.2 新增白厄专属 3D 舞台能力
+- **无边框沉浸窗口壳 + 日轮磨砂浮层 HUD**：鼠标移入才渐显置顶 Pin、光照预设切换、换装抽屉与收起控制，默认 100% 展示角色本体。
+- **三大白厄光影预设**：
+  - `elysiae_afternoon`（默认）：哀丽秘榭午后暖金斜阳 + 柔和浮尘；
+  - `okhema_morning`：奥赫玛白石晨光 + 晴空天蓝补光；
+  - `minimal_eco`：纯净渐变背景，关闭 Bloom/DoF 后处理，核显低功耗流畅运行。
+- **语音与具身互动闭环**：底部悬浮极简 PTT/VAD 声波环与同步台词字幕条；触摸 6 个部位触发即兴动作与白厄纯口语回应，TTS 能量实时驱动口型 Morph。
+- **内置白厄资产规范化**：整理白厄默认 PMX/VMD 动作清单与本地场景配置为 `config/characters/phainon/` 模板（大体积模型二进制放本地开发资源目录或发布资产包，不污损 Git 历史）。
 
 ### 验收门禁
-- 聊天模式下独立打开 `stage-3d`：白厄加载流畅、注视跟随鼠标、单击/双击/长按 6 个部位均触发动作反馈与角色真实回复、语音播放时口型同步；
+- 聊天模式下独立打开 `stage-3d`：白厄在三种光影预设下加载流畅、注视跟随鼠标、单击/双击/长按 6 个部位均触发动作反馈与真实语音回复、口型同步准确；
 - 切换到 Phase 2 导入的自建角色 + 第三方 PMX：无报错加载、自动取景正确、触摸与换装正常工作；
 - 内存监控验证：连续换装 5 次后 WebGL Geometry/Texture 正确释放，无显存泄漏。
 
 ---
 
-## Phase 4：协作模式像素房间视觉窗 `stage-pixel`（可与 Phase 3 并行，预计 4–5 天）
+## Phase 4：协作模式像素工坊 `stage-pixel`（可与 Phase 3 并行，预计 4–5 天）
 
-> **目标**：用 **PixiJS v8** 打造极具辨识度的 2D 像素小人协作工作室，将抽象枯燥的 Coding Agent 执行流转化为鲜活、有情绪、且 100% 忠实于真实事件的视觉演出。
+> **目标**：用 **PixiJS v8** 打造极具白厄生活烟火气与辨识度的 **「奥赫玛阳光工坊」** 2D 像素小人协作窗，将枯燥的 Coding Agent 执行流转化为鲜活、有情绪、且 100% 忠实于真实事件的视觉演出。
 
 ### 核心任务
-1. **像素房间引擎搭建 (`desktop/src/windows/stage-pixel/`)**：
+1. **像素工坊引擎搭建 (`desktop/src/windows/stage-pixel/`)**：
    - 引入 `pixi.js`（启用 `scaleMode: 'nearest'` 保持像素锐利边缘）；
-   - 构建分层场景：房间地板/墙面/窗外昼夜光影层 → 家具层（书架、主工作台电脑、测试终端机、充电座、白厄书桌）→ 角色与子代理 Sprite 层 → 气泡/粒子/审批举牌 UI 层。
+   - 构建分层场景：古希腊拱窗昼夜天色背景层（随本地时间在晨曦/晴昼/暮金/星夜流转）→ 家具与白厄生活摆件层（哀丽秘榭金色麦穗花瓶、木吉他、西塔罗斯“纯新”古玩赝品架、剑架、奥赫玛档案书架、青铜星盘终端工作台、充电基座）→ 角色与子代理 Sprite 层 → 气泡/粒子/日轮审批举牌 UI 层。
 2. **像素资产与通用染色系统 (`assets/pixel-room/`)**：
-   - 制作/接入内置白厄像素小人 Sprite Sheet（待机、行走、说话、思考、开心、担忧）与“神秘的古代机械”像素 Sprite Sheet（待机、行走、读文件、敲代码、终端运转、举牌审批、成功对勾、故障冒烟）；
+   - 制作/接入内置白厄像素小人 Sprite Sheet（含待机、行走、说话、递卷轴、开心、担忧，以及 3 个生活彩蛋帧：轻拨吉他、放大镜鉴宝、望窗外麦穗）与“神秘的古代机械”像素 Sprite Sheet（待机、行走、书架查文件、敲代码、终端齿轮运转、举日轮审批牌、成功对勾、故障冒烟）；
    - 制作 1 套**通用像素角色模板 + Shader/Tint 染色器**：用户导入的新酒馆角色即使没画像素图，也能立即按角色主题色生成专属配色小人走进协作房间。
-3. **事件驱动演出器**：
-   - 严格订阅 `event-and-visual-contract.md` 定义的 9 种 `pixel_state`；
-   - 实现简单寻路/点位移动（书桌 ↔ 书架 ↔ 电脑台 ↔ 终端机）；
-   - 支持 DSH `subagent.spawned` 时在工位旁召唤 1–3 个像素小分身并行工作，完成即消失；
+3. **事件驱动演出器与快捷交互**：
+   - 严格订阅 `event-and-visual-contract.md` 定义的 9 种 `pixel_state` 与空闲生活彩蛋调度；
+   - 实现点位寻路（书桌 ↔ 书架 ↔ 青铜终端 ↔ 审批位）；DSH `subagent.spawned` 时在右侧工作垫召唤 1–3 个迷你机械小分身并行干活；
    - 实现**双向快捷交互**：
-     - 点击像素房内正在举牌的助手 → 立即弹出或高亮主窗审批条（支持直接在像素房浮层点“允许一次 / 本对话允许 / 拒绝”）；
-     - 点击冒烟告警的助手或电脑屏幕 → 立即聚焦主窗对应工具卡片与真实终端错误输出。
+     - 点击高举日轮感叹号审批牌的古代机械 → 立即弹出像素房快捷审批浮层（允许一次 / 本对话允许 / 拒绝）并同步主窗审批条；
+     - 点击冒烟告警的古代机械或终端屏 → 立即聚焦主窗对应工具卡片与真实终端报错。
 
 ### 验收门禁
-- 在协作模式下运行一个包含“读文件 → 改代码 → 派生子代理 → 触发高危审批 → 执行测试 → 成功/故意报错”的真实编码任务；
-- 像素房间 100% 同步展示全部状态跃迁，无卡死、无虚假庆祝（失败时必须冒烟告警），点击审批牌可真实放行或阻断底层工具执行。
+- 在协作模式下运行一个包含“空闲彩蛋 → 读文件 → 改代码 → 派生子代理 → 触发高危审批 → 执行测试 → 成功/故意报错”的真实编码任务；
+- 「奥赫玛阳光工坊」100% 同步展示全部状态跃迁，无卡死、无虚假庆祝（失败时必须冒烟告警），点击审批牌可真实放行或阻断底层工具执行。
 
 ---
 

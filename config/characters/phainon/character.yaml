@@ -1,0 +1,82 @@
+# 内置唯一主角配置：白厄（Phainon）× 神秘的古代机械
+schema_version: 1
+pair_id: phainon_ancient_machine
+builtin: true
+default_timeline: pre34
+
+character:
+  id: phainon
+  name: 白厄
+  english_name: Phainon
+  aliases:
+    - 小白
+    - 卡厄斯兰那
+    - Khaslana
+  timelines:
+    pre34:
+      label: 逐火少年（3.4 前 · 默认）
+      summary: 哀丽秘榭走出的温和开朗青年，奥赫玛黄金裔，尚未知晓权杖与永劫回归真相。
+      prompt_file: config/characters/phainon/persona_pre34.md
+      phi_file: config/characters/phainon/anti_slop_phi.md
+      worldbook_files:
+        - config/characters/phainon/worldbook_tier1_public.yaml
+      default_theme: okhema_daylight
+    v36_khaslana:
+      label: 负世破晓（3.6 顶点 · 完整记忆）
+      summary: 承载三千三百五十余万次轮回记忆并于黎明云崖与自我和解，化毁灭为开拓之力的白厄。
+      prompt_file: config/characters/phainon/persona_36_khaslana.md
+      phi_file: config/characters/phainon/anti_slop_phi.md
+      worldbook_files:
+        - config/characters/phainon/worldbook_tier1_public.yaml
+        - config/characters/phainon/worldbook_tier2_truth.yaml
+      default_theme: dawncloud_night
+  voice:
+    provider: dashscope
+    voice_id: null
+    reference_audio: assets/characters/phainon/reference_voices/phainon.wav
+
+assistant:
+  id: ancient_machine
+  name: 神秘的古代机械
+  prompt_file: config/characters/phainon/assistant_ancient_machine.md
+  tts_eligible: false
+
+visual:
+  default_theme: okhema_daylight
+  available_themes:
+    okhema_daylight:
+      label: 圣城晴昼 · 奥赫玛
+      mode: light
+      accent: "#1F5CC9"
+      gold: "#C69745"
+      surface: "#F5F3EE"
+      panel: "#FCFBF8"
+      assistant: "#A67C3E"
+    dawncloud_night:
+      label: 永夜逐火 · 黎明云崖
+      mode: dark
+      accent: "#4A8BF5"
+      gold: "#DEB15C"
+      surface: "#0B101B"
+      panel: "#131B2C"
+      assistant: "#C79C56"
+    khaslana_blaze:
+      label: 炽阳破晓 · 卡厄斯兰那
+      mode: dark
+      accent: "#EFA93A"
+      gold: "#FFD27D"
+      surface: "#100D14"
+      panel: "#18131E"
+      assistant: "#C79C56"
+  stage_3d:
+    default_lighting: elysiae_afternoon
+    supported_lighting:
+      - elysiae_afternoon
+      - okhema_morning
+      - minimal_eco
+  stage_pixel:
+    room_preset: okhema_sunlit_atelier
+    idle_easter_eggs:
+      - strum_guitar
+      - appraise_antique
+      - watch_wheat
