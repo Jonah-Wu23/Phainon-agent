@@ -191,6 +191,8 @@ class Sidecar:
                 raise ValueError('需要确认当前项目的目录授权请求')
             if cid in self.tasks or ctx.permission_preset != 'workspace-write':
                 raise ValueError('请在原回合结束后使用 workspace-write 重试')
+            if not self.orchestrator().has_workspace_retry(ctx, *record[1:]):
+                raise ValueError('原工具调用已无待重试记录，目录权限未更改')
             await repair_workspace(ctx.project.cwd)
             del self.diagnostics[did]
             self.tasks[cid] = asyncio.create_task(self.retry(ctx, *record[1:]))

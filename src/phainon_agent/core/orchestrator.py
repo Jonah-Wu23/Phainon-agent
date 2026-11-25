@@ -225,6 +225,9 @@ class Orchestrator:
                         self.execution.queue_followup(ref, active_turn_id, request),
                         load_phainon(context.timeline_id), [('user', text)])
 
+    def has_workspace_retry(self, context: ConversationContext, turn_id: str, call_id: str) -> bool:
+        return (turn_id, call_id) in context._workspace_retries
+
     async def retry_workspace_tool(
         self, context: ConversationContext, failed_turn_id: str, tool_call_id: str, emit: Emit,
     ) -> None:
