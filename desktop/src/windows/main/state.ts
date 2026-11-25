@@ -68,7 +68,7 @@ function updateConversation(current: Conversation, frame: SidecarEvent): Convers
   });
   switch (frame.event) {
     case 'user.message':
-      return { ...current, messages: replaceMessage(current.messages,
+      return { ...current, error: undefined, messages: replaceMessage(current.messages,
         { message_id: frame.payload.message_id, role: 'user', text: frame.payload.text }) };
     case 'character.delta':
       return { ...current, messages: replaceMessage(current.messages,
