@@ -55,10 +55,63 @@ _DIAGNOSTIC_CODES = {
 }
 _PUBLIC_VERSION = re.compile(r"\d{1,5}\.\d{1,5}\.\d{1,5}(?:-(?:alpha|beta|rc)\.\d{1,5})?", re.ASCII)
 _SHELL_EXIT = re.compile(r"\n\[exit code: (\d+)\]\Z", re.ASCII)
-_STDERR_LABELS = re.compile(
-    rb"\b(WARN|ERROR|ERR_MODULE_NOT_FOUND|EACCES|EPERM|ENOENT|EADDRINUSE|"
-    rb"ECONNREFUSED|ECONNRESET|ETIMEDOUT|SyntaxError|TypeError|ReferenceError)\b"
+_WINDOWS_ACL_STEPS = {
+    "workspace and temp directory resolution", "workspace grant",
+    "private temp directory creation", "temp grant materialization",
+}
+_ANSI_STYLE = re.compile(rb"\x1b\[[\d;]*m")
+_NODE_IMPORT = re.compile(
+    rb"^(Error(?: \[(?:ERR_MODULE_NOT_FOUND|MODULE_NOT_FOUND)\])?: Cannot find (?:module|package) )"
+    rb"'([^'\r\n]+)'(?=$| imported from )"
 )
+_NODE_REASON = re.compile(
+    rb"^(Error: (?:connect (?:ECONNREFUSED|ECONNRESET|ETIMEDOUT)|"
+    rb"EACCES: permission denied|EPERM: operation not permitted|ENOENT: no such file or directory|"
+    rb"ENOTDIR: not a directory|EEXIST: file already exists))(?=$|[, :])"
+)
+_STDERR_LABELS = re.compile(
+    rb"\b(?:WARN|ERROR|ERR_MODULE_NOT_FOUND|MODULE_NOT_FOUND|ERR_PACKAGE_PATH_NOT_EXPORTED|"
+    rb"EACCES|EPERM|ENOENT|ENOTDIR|EEXIST|EADDRINUSE|ECONNREFUSED|ECONNRESET|ETIMEDOUT|"
+    rb"SyntaxError|TypeError|ReferenceError)\b"
+)
+_AUTH_CONTEXT = re.compile(
+    rb"(?<![a-z0-9])(?:authorization|bearer|cookies?|oauth|tokens?|credentials?|"
+    rb"passw(?:or)?d|secrets?|api[-_ ]?key|private[-_ ]?key)(?![a-z0-9])", re.I,
+)
+_CONFIG_CONTEXT = re.compile(rb"(?:\bconfig(?:uration)?\b|\.env\b|\bprofile\b)", re.I)
+_PATH_CONTEXT = re.compile(rb"(?:[A-Za-z]:[\\/]|file://|\\\\|^(?:at |Require stack:|[- ]+/))")
+_SECRET_ENV_NAME = re.compile(r"TOKEN|SECRET|AUTH|KEY|CREDENTIAL|PASSWORD|PASSWD|COOKIE|SESSION", re.I)
+_PEM_START = re.compile(rb"^-----BEGIN (?:[A-Z0-9]+ )*(?:PRIVATE KEY|CERTIFICATE)-----$")
+_PEM_END = re.compile(rb"^-----END (?:[A-Z0-9]+ )*(?:PRIVATE KEY|CERTIFICATE)-----$")
+
+
+def _sandbox_diagnostic(
+    ok: bool,
+    category: str | None,
+    error_code: str | None,
+    content: list[JsonObject],
+    error: Any = None,
+) -> JsonObject | None:
+    if ok or category != "shell" or error_code != "SANDBOX_PREPARATION_FAILED":
+        return None
+    prefix = "sandbox-local: windows-acl "
+    sources = [_text(content)]
+    if isinstance(error, dict):
+        sources.extend(error[key] for key in ("reason", "message") if isinstance(error.get(key), str))
+    for source in sources:
+        text = source.removeprefix("Error: ")
+        if not text.startswith(prefix):
+            continue
+        step, _, detail = text[len(prefix):].partition(" failed")
+        if (step in _WINDOWS_ACL_STEPS and
+                detail.startswith((": ", " and its cleanup also failed: "))):
+            return {
+                "code": ("workspace_permission_required" if step == "workspace grant"
+                         else "sandbox_preparation_failed"),
+                "native_code": error_code,
+                "windows_acl_step": step,
+            }
+    return None
 
 
 class SdkLauncher(Protocol):
@@ -135,7 +188,7 @@ def _public_packages() -> frozenset[str]:
                       "@deepseek-ai/dsh-app-boot"))
 
 
-def _structured_diagnostic(line: bytes) -> str | None:
+def _structured_diagnostic(line: bytes, public: Callable[[str], bool]) -> str | None:
     try:
         entry = json.loads(line[len(_DIAGNOSTIC_PREFIX):])
     except (ValueError, UnicodeError):
@@ -149,31 +202,81 @@ def _structured_diagnostic(line: bytes) -> str | None:
         return None
     safe = [f"phase={phase}", f"code={code}"]
     package = entry.get("package")
-    if isinstance(package, str) and package in _public_packages():
+    if isinstance(package, str) and package in _public_packages() and public(package):
         safe.append(f"package={package}")
         for key in ("expected", "actual"):
             version = entry.get(key)
-            if isinstance(version, str) and _PUBLIC_VERSION.fullmatch(version):
+            if isinstance(version, str) and _PUBLIC_VERSION.fullmatch(version) and public(version):
                 safe.append(f"{key}={version}")
     return " ".join(safe)
 
 
 class _StderrRing:
-    def __init__(self) -> None:
+    def __init__(self, env: Mapping[str, str]) -> None:
         self._structured: deque[str] = deque(maxlen=8)
         self._ordinary: deque[str] = deque(maxlen=24)
+        self._inside_pem = False
+        self._env_fragments = frozenset(
+            fragment.strip()
+            for name, value in env.items()
+            if _SECRET_ENV_NAME.search(name)
+            for fragment in value.splitlines()
+            if fragment.strip()
+        )
 
     def snapshot(self) -> tuple[str, ...]:
         return (*self._structured, *self._ordinary)
 
+    def _public(self, value: str) -> bool:
+        return not any(fragment in value or value in fragment for fragment in self._env_fragments)
+
+    def _project(self, line: bytes, complete: bool) -> str:
+        if complete and (match := _NODE_IMPORT.match(line)):
+            target = match[2].decode("ascii", errors="replace")
+            if target.removesuffix("/package.json") not in _public_packages() or not self._public(target):
+                target = "[模块标识已保护]"
+            detail = f"{match[1].decode('ascii')}'{target}'"
+            return f"{detail} [导入位置已保护]" if match.end() < len(line) else detail
+        if complete and line == b"SyntaxError: Unexpected end of JSON input":
+            return "SyntaxError: Unexpected end of JSON input"
+        if match := _NODE_REASON.match(line):
+            detail = match[1].decode("ascii")
+            if not complete or match.end() < len(line):
+                return f"{detail} [上下文已保护]"
+            return detail
+        if _AUTH_CONTEXT.search(line):
+            return "stderr: 身份验证上下文已保护"
+        if _CONFIG_CONTEXT.search(line):
+            return "stderr: 配置上下文已保护"
+        if _PATH_CONTEXT.search(line):
+            return "stderr: 路径或调用位置已保护"
+        labels = sorted({label.decode("ascii") for label in _STDERR_LABELS.findall(line)})
+        if labels:
+            return f"stderr: {', '.join(labels)}"
+        return "stderr: 详细内容已保护"
+
     def _record(self, prefix: bytes, size: int) -> None:
-        if size == len(prefix) and prefix.startswith(_DIAGNOSTIC_PREFIX):
-            if diagnostic := _structured_diagnostic(prefix):
+        line = _ANSI_STYLE.sub(b"", prefix).strip()
+        complete = size == len(prefix)
+        if complete and _PEM_START.fullmatch(line):
+            self._inside_pem = True
+            self._append("[REDACTED PEM BLOCK]")
+            return
+        if self._inside_pem:
+            if complete and _PEM_END.fullmatch(line):
+                self._inside_pem = False
+            return
+        if complete and line.startswith(_DIAGNOSTIC_PREFIX):
+            if diagnostic := _structured_diagnostic(line, self._public):
                 self._structured.append(diagnostic)
                 return
-        # 普通 stderr 只保留固定标记和字节数；原始文本、参数和路径不进入环形记录。
-        labels = sorted({label.decode("ascii") for label in _STDERR_LABELS.findall(prefix)})
-        self._ordinary.append(f"{','.join(labels) or 'stderr'} ({size} bytes)")
+        if line:
+            # stderr 只持久保留公开错误格式；其他内容转为诊断类别。
+            self._append(self._project(line, complete))
+
+    def _append(self, detail: str) -> None:
+        if not self._ordinary or self._ordinary[-1] != detail:
+            self._ordinary.append(detail)
 
     async def drain(self, stream: asyncio.StreamReader) -> None:
         prefix = b""
@@ -227,13 +330,14 @@ class _Rpc:
         process: asyncio.subprocess.Process,
         consume: Callable[[str, JsonObject, RpcId | None], JsonObject | None],
         request_timeout: float,
+        env: Mapping[str, str],
     ) -> None:
         self.process = process
         self.consume = consume
         self.request_timeout = request_timeout
         self.stdin = process.stdin
         assert self.stdin is not None and process.stdout is not None and process.stderr is not None
-        self.ring = _StderrRing()
+        self.ring = _StderrRing(env)
         self._pending: dict[int, tuple[str, asyncio.Future[Any]]] = {}
         self._next_id = 0
         self._write_lock = asyncio.Lock()
@@ -472,10 +576,13 @@ class _Turn:
             # 与 DSH 终端卡共用原生尾标记协议，工具 isError 仍保留原义。
             if match := _SHELL_EXIT.search(_text(content)):
                 exit_code = int(match[1])
+        error_code = error.get("code") if isinstance(error, dict) else None
+        extra: JsonObject = {}
+        if diagnostic := _sandbox_diagnostic(ok, category, error_code, content):
+            extra["diagnostic"] = diagnostic
         self.emit("tool.completed", source, tool_call_id=call_id, ok=ok,
-                  error_code=error.get("code") if error is not None else None,
-                  exit_code=exit_code, diff_summary=diffs, result=content,
-                  raw_error=error, meta=meta)
+                  error_code=error_code, exit_code=exit_code, diff_summary=diffs,
+                  result=content, raw_error=error, meta=meta, **extra)
 
     def approve(self, source: str, rpc_id: RpcId, data: JsonObject) -> None:
         name, call_id = _str(data, "toolName"), data.get("callId")
@@ -607,7 +714,7 @@ class DshSdkDriver(ExecutionDriver):
             argv, env = self._launch(list_models=True)
             process = await _spawn(argv, env)
             assert process.stdout is not None and process.stderr is not None
-            ring = _StderrRing()
+            ring = _StderrRing(env)
             stderr = asyncio.create_task(ring.drain(process.stderr))
             try:
                 async with asyncio.timeout(self._request_timeout):
@@ -657,7 +764,7 @@ class DshSdkDriver(ExecutionDriver):
         children: dict[str, str] = {}
         rpc = _Rpc(process, lambda method, params, i: self._consume(
             rpc, children, method, params, i,
-        ), self._request_timeout)
+        ), self._request_timeout, env)
         params: JsonObject = {"cwd": str(route.cwd), "provider": route.model.provider,
                               "model": route.model.model, "approvalRequests": True}
         if route.model.reasoning_effort is not None:

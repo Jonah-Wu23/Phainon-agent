@@ -36,6 +36,18 @@ python -c 'import json, subprocess; from runtimes.dsh import desktop_sdk_launch;
 - Windows 的 `workspace-write` 需要当前账户能修改工作区 DACL 和完整性标签。安装版 DSH 在 `workspace grant` 阶段无法设置这些权限时返回 `SANDBOX_PREPARATION_FAILED`，PowerShell 命令不会启动。
 - 启动失败时，`stderr` 增加一条 `PHAINON_DSH_DIAGNOSTIC ` JSON 行，包含启动阶段、错误代码和适用的公开包版本。客户端只展示通过白名单的字段，原始异常沿 DSH 的 stderr 保留。
 
+## Windows `workspace-write` PowerShell 启动对照
+
+2026-11-25 在同一机器、同一独立工作区 `.tmp/desktop-probe/workspace`，分别从 Explorer 直接启动的诊断进程和当前 DSH 工具入口运行同一条 `workspace-write` 探针。两次均使用同一套已安装的 x64 `DeepSeek Harness.exe`、官方 `dsh-sandbox-windows-acl/lib/runner.js` 的独立入口，以及官方解析器选中的 64 位 `E:\Powershell\7\pwsh.exe`。PowerShell 参数和固定标记与 [Spike 探针](../../scripts/spike_scenario.py#L17-L19)一致。
+
+| 入口 | 诊断进程的桌面和会话 | 启动环境 | 结果 |
+| --- | --- | --- | --- |
+| Explorer 直接启动 | `WinSta0\Default`，Console，Session 1 | 0 个 `DSH_*` 环境变量 | `0x0`，输出 `phainon-spike-shell-ok`，stderr 为空 |
+| 当前 DSH 工具入口 | `WinSta0\Default`，Console，Session 1 | 8 个 `DSH_*` 环境变量 | `0x0`，输出相同，stderr 为空 |
+| 历史 SDK 正式 `pwsh` 工具调用 | 未记录失败子进程的桌面 | 正式 SDK 工具链 | 原始退出码 `3221225794`（`0xC0000142`），工具回执 `ok=true`，未输出标记 |
+
+当前入口与 Explorer 入口都能启动相同的独立 runner。差异目前限定在 SDK 正式工具路径与独立入口之间；独立 runner 自行准备权限，正式路径经沙箱提供方和子进程服务。历史失败尚缺最终子进程的映像路径以及创建时的桌面、令牌、环境块和标准句柄记录，具体触发条件未定位。对照仅在独立目录内使用 DSH 原生权限准备，系统 ACL 和服务配置保持不变。
+
 ## 子目录职责
 
 - `manifest.json`：锁定已验证通过的 DSH 版本、SDK 协议能力与兼容区间（由 Phase 0 Spike 校验并更新）。
