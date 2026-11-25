@@ -14,7 +14,7 @@ const { appendPluginRecord } = await load('@deepseek-ai/dsh-session');
 export { Config };
 export const name = 'phainon-sdk-control';
 export const inject = [
-  'agents', 'commands', 'workingDirectory', 'systemPrompt', 'permissionPresets', 'tools', 'sessionPersistence',
+  'agents', 'commands', 'workingDirectory', 'systemPrompt', 'permissionPresets', 'tools', 'sessions',
 ];
 
 export function apply(ctx, config) {
