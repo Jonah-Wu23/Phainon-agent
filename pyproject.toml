@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "phainon-agent"
 version = "0.1.0-alpha.0"
-description = "Phainon Agent desktop companion & coding harness (Tauri v2 + Python Sidecar + DSH SDK / ACP)"
+description = "Phainon Agent desktop companion & coding harness (Tauri v2 + Python Sidecar + Desktop DSH SDK)"
 readme = "README.md"
 license = { text = "Apache-2.0" }
 requires-python = ">=3.11"
@@ -35,16 +35,29 @@ dev = [
 [project.scripts]
 phainon-agent = "phainon_agent.backend.cli:main"
 
+[tool.setuptools]
+include-package-data = false
+
+[tool.setuptools.package-dir]
+"" = "src"
+"runtimes.dsh" = "runtimes/dsh"
+"phainon_agent.config" = "config"
+
 [tool.setuptools.packages.find]
-where = ["src"]
+where = ["src", "."]
+include = ["phainon_agent*", "runtimes.dsh"]
+
+[tool.setuptools.package-data]
+"phainon_agent.config" = ["characters/phainon/*.yaml", "characters/phainon/*.md"]
+"runtimes.dsh" = ["*.mjs", "manifest.json", "profiles/phainon-sdk/*.yml", "plugins/*/*.mjs"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+pythonpath = ["src"]
 addopts = "-p no:pytest-qt"
 asyncio_mode = "auto"
 markers = [
     "live_dsh: requires real local DSH sidecar and valid provider credentials",
-    "live_acp: requires real local ACP agent binary and active login",
     "live_voice: requires real DashScope or local ASR/TTS service",
 ]
 

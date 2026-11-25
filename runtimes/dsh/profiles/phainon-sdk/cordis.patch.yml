@@ -1,0 +1,44 @@
+- id: sdk-app-startup
+  config:
+    profile: phainon-sdk
+
+# SDK 不投递桌面提醒，也不提供安装或配置插件的工具。
+- id: schedule
+  disabled: true
+- id: tool-schedule
+  disabled: true
+- id: tool-plugin-manager
+  disabled: true
+
+- id: tool-subagent
+  config:
+    provider: spawn
+    toolName: subagent
+    modelSelection: true
+
+- id: sandbox-policy
+  config:
+    mode: !!js "process.env.DSH_PERMISSION_MODE ?? 'workspace-write'"
+    workspaceRoot: !!js process.cwd()
+- id: approval
+  config:
+    policy: !!js "process.env.DSH_PERMISSION_MODE === 'danger-full-access' ? 'never' : 'ask'"
+
+- id: session-persistence-jsonl
+  config:
+    root: !!js "process.getBuiltinModule('node:path').join(process.env.PHAINON_DSH_STATE_DIR, 'sessions')"
+- id: storage-json
+  config:
+    root: !!js "process.getBuiltinModule('node:path').join(process.env.PHAINON_DSH_STATE_DIR, 'storages')"
+
+- id: deepseek-account
+  config:
+    desktopPlatform: !!js process.platform
+
+# 订阅适配器需要 webServer 服务注册路由。只挂服务，不加载 Web App 或桌面界面。
+- insert:
+    - id: webserver
+      name: '@deepseek-ai/dsh-host-webserver'
+      config:
+        host: 127.0.0.1
+        port: 0

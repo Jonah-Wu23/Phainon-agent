@@ -4,8 +4,36 @@
 
 ## 运行模式
 
-1. **`desktop_reuse`（默认优先）**：探测用户本机桌面版 DSH 的 `$DSH_HOME`（默认 `%USERPROFILE%\.dsh`）与 `profiles/desktop`，在**不改动用户原 `desktop/cordis.patch.yml`**、**不启动桌面版 Electron UI** 的前提下，复用其已安装的 Provider 插件（如 `@eddyskywalker/dsh-chatgpt-subscription`）与已登录账号池，仅挂载 `@deepseek-ai/dsh-sdk-jsonrpc-server` 供 Python Sidecar 驱动。
-2. **`bundled`（独立兜底）**：未安装桌面版 DSH 或版本握手不兼容时，运行隔离在 `%LOCALAPPDATA%\PhainonAgent\dsh-home` 下的锁定版无头 DSH Runtime。
+1. **`desktop_reuse`（默认优先）**：在独立的 `phainon-sdk` profile 加载 `dsh-base`、`dsh-sdk-app` 和官方 `dsh-experimental-auto-review`。DSH 在进程内复用 `DSH_HOME` 下的凭据、桌面订阅插件及 Provider 配置（包括 Loader 表达式）。Phainon 管理自己的预设，阻止订阅插件同步预设。独立 profile、会话和存储默认位于 `%LOCALAPPDATA%\PhainonAgent\dsh-sdk`。订阅插件使用绑定 `127.0.0.1` 临时端口的原生 HTTP 服务，Python 通过 stdio 使用 SDK。
+2. **`bundled`**：未安装兼容的桌面版 DSH 时使用随应用分发的无头 DSH Runtime；Phase 0 验证桌面复用。
+
+## Python 启动
+
+```python
+import subprocess
+from runtimes.dsh import desktop_sdk_launch
+
+argv, env = desktop_sdk_launch()
+process = subprocess.Popen(argv, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+```
+
+`initialize` 传入 `cwd`、`provider`、`model` 和 `approvalRequests`。关闭时发送 `shutdown` 并等待子进程退出。`desktop_sdk_launch(list_models=True)` 使用同一组 Provider 启动一次性清单进程，stdout 返回 `[{"provider": "…", "models": ["…"]}]`，仅包含协议 ID。`patch_files` 可附加调用方的有序叠加配置。
+
+在仓库根目录查询模型数量，无需提交模型任务：
+
+```powershell
+python -c 'import json, subprocess; from runtimes.dsh import desktop_sdk_launch; argv, env = desktop_sdk_launch(list_models=True); result = subprocess.run(argv, env=env, capture_output=True, check=True); print({row["provider"]: len(row["models"]) for row in json.loads(result.stdout)})'
+```
+
+启动器按 [manifest.json](manifest.json) 校验 DSH 核心精确版本和订阅插件最低版本，启动后确认 Codex 路由与 Auto 权限已注册。Python 客户端核对 `initialize` 返回的 `serverInfo`。
+
+- 便携安装可在仓库根 `.env` 中保存 `PHAINON_DSH_EXE=E:\AI\dsh-harness\DeepSeek Harness.exe`，也可通过进程环境覆盖。`dotenv_path` 可指定应用自己的持久化文件。留空时探测 `DSH_NODE_EXECUTABLE`、PATH 和 Windows 安装目录；启动器根据可执行文件定位 ASAR，并设置 `ELECTRON_RUN_AS_NODE=1`。
+- 同一设置文件可提供 `DSH_HOME`、`PHAINON_DSH_STATE_DIR` 和 `PHAINON_DEFAULT_PERMISSION_PRESET`。有值的进程环境优先。`DSH_HOME` 默认 `%USERPROFILE%\.dsh`，应用状态目录与它分开。
+- 新会话默认 `workspace-write`；`PHAINON_DEFAULT_PERMISSION_PRESET` 也可指定 `read-only` 或 `danger-full-access`。DSH 通过 `session/query` 的 `/permission <preset>` 切换当前会话，可选 `read-only`、`workspace-write`、`danger-full-access` 和 `auto`。`auto` 由官方插件注册，属于会话选择。
+- [Phainon SDK 控制插件](plugins/phainon-sdk-control/index.mjs) 沿用原生 SDK 服务端和传输。`session/permission` 返回当前预设及选项，`session/turn-state` 返回 `lastTurn`、`openTurnStartSeq` 和 `status`。
+- 在 `session/query` 的唯一文本块中发 `/steer <原文>` 或 `/cancel`，并提交 `expectedTurn`，命令只作用于对应的打开回合。`/steer` 还须提交 `source: 'user'`（真人）或 `'character'`（角色），成功回执含 `messageId`，用于关联原生消息事件。角色纠偏使用独立来源，Auto Review 将其作为事实。
+- `session/prompt` 按原生方式排队到下一回合；追发可带 `expectedTurn` 做提交时的回合校验。
+- 启动失败时，`stderr` 增加一条 `PHAINON_DSH_DIAGNOSTIC ` JSON 行，包含启动阶段、错误代码和适用的公开包版本。客户端只展示通过白名单的字段，原始异常沿 DSH 的 stderr 保留。
 
 ## 子目录职责
 
