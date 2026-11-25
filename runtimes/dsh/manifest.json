@@ -1,0 +1,17 @@
+{
+  "schema_version": 1,
+  "target_distribution": "dsh-desktop",
+  "source_profile": "desktop",
+  "observed_local_dsh_version": "0.1.2-rc.1",
+  "observed_subscription_plugin": {
+    "package": "@eddyskywalker/dsh-chatgpt-subscription",
+    "observed_desktop_spec": "^0.80.4"
+  },
+  "required_sdk_packages": [
+    "@deepseek-ai/dsh-base",
+    "@deepseek-ai/dsh-sdk-app",
+    "@deepseek-ai/dsh-sdk-jsonrpc-server"
+  ],
+  "phase0_spike_verified": false,
+  "notes": "待 Phase 0 实机 Spike 验证通过后锁定精确版本与协议握手字段。"
+}

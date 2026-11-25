@@ -1,0 +1,180 @@
+# 系统总架构设计（System Architecture）
+
+本文档定义 Phainon Agent 的顶层分层、进程与窗口拓扑、桌面版 DSH 复用机制、统一角色数据包规范（`CharacterBundle`）与资源边界。
+
+---
+
+## 一、总体分层架构
+
+```mermaid
+flowchart TB
+    subgraph Shell["Tauri v2 Windows 桌面主壳 (Rust + WebView2)"]
+        WMain["主窗口 main\n传统工作台 · 双轨消息 · Diff/终端\n审批条 · 角色工作室 · 模型/订阅中心"]
+        W3D["聊天视觉窗 stage-3d\nThree.js / R3F · MMD PMX/VMD\n触摸命中 · 注视跟随 · 口型同步 · 换装"]
+        WPixel["协作视觉窗 stage-pixel\nPixiJS 2D 像素房间\n白厄 + 编程助手 + 子代理分身 + 审批举牌"]
+        RustHost["Rust 宿主层\n多窗口生命周期 · Windows Job Object 进程托管\n本地资产协议 phainon-asset:// · 原生文件选择"]
+    end
+
+    Mobile["手机远程端 (PWA / Android)\nCloudflare Quick Tunnel / LAN 配对"]
+
+    subgraph Sidecar["Python Sidecar 核心服务 (src/phainon_agent/) — 唯一真相源"]
+        Bus["JSONL / WebSocket 服务 + 多窗口 EventFanout"]
+        Orch["双轨编排器 (Orchestrator)\n审批裁决 · 文件沙箱 · 在场节拍 · 白盒裁决"]
+        VSM["统一视觉状态机 (VisualStateMachine)\n输出归一化 VisualStageEvent"]
+        CharEngine["角色资产引擎\n内置唯一白厄 + SillyTavern v2/v3 + CharacterBundle"]
+        Voice["语音子系统\nPTT + Silero VAD · DashScope 默认 · 可选本地 SenseVoice/GPT-SoVITS"]
+        Store["SQLite 持久化\n会话 · 消息 · 多维作用域长期记忆 · 资产索引"]
+    end
+
+    subgraph Brains["双脑执行层"]
+        subgraph Dialogue["脑 1：角色大脑 (DialogueModel)"]
+            DirectAPI["DirectApiDialogueModel\n直连 OpenAI/Anthropic/Ollama API\n低 TTFT · 完整世界书 · 情绪/动作输出"]
+            DshBridge["DshBridgeDialogueModel\n极简无工具 DSH 转发桥\n复用已登录订阅套餐纯聊天"]
+        end
+
+        subgraph Execution["脑 2：编程执行大脑 (ExecutionDriver)"]
+            DshDriver["DshSdkDriver (默认主力)\nJSON-RPC SDK 驱动"]
+            AcpDriver["AcpDriver (官方合规扩展)\nACP v1 stdio 客户端"]
+        end
+    end
+
+    subgraph Runtimes["隔离外部运行时（进程级解耦）"]
+        DesktopDSH["桌面版 DSH 运行时 / 内置锁定 DSH\n复用 $DSH_HOME 凭据 & desktop profile 插件\n(dsh-chatgpt-subscription / 号池 / 全部 API)"]
+        OfficialCLI["本机官方 Coding Agent\nClaude Code · Codex · OpenCode\nCopilot · Gemini CLI · Antigravity"]
+    end
+
+    WMain <--> Bus
+    W3D <--> Bus
+    WPixel <--> Bus
+    Mobile <--> Bus
+    RustHost -.托管子进程与窗口.-> Sidecar
+
+    Bus <--> Orch
+    Orch <--> VSM
+    Orch <--> CharEngine
+    Orch <--> Voice
+    Orch <--> Store
+    VSM --> Bus
+
+    Orch --> Dialogue
+    Orch --> Execution
+
+    DshBridge --> DesktopDSH
+    DshDriver --> DesktopDSH
+    AcpDriver --> OfficialCLI
+```
+
+---
+
+## 二、多窗口与进程生命周期设计
+
+### 1. 进程树与强清理（Windows Job Object）
+沿用 `HSR Partner Harness` 验证成熟的 Windows `KILL_ON_JOB_CLOSE` 作业对象机制：
+- **父进程**：Tauri Rust 主进程 (`phainon-agent.exe`)。
+- **一级子进程**：Python Sidecar (`phainon-agent-sidecar`)，放进主 Job Object。
+- **二级子进程**：由 Python Sidecar 按需拉起的 DSH SDK 子进程、ACP CLI 子进程、Cloudflare `cloudflared` 隧道进程。
+- **保证**：主应用异常崩溃或退出时，操作系统内核自动终止整棵进程树，彻底杜绝僵尸 Node/DSH/Python 进程残留。
+
+### 2. 三窗口状态同步与 GPU 显存隔离
+- **单一真相源**：所有业务状态变更先落 Python Sidecar（写 SQLite），再通过带单调递增 `sequence` 和 `stream_id` 的 `EventFanout` 广播给所有已连接窗口（`main`、`stage-3d`、`stage-pixel`、手机端）。
+- **多窗口通信路径**：
+  - `main` 通过 Tauri IPC / 本地回环 WebSocket (`127.0.0.1:<ephemeral_port>` + 启动一次性 Token) 连接 Sidecar；
+  - `stage-3d`、`stage-pixel` 直接连接同一本地回环 WS 端点，接收增量事件并上报交互动作（3D 触摸事件、像素房快捷审批点击、截图入库请求）；
+  - 任何窗口刷新或重新打开时，执行一次 `bootstrap/snapshot` 全量对账，保证跨窗口状态零漂移。
+- **GPU 显存互斥策略**：
+  - 处于 **聊天模式（`chat`）** 时：`stage-3d` 处于活跃渲染态（60fps/刷新率自适应），`stage-pixel` 暂停 Ticker（0fps 休眠或隐藏）。
+  - 处于 **协作模式（`collab`）** 时：`stage-pixel` 处于活跃渲染态，`stage-3d` 自动暂停 `requestAnimationFrame` 与 Ammo.js 物理步进（可由用户主动覆盖开启“双窗同开”，但默认省显存）。
+  - 窗口最小化或被完全遮挡时，自动降帧至休眠态。
+
+---
+
+## 三、桌面版 DSH 复用与隔离机制
+
+针对用户本机使用**桌面版 DSH** 的现实场景，系统提供清晰的 `DshRuntimeLocator` 双模式策略：
+
+### 模式 A：`desktop_reuse`（检测到本机桌面版 DSH 时默认启用）
+1. **自动探测**：检查 `%USERPROFILE%\.dsh`（或 `$DSH_HOME`）下的 `profiles/desktop/package.json`、`cordis.patch.yml` 与 `.credentials.yaml`。
+2. **零重复登录复用**：
+   - 不修改用户的 `profiles/desktop/cordis.patch.yml`，也不启动桌面版 DSH 的 Electron 界面壳；
+   - 通过独立的派生配置（`runtimes/dsh/profiles/phainon-sdk/`）或 `--patch` 叠加层，在**同一个 `$DSH_HOME`** 下加载 `@deepseek-ai/dsh-base` + `@deepseek-ai/dsh-sdk-app` + 用户 `desktop` profile 中已安装的 Provider 插件（如 `@eddyskywalker/dsh-chatgpt-subscription`、`dsh-factory-provider` 等），直接共享已登录的账号凭据与号池配置。
+3. **版本契约握手**：启动时校验 DSH 主版本与 `@deepseek-ai/dsh-sdk-jsonrpc-server` 协议能力；若用户桌面版 DSH 发生破坏性大版本升级导致握手不兼容，**立即按 Let It Fail 报错并提示一键切换至模式 B 或兼容版本**，绝不静默降级或乱改用户桌面版 DSH 配置。
+
+### 模式 B：`bundled`（未安装桌面版 DSH 或用户选择完全隔离时）
+1. 启动应用内置打包的锁定版本 DSH 无头 SDK 运行时，数据与凭据隔离存储在 `%LOCALAPPDATA%\PhainonAgent\dsh-home`。
+2. 在应用的“模型与订阅中心”提供：
+   - **标准 API 配置**：直接写入隔离 Profile 的 LLM 适配器；
+   - **按需扩展订阅插件**：用户主动确认合规风险提示后，点击按钮调用 `dsh plugin add @eddyskywalker/dsh-chatgpt-subscription` 安装到隔离 Profile，并可在独立 Tauri 子窗口中打开受本地一次性 Token 保护的 DSH 原生订阅设置面板完成登录与号池管理。
+
+---
+
+## 四、统一角色数据包规范（`CharacterBundle`）
+
+软件**内置唯一角色：白厄（Phainon）**，协作搭档为**神秘的古代机械**。所有用户自建与导入的角色，与内置白厄共享完全同一套数据结构与运行底座。
+
+### 1. 逻辑结构
+```text
+CharacterBundle (持久化于 %LOCALAPPDATA%\PhainonAgent\characters\<character_id>\)
+├── card.json / card.png          # 标准 SillyTavern Character Card v2/v3（保留所有第三方未知字段）
+├── bundle.meta.json              # 快速索引：来源、创建时间、主题色、当前激活外观 ID
+├── mmd/                          # 3D 外观包（支持多套换装，默认至少 1 套或无 3D 回退立绘）
+│   ├── outfits/
+│   │   └── <outfit_id>/
+│   │       ├── model.pmx         # PMX 模型与相对路径贴图
+│   │       ├── preview.webp      # 换装缩略图
+│   │       └── rig.json          # 缩放、相机微调、骨骼别名映射（适配任意第三方 PMX）
+│   └── motion-manifest.json      # VMD 动作映射（待机/倾听/说话/开心/害羞/触摸部位反应）
+├── pixel/                        # 协作像素形象（完全可选！）
+│   └── sprite.json + sheet.png   # 缺失时自动回退内置通用像素小人模板 + 按角色主题色动态染色
+└── voice/
+    ├── reference.wav             # 参考音频（DashScope 音色复刻 / 本地 GPT-SoVITS 共用）
+    └── voice.json                # voice_id、语速、情感参数
+```
+
+### 2. SillyTavern v2/v3 扩展挂载点
+导入/导出酒馆卡时，所有本应用专属扩展字段统一写入 `data.extensions.phainon_agent`：
+```json
+{
+  "extensions": {
+    "phainon_agent": {
+      "schema_version": 1,
+      "theme": {
+        "primary": "#D4A359",
+        "accent": "#5B7FA6",
+        "pixel_tint": "#E8B25C"
+      },
+      "default_assistant_id": "ancient_machine",
+      "mmd_binding": {
+        "active_outfit_id": "default",
+        "bone_profile": "auto_mmd_standard",
+        "camera_offset": [0.0, 0.0, 0.0]
+      },
+      "pixel_binding": {
+        "mode": "custom_or_tinted_template",
+        "sprite_pack": null
+      },
+      "voice_binding": {
+        "provider": "dashscope",
+        "voice_id": null
+      }
+    }
+  }
+}
+```
+### 3. 通用第三方 MMD 模型适配关键（解决 Anima 原有硬编码）
+`anima-companion` 当前存在针对白厄/洛天依的硬编码动作 ID（如 `TALK8_MOTION_IDS`）与固定相机偏移。重构时必须做三项通用化抽象：
+1. **骨骼自动探测与别名表**：导入任意 PMX 时，自动扫描日文/英文/中文标准 MMD 骨骼名（`頭`/`head`、`首`/`neck`、`上半身`、`両目`、嘴部口型 Morph `あ/い/う/え/お`），生成 `rig.json`；缺少某骨骼或 Morph 时平滑跳过对应微动效，不抛崩溃。
+2. **基于包围盒（BoundingBox）的自适应取景**：加载任意 PMX 后自动计算角色身高与头部 Y 坐标，自动对齐 `PerspectiveCamera` 的半身/全身锚点，再叠加 `rig.json` 中的微调偏移。
+3. **本地零拷贝资产协议**：在 Tauri Rust 层注册自定义协议 `phainon-asset://localhost/<scope>/<path>`（严格路径归一化与目录白名单校验），直接从本地磁盘流式读取 PMX、贴图、VMD 与 `ammo.wasm`，彻底干掉 Next.js 的 `/api/local-files` HTTP 代理。
+
+---
+
+## 五、语音与手机远程边界
+
+### 1. 语音子系统（单编排器 + 多 Provider）
+- **保留 HSR 主链路**：PTT（按键说话）+ Silero VAD（本地 ONNX）+ DashScope 流式 ASR / 音色复刻 TTS，严格维持“**仅角色自然语言发声，工具/终端/助手静音**”的 `VoicePolicy`。
+- **口型同步通道**：TTS 播放管线实时输出音频包络能量 `lip_sync_energy (0.0~1.0)` 与可选元音权重，通过共享本地状态高频推送至 `stage-3d` 驱动 MMD 嘴型 Morph，确保说话时口型自然开合。
+- **可选本地离线后端（Phase 5）**：在统一 `SpeechRecognizer` / `SpeechSynthesizer` 端口下增加 `LocalSenseVoiceAsr` 与 `LocalGptSovitsTts`（复用 `anima-companion` 的本地接口协议），用户可在设置中自由切换云端 DashScope 或全本地离线语音。
+
+### 2. 手机远程（继承 HSR 安全模型）
+- PC 为唯一执行端与存储端，手机通过 Cloudflare Quick Tunnel（官方 `cloudflared` 哈希校验子进程）或显式局域网模式扫码配对接入。
+- 手机端继续承载：文字/语音对话、任务进展查看、高危操作远程审批、角色语音收听。3D 与像素重渲染仅在 PC 桌面端运行。

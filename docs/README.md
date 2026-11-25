@@ -1,0 +1,17 @@
+# 文档总索引
+
+本目录按渐进式披露组织：从此处进入对应专题，避免在无关实现细节中迷失全局。新增文档必须归入对应子目录并同步更新本索引。
+
+## 架构设计 (`docs/architecture/`)
+
+| 文档 | 内容 |
+| :--- | :--- |
+| [ADR-001-architecture-decision.md](architecture/ADR-001-architecture-decision.md) | 底层架构选型裁决书：三份候选方案的求同存异、核心分歧拍板、桌面版 DSH 适配裁决、关键假设与反事实检验 |
+| [system-architecture.md](architecture/system-architecture.md) | 系统分层总架构：Tauri v2 三窗口拓扑、Python Sidecar 真相源、双脑解耦、双驱动网关、统一 `CharacterBundle` 规范与语音/远程边界 |
+| [event-and-visual-contract.md](architecture/event-and-visual-contract.md) | 统一事件总线、`ExecutionDriver` / `DialogueModel` 抽象契约、3D 聊天窗交互事件与像素房间动画状态机映射 |
+
+## 执行计划 (`docs/plans/`)
+
+| 文档 | 内容 |
+| :--- | :--- |
+| [EXECUTION-PLAN.md](plans/EXECUTION-PLAN.md) | 从 Phase 0 技术验证到 Phase 6 安装包发布的完整执行路线图，包含源码迁移映射、验收门禁与风险应对 |

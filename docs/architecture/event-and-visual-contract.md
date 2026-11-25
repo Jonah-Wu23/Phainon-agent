@@ -1,0 +1,167 @@
+# 统一事件总线、驱动接口与视觉状态机契约
+
+本契约是连接 **Python Sidecar**、**双驱动执行层（DSH SDK / ACP）**、**聊天 3D 窗 (`stage-3d`)** 与 **协作像素窗 (`stage-pixel`)** 的唯一边界规范。顶层契约一旦冻结，所有跨模块开发均以此为准。
+
+---
+
+## 一、核心端口契约（Python 侧）
+
+### 1. `ExecutionDriver`（编程执行大脑统一端口）
+演进自 `HSR Partner Harness` 的 `CodingEngine`，`DshSdkDriver` 与 `AcpDriver` 必须实现完全一致的异步接口与事件语义：
+
+```python
+class ExecutionDriver(ABC):
+    driver_id: str  # "dsh_sdk" | "acp"
+
+    async def probe_capabilities(self) -> DriverCapabilities: ...
+    async def list_models(self) -> list[ProviderModelInfo]: ...
+    async def open_session(
+        self,
+        project: ProjectRef,
+        stored_ref: EngineSessionRef | None = None,
+        *,
+        approval_mode: ApprovalMode,
+        developer_instructions: str | None = None,
+        model_override: ModelSelection | None = None,
+    ) -> EngineSessionRef: ...
+
+    async def run_turn(
+        self, session_ref: EngineSessionRef, request: TaskRequest
+    ) -> AsyncIterator[NormalizedEngineEvent]: ...
+
+    async def resolve_approval(
+        self, session_ref: EngineSessionRef, approval_id: str, decision: ApprovalDecision
+    ) -> None: ...
+
+    async def cancel_turn(self, session_ref: EngineSessionRef, turn_id: str) -> None: ...
+    async def aclose(self) -> None: ...
+```
+
+### 2. `NormalizedEngineEvent`（执行层归一化事件）
+无论底层来自 DSH SDK 的 JSON-RPC 事件还是外部官方 CLI 的 ACP 通知，进入编排器前必须映射为以下有限枚举：
+
+| `event_type` | 语义 | 关键载荷字段 |
+| :--- | :--- | :--- |
+| `turn.started` | 执行回合开始 | `task_id`, `driver_id`, `model` |
+| `assistant.thinking` | 助手思考/规划片段 | `delta` |
+| `assistant.delta` | 助手自然语言输出增量 | `delta` |
+| `tool.started` | 工具调用启动 | `tool_call_id`, `tool_name`, `category` (`read` \| `write` \| `shell` \| `search` \| `web` \| `mcp` \| `other`), `summary`, `args` |
+| `tool.output` | 工具流式输出（终端/日志） | `tool_call_id`, `stream` (`stdout` \| `stderr`), `chunk` |
+| `tool.completed` | 工具调用结束 | `tool_call_id`, `ok`, `exit_code`, `diff_summary`, `result` |
+| `subagent.spawned` | 派生子代理（DSH `dispatch` 等） | `subagent_id`, `role`, `task_summary` |
+| `subagent.completed` | 子代理完成或失败 | `subagent_id`, `ok`, `summary` |
+| `approval.requested` | 危险操作等待用户审批 | `approval_id`, `tool_name`, `risk_level`, `summary`, `command_or_path` |
+| `approval.resolved` | 审批已裁决 | `approval_id`, `decision` (`allow_once` \| `allow_conversation` \| `deny`) |
+| `turn.completed` | 回合正常完成 | `task_id`, `summary`, `changed_files` |
+| `turn.failed` | 回合异常失败（Let It Fail） | `task_id`, `error_code`, `raw_error` |
+| `turn.cancelled` | 回合被用户取消 | `task_id` |
+
+### 3. `DialogueModel`（角色大脑统一端口）
+保留 `HSR Partner Harness` 现有的 `stream_reply` / `generate_title` / `generate_summary` / `complete_json`，并在 `CharacterTurn` 中正式纳入**具身表达元数据**（由模型按结构化输出自主决定，代码严禁做关键词猜测）：
+
+```python
+class EmbodimentCue(FrozenModel):
+    emotion: Literal["neutral", "happy", "gentle", "focused", "surprised", "sad", "shy", "proud", "worried"] = "neutral"
+    motion_tag: str | None = None      # 如 "nod", "wave", "think", "cheer"，映射到角色 motion-manifest
+    gaze_target: Literal["user", "desk", "assistant", "away"] = "user"
+
+class CharacterTurn(FrozenModel):
+    speech: str
+    embodiment: EmbodimentCue = Field(default_factory=EmbodimentCue)
+    delegation: DelegationDraft | None = None
+    memory: tuple[MemoryDraft, ...] = ()
+    reasoning: str = ""
+    delegation_missed: bool = False
+```
+
+---
+
+## 二、统一视觉状态机（`VisualStageEvent`）
+
+Python Sidecar 内的 `VisualStateMachine` 消费所有会话事件、语音事件、3D 触摸事件与 `NormalizedEngineEvent`，向外输出统一的 `VisualStageEvent` 信封（复用 `stream_id + sequence` 单调序列）。
+
+### 1. 协作模式像素房间状态机 (`stage-pixel`)
+
+```mermaid
+stateDiagram-v2
+    [*] --> IDLE
+    IDLE --> DISCUSSING : user.message / character.speaking (chat/collab)
+    DISCUSSING --> DELEGATING : delegation.dispatched
+    DELEGATING --> READING : tool.started(read/search)
+    DELEGATING --> CODING : tool.started(write)
+    DELEGATING --> RUNNING_CMD : tool.started(shell)
+    READING --> CODING : tool.started(write)
+    CODING --> RUNNING_CMD : tool.started(shell)
+    RUNNING_CMD --> READING : tool.started(read/search)
+    READING --> WAITING_APPROVAL : approval.requested
+    CODING --> WAITING_APPROVAL : approval.requested
+    RUNNING_CMD --> WAITING_APPROVAL : approval.requested
+    WAITING_APPROVAL --> CODING : approval.resolved(allow)
+    WAITING_APPROVAL --> IDLE : approval.resolved(deny)
+    READING --> CELEBRATE : turn.completed(ok=true)
+    CODING --> CELEBRATE : turn.completed(ok=true)
+    RUNNING_CMD --> CELEBRATE : turn.completed(ok=true)
+    READING --> ERROR_ALERT : turn.failed
+    CODING --> ERROR_ALERT : turn.failed
+    RUNNING_CMD --> ERROR_ALERT : turn.failed
+    CELEBRATE --> VERDICT_SPEAKING : character.verdict.started
+    ERROR_ALERT --> VERDICT_SPEAKING : character.verdict.started
+    VERDICT_SPEAKING --> IDLE : character.verdict.completed
+```
+
+#### 像素房间状态 → 双角色演出映射表
+房间内固定包含**角色主位（白厄 / 导入角色）**、**协处理器位（神秘的古代机械）**、**书架（代码库）**、**电脑工作台（编辑/终端）**与**子代理工作垫（最多展示 3 个小分身）**：
+
+| 状态 (`pixel_state`) | 白厄（角色）动作 | 编程助手（古代机械）动作 | 环境与交互反馈 |
+| :--- | :--- | :--- | :--- |
+| `IDLE` | 书桌旁休闲待机 / 喝茶 / 眨眼 | 充电座低频呼吸待机 | 暖色房间灯光，鼠标悬停显示当前项目名 |
+| `DISCUSSING` | 转身面向屏幕、说话气泡与情绪表情 | 待机倾听，指示灯亮起 | 聊天语音播放时同步气泡脉冲 |
+| `DELEGATING` | 递出任务卷轴/挥手示意 | 走向工作台接取任务 | 简短展示任务摘要气泡（来自真实委派文本） |
+| `READING` | 在旁观察或翻看笔记 | 走到书架/文件柜检索代码 | 浮现当前读取的文件名徽章 |
+| `CODING` | 偶尔触发在场节拍短台词 | 在电脑桌前高速敲代码 | 屏幕像素代码滚动，显示修改文件计数 |
+| `RUNNING_CMD` | 关注终端方向 | 操纵齿轮/测试控制台运转 | 运行中指示灯闪烁；`subagent.spawned` 时额外召唤像素小分身并行工作 |
+| `WAITING_APPROVAL` | 转向用户提示注意风险 | 停工并**高举感叹号审批牌** | 像素房内可直接点击审批牌弹出或同步触发主窗审批条 |
+| `CELEBRATE` | 露出微笑/举手庆祝 | 弹出绿色完成对勾 / 递交成果 | 短暂粒子庆祝动效，切入白厄白盒裁决 |
+| `ERROR_ALERT` | 皱眉/靠近排查 | 头顶冒烟 + 红色告警灯 | **严格对应真实失败（Let It Fail）**，点击直达工作台错误详情 |
+
+### 2. 聊天模式 3D 视觉窗事件契约 (`stage-3d`)
+
+#### 下行事件（Sidecar → `stage-3d`）
+- `visual.3d.load_character`: `{ character_id, outfit_id, pmx_url, rig, motion_manifest_url }`
+- `visual.3d.pipeline_stage`: `{ stage: "idle" | "listening" | "vad_active" | "thinking" | "speaking" | "error" }`
+- `visual.3d.embodiment`: `{ emotion, motion_tag, gaze_target }`
+- `visual.3d.lip_sync`: `{ active: bool, energy: float, viseme?: string }`（高频帧通道，走轻量事件不写 SQLite）
+- `visual.3d.render_lifecycle`: `{ active: bool, reduced_motion: bool }`（模式切换时挂起/恢复渲染循环）
+
+#### 上行事件（`stage-3d` → Sidecar）
+- `interaction.3d.touch`: `{ character_id, hit_zone: "head" | "face" | "eyes" | "hand" | "shoulder" | "body", gesture: "tap" | "double_tap" | "long_press" | "drag", timestamp }`
+  - 编排器接收后可触发：① 本地立即反馈微动作与表情（零延迟）；② 按防抖冷却规则将触摸事实作为上下文事件交给角色大脑，让白厄自主生成有记忆、有情绪的语音与台词反应（遵循 Let It Go，不写死固定台词表）。
+- `interaction.3d.outfit_changed`: `{ character_id, outfit_id }`
+- `interaction.3d.snapshot_captured`: `{ character_id, image_path }`（可选回忆截图保存）
+
+---
+
+## 三、跨窗口事件信封格式
+
+沿用并统一 `HSR Partner Harness` 的强序号信封，确保多窗口顺序一致、断线可补同步：
+
+```json
+{
+  "kind": "event",
+  "stream_id": "sidecar-boot-uuid",
+  "sequence": 42,
+  "channel": "conversation | execution | visual | voice | system",
+  "event": "visual.pixel.state_changed",
+  "timestamp": "2026-11-25T13:20:00.123Z",
+  "payload": {
+    "conversation_id": "conv-001",
+    "pixel_state": "WAITING_APPROVAL",
+    "active_subagents": [],
+    "approval": {
+      "approval_id": "apr-009",
+      "tool_name": "run_command",
+      "summary": "rm -rf ./dist && npm run build"
+    }
+  }
+}
+```

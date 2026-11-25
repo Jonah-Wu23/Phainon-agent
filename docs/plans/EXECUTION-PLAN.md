@@ -1,0 +1,194 @@
+# Phainon Agent 完整执行计划（Execution Plan）
+
+本计划覆盖从 **Phase 0 关键假设实机验证** 到 **Phase 6 Windows 安装包交付** 的全生命周期。每个阶段均锁定唯一目标、源码迁移映射、明确产出物与**不可绕过的真实联调验收门禁**。
+
+---
+
+## 全局阶段总览
+
+| 阶段 | 代号 | 核心目标 | 解锁前提 |
+| :--- | :--- | :--- | :--- |
+| **Phase 0** | 关键假设验证（Spike） | 实机验证桌面版 DSH 生态复用 + SDK JSON-RPC 驱动 + 审批回调 | 仓库初始化完成（当前） |
+| **Phase 1** | 底座净化与双驱动换心 | 迁移 HSR 主壳与 Python Sidecar，精简内置仅留白厄，落地 `DshSdkDriver` + `AcpDriver` | Phase 0 Spike 通过 |
+| **Phase 2** | 统一角色包与模型订阅中心 | 落地 `CharacterBundle`（酒馆卡 v2/v3 + MMD + 像素扩展）与三通道模型/订阅设置页 | Phase 1 真机联调通过 |
+| **Phase 3** | 聊天模式 3D 视觉窗 (`stage-3d`) | 抽离 Anima Three.js/R3F MMD 引擎进 Tauri 独立窗，打通通用 PMX 导入、触摸/注视/口型与换装 | Phase 2 角色资产协议就绪 |
+| **Phase 4** | 协作模式像素房间 (`stage-pixel`) | 构建 PixiJS 像素工作室，由 `VisualStageEvent` 驱动白厄、古代机械、子代理分身与快捷审批 | Phase 1 统一事件流就绪（可与 Phase 3 并行） |
+| **Phase 5** | 语音增强、订阅聊天桥与体验闭环 | 落地 ~150 行 DSH 无工具订阅聊天桥、可选本地 SenseVoice/GPT-SoVITS、双窗显存互斥优化与手机远程回归 | Phase 3 & Phase 4 贯通 |
+| **Phase 6** | 稳定化、合规收口与打包发布 | 端到端实网回归、首次运行数据重置、DSH 版本锁定打包、NSIS Windows 安装包与发布说明 | Phase 5 全部验收通过 |
+
+---
+
+## Phase 0：桌面版 DSH 集成实机 Spike（阻塞门禁，预计 1–2 天）
+
+> **目标**：用最小可运行脚本真实验证 ADR-001 的头号假设 **H1**，在编写任何业务代码前扫清所有未知风险。
+
+### 必做验证清单
+1. **桌面版 DSH Profile 与凭据复用验证**：
+   - 在 `runtimes/dsh/` 编写最小 `phainon-sdk` 启动配置（基于 `@deepseek-ai/dsh-base` + `@deepseek-ai/dsh-sdk-app` + 引用本机 `%USERPROFILE%\.dsh\profiles\desktop` 中已安装的 `@eddyskywalker/dsh-chatgpt-subscription`），共用 `$DSH_HOME=%USERPROFILE%\.dsh`。
+   - 验证无需重复登录即可列举桌面版 DSH 里已登录的订阅模型与 API 模型。
+2. **SDK JSON-RPC 协议闭环验证**：
+   - 编写最小 Python 验证脚本 `scripts/spike_dsh_sdk.py`：拉起 DSH SDK 子进程 → `initialize(approvalRequests=true)` → 新建 session → 下发真实读写文件/执行命令任务 → 收到流式工具事件与子代理事件 → 拦截一次危险操作并返回 `allowed-once` / `rejected` → 拿到完整结果。
+3. **版本锁定清单落盘**：
+   - 将验证通过的 DSH 版本、`@deepseek-ai/dsh-sdk-jsonrpc-server` 协议版本与 `dsh-chatgpt-subscription` 兼容范围写入 `runtimes/dsh/manifest.json`。
+
+### 退出门禁（Pass/Fail）
+- **Pass**：真实模型下一次完整工具调用 + 审批拦截 + 拒绝/放行闭环成功，且不污染用户原有的 `%USERPROFILE%\.dsh\profiles\desktop\cordis.patch.yml`。
+- **若失败**：立即按 ADR-001 反事实分支（独立复合 Profile 共享 `$DSH_HOME` 凭据或桥接桌面版 DSH 本地服务）调整 `runtimes/dsh/` 方案并重新通过 Spike，**绝不带病进入 Phase 1**。
+
+---
+
+## Phase 1：底座净化与双驱动换心（核心主干，预计 4–6 天）
+
+> **目标**：把 `HSR Partner Harness` 净化迁移为 `Phainon Agent` 独立底座，跑通“白厄对话 + 委派执行 + 双驱动（桌面版 DSH SDK / 官方 ACP）+ 真实审批条”全链路。
+
+### 1.1 源码净化迁移映射（来自 `E:\AI\HSR Partner Harness`）
+| 源路径 (`HSR Partner Harness`) | 目标路径 (`Phainon agent`) | 净化与改造要点 |
+| :--- | :--- | :--- |
+| `src/pair_harness/core/*` | `src/phainon_agent/core/*` | 命名空间重命名；`CodingEngine` 升级为 `ExecutionDriver`；`CharacterTurn` 增加 `EmbodimentCue`；新增 `visual_state_machine.py` |
+| `src/pair_harness/storage/*` | `src/phainon_agent/storage/*` | 保留 SQLite + 多维长期记忆；新增 `character_bundles` 与 `driver_profiles` 表；表/数据目录迁移为 `%LOCALAPPDATA%\PhainonAgent` |
+| `src/pair_harness/character_cards/*` | `src/phainon_agent/characters/*` | 保留 SillyTavern v2/v3 PNG/JSON 双向无损编解码；扩展 `extensions.phainon_agent` 读写 |
+| `src/pair_harness/adapters/dialogue/*` | `src/phainon_agent/drivers/dialogue/*` | 保留 `OpenAICompatibleDialogueModel` 与 `incremental_json.py`，增加 `embodiment` 增量解析 |
+| `src/pair_harness/adapters/acp/engine.py` | `src/phainon_agent/drivers/execution/acp_driver.py` | 去除 DeepSeek-Reasonix 私有硬编码，泛化为支持 Claude Code / Codex / OpenCode / Copilot / Gemini CLI / Antigravity 的标准 ACP v1 客户端 |
+| `src/pair_harness/adapters/audio/*` | `src/phainon_agent/voice/*` | 保留 PTT + Silero VAD + DashScope ASR/TTS + 音色复刻与 `VoicePolicy` |
+| `src/pair_harness/desktop_backend/*` | `src/phainon_agent/backend/*` | 升级 `EventFanout` 支持多窗口订阅（`main` / `stage-3d` / `stage-pixel`）与本地一次性鉴权 Token；保留手机远程配对与 Cloudflare Tunnel |
+| `config/pairs/phainon_ancient_machine.yaml` + `config/prompts/*/phainon.md` / `ancient_machine.md` | `config/characters/phainon/` | **彻底删除流萤/萨姆、三月七/第四面镜内置配置**，内置唯一主角白厄 + 神秘的古代机械 |
+| `desktop/` (Tauri v2 + React 19) | `desktop/` | 重命名为 `phainon-agent`，`tauri.conf.json` 配置多窗口权限与 `phainon-asset://` 协议；Rust 保留 Windows Job Object 强托管 |
+
+### 1.2 全新核心模块开发
+1. **`src/phainon_agent/drivers/execution/dsh_sdk.py`**：
+   - 基于 Phase 0 验证协议实现完整 `DshSdkDriver`；支持 `desktop_reuse`（自动探测本机桌面版 DSH）与 `bundled` 双模式；完整映射工具事件、子代理事件（`dispatch`）与审批请求回调。
+2. **`src/phainon_agent/drivers/execution/registry.py`**：
+   - 统一驱动工厂，支持会话级或全局切换 `DshSdkDriver` 与 `AcpDriver`（自动扫描本机已安装的官方 ACP CLI）。
+3. **`src/phainon_agent/core/visual_state_machine.py`**：
+   - 纯函数式 + 状态机实现，将全部编排/语音/执行事件归一为 `VisualStageEvent`，带单元测试覆盖完整状态转换矩阵。
+
+### 1.3 验收门禁
+- Python 单测（契约、状态机、酒馆卡编解码、审批沙箱）全绿；
+- Rust `cargo test` 与前端 `npm run typecheck && npm run build` 全绿；
+- **真实联调**：启动 Tauri 主窗 → 在本地测试项目中与白厄对话 → 委派真实编程任务分别经 **桌面版 DSH SDK** 和 **至少 1 个本机官方 ACP Agent** 执行 → 触发高危审批条点击允许/拒绝 → 真实文件改动落盘且白厄给出基于 Diff 的裁决。
+
+---
+
+## Phase 2：统一角色包与模型/订阅接入中心（预计 3–4 天）
+
+> **目标**：打通“内置白厄 + 任意酒馆卡 + MMD 模型导入”数据闭环，以及“标准 API / 官方 ACP / 桌面版 DSH 订阅中心”三轨模型配置界面。
+
+### 核心任务
+1. **`CharacterBundle` 导入导出与工作室升级**：
+   - 在角色创作工作室与角色库中新增 **外观绑定面板**：
+     - 导入 PMX 模型目录或压缩包（自动扫描 `.pmx` + 贴图完整性校验 + 自动生成 `rig.json` 骨骼映射与缩略图）；
+     - 导入/切换多套服装（Wardrobe）；
+     - 导入 VMD 动作映射或一键复用内置通用动作包；
+     - 可选导入自定义像素 Sprite Sheet（未导入时自动启用通用像素模板 + 主题色实时预览）。
+   - 酒馆卡 v2/v3 PNG/JSON 导入后自动生成独立 `CharacterBundle`；重新导出无损保留全部原始扩展。
+2. **三通道模型与订阅中心 UI (`desktop/src/windows/main/settings/models/`)**：
+   - **通道 1：标准 API / 本地模型**（DeepSeek / OpenAI / Anthropic / Gemini / OpenRouter / Ollama），支持“角色对话模型”与“编程执行模型”独立或共用绑定。
+   - **通道 2：官方编程 Agent（ACP 合规通道）**，自动探测本机 CLI 登录状态，一键绑定为协作执行引擎。
+   - **通道 3：桌面版 DSH 订阅中心**，显示本机桌面版 DSH 探测状态、已加载的 `dsh-chatgpt-subscription` 线路与可用模型列表；未安装或使用 `bundled` 模式时提供一键安装/打开受保护本地配置页入口，并明确标示第三方订阅协议风险提示。
+
+### 验收门禁
+- 导入一张全新的第三方酒馆 v3 PNG 卡 + 一个任意第三方 PMX 模型文件夹 → 持久化后重启应用无丢失 → 重新导出 PNG 卡字段校验 100% 无损；
+- 在 UI 中切换 3 种模型通道均可成功触发连通性测试并正常发消息。
+
+---
+
+## Phase 3：聊天模式 3D 视觉窗 `stage-3d`（预计 4–6 天）
+
+> **目标**：将 `E:\AI\二次元情感陪伴助手` 的 3D MMD 互动体验无损移植并重构为通用、去 Next.js 化、支持任意导入 PMX 的 Tauri 独立窗口。
+
+### 3.1 源码迁移与去耦合映射（来自 `E:\AI\二次元情感陪伴助手`）
+| 源路径 (`二次元情感陪伴助手`) | 目标路径 (`Phainon agent`) | 重构要点 |
+| :--- | :--- | :--- |
+| `web/src/lib/vendor/mmd/*` + `assets/vendor/ammo.wasm.*` | `desktop/src/windows/stage-3d/vendor/mmd/` + `assets/vendor/` | 保留 MMDLoader / MMDAnimationHelper / MMDPhysics / 补丁；改为本地 `phainon-asset://` 加载 `ammo.wasm` |
+| `web/src/lib/mmd/*` (`mmd-loader`, `motion-driver`, `motion-state-machine`, `expression-driver`, `lipsync`, `motion-cache`, `memory-monitor`) | `desktop/src/windows/stage-3d/engine/` | 剥离 Next.js 路径与白厄/洛天依硬编码；改为读取 `CharacterBundle` 的 `rig.json` 与 `motion-manifest.json` |
+| `web/src/lib/interaction/RaycastManager.ts` + `TouchInteractionProvider.tsx` | `desktop/src/windows/stage-3d/interaction/` | 接入共享事件总线，上报 `interaction.3d.touch`（head/face/eyes/hand/shoulder/body × tap/double_tap/long_press/drag） |
+| `web/src/components/Viewport3D.tsx` + `MMDCharacter.tsx` + `TouchFeedback.tsx` | `desktop/src/windows/stage-3d/scene/` | 去 `"use client"` 与 Next.js Store；实现基于 BoundingBox 的通用 PMX 自动取景；支持窗口活跃态渲染挂起 |
+| `web/src/components/wardrobe/*` | `desktop/src/windows/stage-3d/wardrobe/` | 对接 `CharacterBundle` 的多服装列表，支持换装即时热切换与缓存回收 |
+
+### 3.2 新增桌面专属能力
+- **独立 Tauri 窗口控制**：窗口置顶（Always-on-top）切换、快捷唤出/收起、一键切换“标准暖光室内场景 (`scene.glb`) / 简洁纯色背景 / 省电无后处理模式”。
+- **语音互动闭环**：在 `stage-3d` 叠加极简 PTT 按键 / VAD 状态指示器与字幕条，用户可以直接看着白厄说话、摸头触发即兴语音回应，同时口型随真实 TTS 音频能量实时开合。
+- **内置白厄资产规范化**：将 `anima-companion` 中白厄的默认 PMX/VMD 动作清单与本地场景配置整理为 `config/characters/phainon/` 的默认模板（大体积模型二进制放本地开发资源目录或发布资产包，不直接污损 Git 历史）。
+
+### 验收门禁
+- 聊天模式下独立打开 `stage-3d`：白厄加载流畅、注视跟随鼠标、单击/双击/长按 6 个部位均触发动作反馈与角色真实回复、语音播放时口型同步；
+- 切换到 Phase 2 导入的自建角色 + 第三方 PMX：无报错加载、自动取景正确、触摸与换装正常工作；
+- 内存监控验证：连续换装 5 次后 WebGL Geometry/Texture 正确释放，无显存泄漏。
+
+---
+
+## Phase 4：协作模式像素房间视觉窗 `stage-pixel`（可与 Phase 3 并行，预计 4–5 天）
+
+> **目标**：用 **PixiJS v8** 打造极具辨识度的 2D 像素小人协作工作室，将抽象枯燥的 Coding Agent 执行流转化为鲜活、有情绪、且 100% 忠实于真实事件的视觉演出。
+
+### 核心任务
+1. **像素房间引擎搭建 (`desktop/src/windows/stage-pixel/`)**：
+   - 引入 `pixi.js`（启用 `scaleMode: 'nearest'` 保持像素锐利边缘）；
+   - 构建分层场景：房间地板/墙面/窗外昼夜光影层 → 家具层（书架、主工作台电脑、测试终端机、充电座、白厄书桌）→ 角色与子代理 Sprite 层 → 气泡/粒子/审批举牌 UI 层。
+2. **像素资产与通用染色系统 (`assets/pixel-room/`)**：
+   - 制作/接入内置白厄像素小人 Sprite Sheet（待机、行走、说话、思考、开心、担忧）与“神秘的古代机械”像素 Sprite Sheet（待机、行走、读文件、敲代码、终端运转、举牌审批、成功对勾、故障冒烟）；
+   - 制作 1 套**通用像素角色模板 + Shader/Tint 染色器**：用户导入的新酒馆角色即使没画像素图，也能立即按角色主题色生成专属配色小人走进协作房间。
+3. **事件驱动演出器**：
+   - 严格订阅 `event-and-visual-contract.md` 定义的 9 种 `pixel_state`；
+   - 实现简单寻路/点位移动（书桌 ↔ 书架 ↔ 电脑台 ↔ 终端机）；
+   - 支持 DSH `subagent.spawned` 时在工位旁召唤 1–3 个像素小分身并行工作，完成即消失；
+   - 实现**双向快捷交互**：
+     - 点击像素房内正在举牌的助手 → 立即弹出或高亮主窗审批条（支持直接在像素房浮层点“允许一次 / 本对话允许 / 拒绝”）；
+     - 点击冒烟告警的助手或电脑屏幕 → 立即聚焦主窗对应工具卡片与真实终端错误输出。
+
+### 验收门禁
+- 在协作模式下运行一个包含“读文件 → 改代码 → 派生子代理 → 触发高危审批 → 执行测试 → 成功/故意报错”的真实编码任务；
+- 像素房间 100% 同步展示全部状态跃迁，无卡死、无虚假庆祝（失败时必须冒烟告警），点击审批牌可真实放行或阻断底层工具执行。
+
+---
+
+## Phase 5：订阅聊天桥、本地语音扩展与双窗体验闭环（预计 3–4 天）
+
+> **目标**：消除“只有订阅套餐不能聊天”与“离线语音需求”两处体验断点，完善双模式切换与手机远程全链路。
+
+### 核心任务
+1. **DSH 无工具订阅聊天转发桥 (`runtimes/dsh/plugins/phainon-chat-bridge/` + `DshBridgeDialogueModel`)**：
+   - ~150 行轻量 DSH Host 插件：仅绑定 `127.0.0.1` + 一次性启动 Token，直接调用 DSH Cordis 容器内已注册的模型适配器做**无工具、无 Coding System Prompt 的纯流式推理**；
+   - 让只有 ChatGPT / Claude / Kimi / GLM / MiniMax 订阅套餐、没有额外 API Key 的用户也能顺畅进行 3D 语音聊天。
+2. **可选本地离线语音 Provider**：
+   - 移植 `anima-companion` 的 SenseVoice ASR 与 GPT-SoVITS TTS 适配逻辑至 `src/phainon_agent/voice/local_providers.py`，与默认 DashScope 链路通过统一端口热切换。
+3. **模式联动与 GPU 省电策略打磨**：
+   - 主窗一键切换 `聊天模式 ↔ 协作模式` 时，自动协同拉起/聚焦对应视觉窗并挂起另一视觉窗渲染循环；验证核显本 GPU 占用显著回落。
+4. **手机远程完整回归**：
+   - 验证手机经 Cloudflare Quick Tunnel 发起语音对话、查看协作进度、远程点击审批时，PC 端的 `stage-3d` 或 `stage-pixel` 同步演出对应状态。
+
+### 验收门禁
+- 仅配置桌面版 DSH 订阅账号（清空标准 API Key）时，白厄聊天模式文字与语音对话流畅可用；
+- 连续进行 10 次聊天↔协作模式切换，双视觉窗同步无漂移、无内存/显存持续上涨。
+
+---
+
+## Phase 6：稳定化、合规检查与 Windows 安装包发布（预计 2–3 天）
+
+> **目标**：完成真机首次运行闭环、打包脚本与合规声明，产出可直接分发的 Windows x64 安装包。
+
+### 核心任务
+1. **打包与资源装配 (`scripts/`)**：
+   - `scripts/build-sidecar.ps1`：使用 PyInstaller 打包 Python Sidecar（含 Silero VAD ONNX）；
+   - `scripts/prepare-dsh-bundle.ps1`：按 `runtimes/dsh/manifest.json` 锁定版本准备兜底的无头 DSH Runtime（不含未授权第三方逆向插件源码，由用户运行期按需安装）；
+   - `scripts/tauri-with-first-run-reset.ps1`：沿用 HSR 最佳实践，每次打包验收前彻底清理 `%LOCALAPPDATA%\PhainonAgent` 与 WebView 存储，确保全新用户首次启动引导完整可测。
+2. **全量真机回归与 Playwright E2E**：
+   - 首次启动引导（项目绑定 + 模型/桌面版 DSH 自动探测 + 语音配置）→ 聊天 3D 触摸语音 → 协作像素房真实编程与审批 → 导入自定义酒馆卡+MMD → 手机扫码配对。
+3. **版权与合规终审**：
+   - 补全 `LICENSE`（Apache-2.0）、`THIRD_PARTY_NOTICES.md`（逐项列明 HSR、Anima、Three.js MMD、PixiJS、Ammo.js、DeepSeek Harness、模型/动作原作者与 HoYoverse 非商用同人声明）。
+   - 核查代码与打包产物中零硬编码密钥、零日志泄露 API Key、第三方订阅通道均有明确风险标识。
+
+### 验收门禁
+- 在干净 Windows 环境下安装生成的 NSIS `.exe` 安装包，无开发者工具依赖即可完成上述全流程真机验收。
+
+---
+
+## 风险登记表与预案
+
+| 风险 | 概率 | 影响 | 确定性应对方案 |
+| :--- | :---: | :---: | :--- |
+| 桌面版 DSH 升级导致 SDK 协议或 Profile 加载破坏性变更 | 高 | 高 | Phase 0 落地版本握手检查；所有 DSH 交互收口至 `dsh_sdk.py` 与 `runtimes/dsh/`；不兼容时立即报错并允许一键切换至内置锁定版 `bundled` 或 `AcpDriver`。 |
+| `dsh-chatgpt-subscription` 部分非公开订阅线路被上游封禁或失效 | 高 | 中 | 外部按需加载，不锁死主程序；官方订阅用户随时可无缝切至 `AcpDriver` 走官方 Claude Code / Codex CLI。 |
+| 第三方导入 PMX 骨骼命名混乱、贴图路径编码（Shift-JIS/GBK）乱码导致渲染失败 | 中 | 中 | `mmd-loader` 内置路径编码兼容、标准骨骼别名表与缺骨骼安全降级，加载失败按 Let It Fail 给出明确缺失文件清单而非黑屏。 |
+| 双 WebGL 窗口同时高帧率渲染导致集显本风扇狂转或 WebView 崩溃 | 中 | 高 | 默认按模式互斥挂起未激活视觉窗渲染循环，并提供“省电/降动画”开关。 |
+| 大体积 MMD / 音频 / 本地权重误提交污染 Git 仓库 | 中 | 中 | `.gitignore` 已预置屏蔽规则，`AGENTS.md` 严禁 `git add -A`，所有大二进制通过外部资源目录或打包脚本管理。 |
