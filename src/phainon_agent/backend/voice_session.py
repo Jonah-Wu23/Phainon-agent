@@ -163,6 +163,14 @@ class VoiceSession:
                 raise
             await self._input(ctx, 'recording')
             return {'state': 'recording'}
+        if method == 'voice.ptt.cancel':
+            if self._ptt_owner == cid:
+                try:
+                    await self._voice().cancel_ptt()
+                finally:
+                    self._ptt_owner = None
+                    await self._input(ctx, 'idle')
+            return {'state': 'idle'}
         if method == 'voice.ptt.stop':
             mode = self._mode(params)
             if self._ptt_owner != cid:

@@ -109,6 +109,15 @@ class VoiceRuntime:
             self._ptt = None
             self._capture = None
 
+    async def cancel_ptt(self) -> None:
+        task, self._ptt = self._ptt, None
+        capture, self._capture = self._capture, None
+        try:
+            await cancel_task(task)
+        finally:
+            if capture is not None:
+                await capture.stop()
+
     def set_playback_active(self, active: bool) -> None:
         self._playback_active = active
 
