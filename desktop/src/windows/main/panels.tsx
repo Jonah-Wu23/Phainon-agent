@@ -106,7 +106,7 @@ export function DiagnosticCard({ diagnostic, busy, repaired, eligible, confirm }
     <div>
       <strong>{repaired ? '工作区权限已修复' : diagnostic.summary}</strong>
       <code>{diagnostic.project_path}</code>
-      <p>{repaired ? 'Sidecar 正在接续原任务。' : diagnostic.detail}</p>
+      <p>{repaired ? '已请求重试原工具调用，执行结果见工具记录。' : diagnostic.detail}</p>
     </div>
     {repaired ? null : <button className="button quiet" disabled={!eligible || busy} onClick={confirm}>
       {busy ? '正在修复' : eligible ? '查看并修复' : '等待原任务结束'}

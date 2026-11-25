@@ -316,7 +316,7 @@ export function App() {
 
     {confirmation ? <ConfirmDialog title={confirmation.kind === 'repair' ? '修复工作区权限' : PERMISSIONS[confirmation.preset]}
       close={() => setConfirmation(undefined)} confirm={acceptConfirmation}>
-      {confirmation.kind === 'repair' ? <><p>确认让 Sidecar 为下列目录准备 Windows 文件权限。修复完成后会接续原任务。</p><code>{confirmation.diagnostic.project_path}</code></>
+      {confirmation.kind === 'repair' ? <><p>确认后，当前 Windows 账户将获得下列目录及其继承权限的文件和子目录的完全控制权。随后仅重试此前失败的那一次工具调用。</p><code>{confirmation.diagnostic.project_path}</code></>
         : confirmation.preset === 'auto' ? <p>实验模式：DSH 会逐项审查工具调用，通过的操作将在完整访问权限下执行，需要人工裁决的操作会显示审批条。</p>
         : <p>DSH 工具将拥有完整文件访问权限。请确认这个会话需要这档权限。</p>}
     </ConfirmDialog> : null}
