@@ -6,6 +6,10 @@ from pathlib import Path
 from phainon_agent.characters.phainon_loader import load_phainon
 from phainon_agent.core.dialogue import MemoryDraft
 from phainon_agent.core.dialogue_context import MemoryContext, context_message
+from phainon_agent.core.execution import ProjectRef
+from phainon_agent.core.orchestrator import ConversationContext, Orchestrator
+from phainon_agent.drivers.dialogue.dsh_bridge import DshBridgeDialogueModel
+from phainon_agent.drivers.execution.dsh_sdk import DshSdkDriver
 from phainon_agent.storage.sqlite import _SCHEMA, SQLiteStore
 
 
@@ -52,6 +56,22 @@ def test_v1_migration_preserves_rows_and_scopes_model_memories(tmp_path: Path) -
         store.save_memories(later, drafts, conversation_id='new', message_id='m3')
         assert {row['timeline_id'] for row in store.list_memories(later, 'global')} == {'v36_khaslana'}
         assert {row['timeline_id'] for row in store.list_memories(context, 'global')} == {'pre34'}
+
+
+def test_execution_record_follows_dialogue_and_leaves_phi_last(tmp_path: Path) -> None:
+    orch = Orchestrator(DshBridgeDialogueModel(), DshSdkDriver())
+    context = ConversationContext('work', ProjectRef(tmp_path))
+    profile = load_phainon(context.timeline_id)
+    history = [('user', '北门排在哪天？'), ('assistant', '我看看。')]
+    for result in (None, {'details': {'summary': '北门：周四'}}):
+        messages = orch._dialogue_messages(context, profile, history, '接着聊。', 'collab', execution_result=result)
+        assert messages[1:3] == history
+        assert messages[-1][0] == 'system' and messages[-1][1].endswith(profile.post_history_instructions)
+        if result is None:
+            assert messages[3:-1] == []
+        else:
+            (role, record), = messages[3:-1]
+            assert role == 'system' and json.loads(record.split('\n', 1)[1]) == result
 
 
 def test_worldbook_selection_and_live_runtime_context_use_real_assets(tmp_path: Path) -> None:
