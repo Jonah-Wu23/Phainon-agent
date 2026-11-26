@@ -99,7 +99,8 @@ p, h1, h2, h3 { margin: 0; }
 .timeline-list button[aria-pressed='true'] .timeline-dot { background: var(--gold-dawn); box-shadow: 0 0 0 3px color-mix(in srgb, var(--gold-dawn) 22%, transparent); }
 .timeline-list strong, .recent-list button span { font-weight: 650; }
 .timeline-list small, .recent-list small { display: block; margin-top: 2px; color: var(--text-secondary); font-size: 10px; font-weight: 400; }
-.recent-list button > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.recent-list button > svg { flex: none; }
+.recent-list button > span, .recent-list .recent-preview { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sidebar-empty { color: var(--muted); font-size: 12px; line-height: 1.65; margin-top: 9px; }
 .sidebar-tools { margin-top: auto; display: grid; gap: 2px; padding: 12px 0; }
 .sidebar-tools button { background: transparent; color: var(--text-secondary); border: 0; border-radius: 6px; padding: 7px; display: flex; align-items: center; gap: 7px; text-align: left; }

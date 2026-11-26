@@ -251,11 +251,19 @@ export function App() {
         </div>
         <div className="sidebar-block recent-block">
           <div className="sidebar-heading"><p className="eyebrow">本地会话</p><button className="icon-button" aria-label="新建会话" onClick={newConversation} disabled={!isConnected || busy.has('project')}><Plus size={18} /></button></div>
-          {recent.length ? <div className="recent-list">{recent.map(row => <button key={row.conversation_id}
-            aria-current={row.conversation_id === activeId ? 'page' : undefined} title={row.project_path}
-            disabled={!isConnected || busy.has('project')} onClick={() => reopen(row)}>
-            <Folder size={15} /><span>{projectName(row.project_path)}<small>{TIMELINES[row.timeline_id].title}</small></span>
-          </button>)}</div> : <p className="sidebar-empty">打开项目后，会话会保留在这里。</p>}
+          {recent.length ? <div className="recent-list">{recent.map(row => {
+            const preview = state.conversations[row.conversation_id]?.messages
+              .find(message => message.role === 'user' && message.text.trim())?.text.trim().replace(/\s+/g, ' ').slice(0, 120);
+            const duplicate = !preview && recent.some(other => other.conversation_id !== row.conversation_id
+              && other.project_path === row.project_path && other.timeline_id === row.timeline_id);
+            const timelineLabel = `${TIMELINES[row.timeline_id].title}${duplicate ? ` · #${row.conversation_id.slice(0, 6)}` : ''}`;
+            return <button key={row.conversation_id} aria-current={row.conversation_id === activeId ? 'page' : undefined}
+              title={[row.project_path, timelineLabel, preview].filter(Boolean).join('\n')}
+              disabled={!isConnected || busy.has('project')} onClick={() => reopen(row)}>
+              <Folder size={15} /><span>{projectName(row.project_path)}<small>{timelineLabel}</small>
+                {preview ? <small className="recent-preview">{preview}</small> : null}</span>
+            </button>;
+          })}</div> : <p className="sidebar-empty">打开项目后，会话会保留在这里。</p>}
         </div>
         <div className="sidebar-tools" aria-label="桌面资料">
           <button aria-pressed={inspector === 'library'} onClick={() => setInspector(inspector === 'library' ? undefined : 'library')}><BookOpen size={15} />角色库</button>
@@ -272,7 +280,7 @@ export function App() {
             </button>
             <span className="context-era">{TIMELINES[activeTimeline].title} · {TIMELINES[activeTimeline].era}</span>
           </div>
-          {conversation ? <label className="permission-picker"><Shield size={14} />
+          {mode === 'collab' && conversation ? <label className="permission-picker"><Shield size={14} />
             <select aria-label="执行权限" value={conversation.permission_preset} disabled={!isConnected || !!activeRun || busy.has('permission')}
               onChange={event => changePermission(event.target.value as PermissionPreset)}>
               {Object.entries(PERMISSIONS).map(([id, label]) => <option key={id} value={id}>{label}</option>)}
