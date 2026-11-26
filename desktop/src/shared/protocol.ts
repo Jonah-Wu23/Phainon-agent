@@ -50,12 +50,13 @@ interface Payloads {
   'character.verdict.started': { turn_id: string };
   'character.verdict.completed': { turn_id: string; text: string };
   'conversation.failed': { code?: string; message: string };
-  'delegation.dispatched': { turn_id: string; task_id: string; summary: string };
+  'delegation.dispatched': { turn_id: string; task_id: string; summary: string; source_turn_id?: string };
   'turn.started': { turn_id: string; task_id: string; model: string; permission_preset: PermissionPreset };
   'assistant.delta': { turn_id: string; delta: string };
   'tool.started': { turn_id: string; tool_call_id: string; tool_name: string; category: ToolCategory; summary: string; args: unknown };
   'tool.output': { turn_id: string; tool_call_id: string; stream: 'stdout' | 'stderr'; chunk: string };
-  'tool.completed': { turn_id: string; tool_call_id: string; ok: boolean; error_code?: string; exit_code?: number; diff_summary?: unknown; result?: unknown };
+  'tool.completed': { turn_id: string; tool_call_id: string; ok: boolean; error_code?: string; exit_code?: number; diff_summary?: unknown; result?: unknown; raw_error?: unknown };
+  'execution.followup.failed': { source_turn_id: string; code: string; message: string };
   'subagent.spawned': { turn_id: string; subagent_id: string; role?: string; task_summary?: string };
   'subagent.completed': { turn_id: string; subagent_id: string; ok: boolean; summary?: string };
   'approval.requested': Approval & { turn_id: string };
@@ -78,11 +79,14 @@ export type SidecarEvent = { [K in keyof Payloads]: Envelope & {
   payload: Payloads[K] & { conversation_id: string };
 } }[keyof Payloads];
 
+type ExecutionInput = { conversation_id: string; turn_id: string; text: string };
+
 interface Methods extends LibraryMethods {
   'conversation.list': [Record<string, never>, ConversationRef[]];
   'conversation.open': [{ project_path: string; timeline_id: TimelineId; conversation_id?: string; model_override?: ModelRoute }, OpenConversation];
   'conversation.send': [{ conversation_id: string; text: string; mode: Mode }, { accepted: boolean }];
-  'execution.steer': [{ conversation_id: string; turn_id: string; text: string }, unknown];
+  'execution.steer': [ExecutionInput, unknown];
+  'execution.followup': [ExecutionInput, { accepted: boolean }];
   'execution.cancel': [{ conversation_id: string; turn_id: string }, unknown];
   'execution.permission': [{ conversation_id: string; preset: PermissionPreset }, { preset: PermissionPreset }];
   'approval.resolve': [{ conversation_id: string; approval_id: string; outcome: ApprovalOutcome }, unknown];

@@ -7,6 +7,7 @@ import {
 } from '../../shared/protocol';
 import type { ApprovalOutcome, ConversationRef, Mode, ModelRoute, PermissionPreset, TimelineId, WorkspaceDiagnostic } from '../../shared/protocol';
 import { CharacterLibraryPanel, DshModelPicker } from './library';
+import { MessageMarkdown } from './markdown';
 import { ApprovalStrip, Crest, DiagnosticCard, Workbench } from './panels';
 import { initialState, reducer } from './state';
 import { VoiceControls } from './voice';
@@ -147,7 +148,7 @@ export function App() {
 
   function send() {
     const text = draft.trim();
-    if (!activeId || !text || !isConnected || activeRun || busy.has('send')) return;
+    if (!activeId || !text || !isConnected || activeRun || conversation?.followup || busy.has('send') || busy.has('run-input')) return;
     void act('send', async () => {
       const response = await request('conversation.send', { conversation_id: activeId, text, mode });
       if (!response.accepted) throw new Error('Sidecar 未接收这条消息。');
@@ -155,11 +156,27 @@ export function App() {
     });
   }
 
-  function steer() {
+  function sendDuringRun(action: 'steer' | 'followup') {
     const text = draft.trim();
-    if (!activeId || !activeRun || !text) return;
-    void act('steer', async () => {
-      await request('execution.steer', { conversation_id: activeId, turn_id: activeRun.id, text });
+    if (!activeId || !activeRun || !text || !isConnected || busy.has('run-input')) return;
+    if (action === 'followup' && conversation?.followup) return;
+    const turnId = activeRun.id;
+    const params = { conversation_id: activeId, turn_id: turnId, text };
+    const setFollowup = (state: 'sending' | 'queued' | 'failed') =>
+      dispatch({ type: 'followup', conversationId: activeId, turnId, state });
+    void act('run-input', async () => {
+      if (action === 'steer') await request('execution.steer', params);
+      else {
+        setFollowup('sending');
+        try {
+          const response = await request('execution.followup', params);
+          if (!response.accepted) throw new Error('Sidecar 未接收这条追发消息。');
+          setFollowup('queued');
+        } catch (cause) {
+          setFollowup('failed');
+          throw cause;
+        }
+      }
       setDraft(current => current === draft ? '' : current);
     });
   }
@@ -266,7 +283,7 @@ export function App() {
         <div className="chat-scroll" ref={chat} onScroll={event => { const view = event.currentTarget; followChat.current = view.scrollHeight - view.scrollTop - view.clientHeight < 96; }}>
           {conversation?.messages.length ? <div className="transcript" aria-label="会话记录">{conversation.messages.map(message => <article className={`message ${message.role}`} key={message.message_id}>
             <div className="message-byline">{message.role === 'character' ? <><Crest size={16} />白厄</> : '你'}</div>
-            <p>{message.text}</p>
+            <MessageMarkdown text={message.text} />
           </article>)}</div> : <section className="welcome">
             <div className="welcome-crest"><span /><Crest size={102} /><span /></div>
             <p className="welcome-era">{TIMELINES[activeTimeline].title}　/　{TIMELINES[activeTimeline].era}</p>
@@ -287,17 +304,21 @@ export function App() {
               confirm={() => setConfirmation({ kind: 'repair', diagnostic })} />;
           })}
           {error || conversation?.error ? <div className="inline-error" role="alert"><CircleAlert size={15} />{error || conversation?.error}</div> : null}
+          {conversation?.followupError ? <div className="inline-error" role="alert"><CircleAlert size={15} />追发失败：{conversation.followupError}</div> : null}
           <form className="composer" onSubmit={onSubmit}>
             <textarea aria-label="输入消息" placeholder={conversation ? (mode === 'collab' ? '告诉白厄，这次一起做什么…' : '和白厄聊聊…') : '打开项目后开始对话'}
               value={draft} disabled={!conversation || !isConnected} onChange={event => setDraft(event.target.value)} onKeyDown={onKey} rows={2} />
             <div className="composer-bottom">
-              <small>{activeRun ? '古代机械正在执行' : 'Enter 发送 · Shift + Enter 换行'}</small>
+              <small role="status">{conversation?.followup?.state === 'queued' ? '追发已排队，当前回合结束后执行'
+                : activeRun ? '古代机械正在执行' : 'Enter 发送 · Shift + Enter 换行'}</small>
               <div className="composer-actions">
                 {activeId ? <VoiceControls key={`${activeId}:${mode}`} conversationId={activeId} mode={mode}
-                  enabled={isConnected && !activeRun && !busy.has('send')} /> : null}
-                {activeRun ? <><button type="button" className="button quiet" onClick={steer} disabled={!draft.trim() || !isConnected || busy.has('steer')}><CornerDownRight size={14} />中途纠偏</button>
-                  <button type="button" className="button quiet cancel" disabled={!isConnected || busy.has('cancel')} onClick={cancel}><Square size={13} />停止</button></> : null}
-                <button className="button primary" disabled={!draft.trim() || !conversation || !isConnected || !!activeRun || busy.has('send')} type="submit"><Send size={15} />发送</button>
+                  enabled={isConnected && !activeRun && !conversation?.followup && !busy.has('send')} /> : null}
+                {activeRun ? <>
+                  <button type="button" className="button quiet" onClick={() => sendDuringRun('steer')} disabled={!draft.trim() || !isConnected || busy.has('run-input')}><CornerDownRight size={14} />中途纠偏</button>
+                  <button type="button" className="button quiet cancel" disabled={!isConnected || busy.has('cancel')} onClick={cancel}><Square size={13} />停止</button>
+                  <button type="button" className="button primary" onClick={() => sendDuringRun('followup')} disabled={!draft.trim() || !isConnected || !!conversation?.followup || busy.has('run-input')}><Send size={15} />追发</button>
+                </> : <button className="button primary" disabled={!draft.trim() || !conversation || !isConnected || !!conversation.followup || busy.has('send') || busy.has('run-input')} type="submit"><Send size={15} />发送</button>}
               </div>
             </div>
           </form>

@@ -1,5 +1,8 @@
+import { diffLines } from 'diff';
+import { useState } from 'react';
 import { AlertTriangle, BadgeCheck, ChevronRight, CircleDot, Cog, FileCode2, FileText, GitBranch, Terminal, Users } from 'lucide-react';
 import type { Approval, ApprovalOutcome, WorkspaceDiagnostic } from '../../shared/protocol';
+import { MessageMarkdown } from './markdown';
 import type { Conversation, Run, ToolRecord } from './state';
 
 export function Crest({ size = 28 }: { size?: number }) {
@@ -19,12 +22,43 @@ function renderDetail(value: unknown): string {
   return JSON.stringify(value, null, 2) ?? '';
 }
 
+function textResult(value: unknown): string | undefined {
+  if (typeof value === 'string') return value;
+  if (Array.isArray(value) && value.length && value.every(item => item?.type === 'text' && typeof item.text === 'string')) {
+    return value.map(item => item.text).join('\n');
+  }
+}
+
+type FileDiff = { path: string; oldText: string | null; newText: string };
+
+function fileDiff(value: unknown): value is FileDiff {
+  if (!value || typeof value !== 'object') return false;
+  const entry = value as Partial<FileDiff>;
+  return typeof entry.path === 'string' && (entry.oldText === null || typeof entry.oldText === 'string')
+    && typeof entry.newText === 'string';
+}
+
+function FileChanges({ value }: { value: unknown }) {
+  if (!Array.isArray(value) || !value.every(fileDiff)) return <pre tabIndex={0}>{renderDetail(value)}</pre>;
+  return value.map(({ path, oldText, newText }, index) => <figure className="file-diff" key={`${path}:${index}`}>
+    <figcaption><GitBranch size={12} /><code>{path}</code></figcaption>
+    <pre tabIndex={0} aria-label={`${path} 的变更`}><code>{diffLines(oldText ?? '', newText).flatMap((part, partIndex) => {
+      const kind = part.added ? 'added' : part.removed ? 'removed' : 'context';
+      const mark = part.added ? '+' : part.removed ? '−' : ' ';
+      return part.value.match(/[^\n]*\n|[^\n]+$/g)?.map((line, lineIndex) =>
+        <span className={`diff-line ${kind}`} key={`${partIndex}:${lineIndex}`}><span aria-hidden="true">{mark}</span>{line.replace(/\r?\n$/, '')}</span>);
+    })}</code></pre>
+  </figure>);
+}
+
 function ToolRow({ tool }: { tool: ToolRecord }) {
+  const [expanded, setExpanded] = useState(false);
   const Icon = tool.category === 'read' ? FileText : tool.category === 'write' ? FileCode2
     : tool.category === 'shell' ? Terminal : Cog;
   const exitCode = tool.exitCode;
   const exitLabel = exitCode != null && (exitCode >>> 0) === 0xc0000142 ? '0xC0000142' : exitCode;
-  return <details className="tool-row">
+  const terminal = tool.category === 'shell' ? textResult(tool.result) : undefined;
+  return <details className="tool-row" onToggle={event => setExpanded(event.currentTarget.open)}>
     <summary>
       <span className={`tool-icon tone-${tool.category}`}><Icon size={14} /></span>
       <span className="tool-row-title"><strong>{tool.name}</strong><small>{tool.summary}</small></span>
@@ -38,13 +72,19 @@ function ToolRow({ tool }: { tool: ToolRecord }) {
       </span>
       <ChevronRight size={13} className="details-chevron" />
     </summary>
-    <div className="tool-detail">
-      {tool.args !== undefined ? <><label>调用参数</label><pre>{renderDetail(tool.args)}</pre></> : null}
-      {tool.output ? <><label>终端输出</label><pre>{tool.output}</pre></> : null}
+    {expanded ? <div className="tool-detail">
+      {tool.args !== undefined ? <><h4>调用参数</h4><pre tabIndex={0}>{renderDetail(tool.args)}</pre></> : null}
+      {tool.output.length ? <><h4>实时终端输出</h4><div className="terminal-output" tabIndex={0}>
+        {tool.output.map(({ stream, text }, index) => <div className={`terminal-segment ${stream}`} key={index}>
+          <span>{stream}</span><pre>{text}</pre>
+        </div>)}
+      </div></> : null}
+      {terminal !== undefined ? <><h4>终端结果</h4><pre className="terminal-result" tabIndex={0}>{terminal}</pre></> : null}
       {exitCode != null ? <p>退出码 <code>{exitLabel}</code></p> : null}
-      {tool.result != null ? <><label>工具结果</label><pre>{renderDetail(tool.result)}</pre></> : null}
-      {tool.diff != null ? <><label>变更详情</label><pre>{renderDetail(tool.diff)}</pre></> : null}
-    </div>
+      {tool.detail != null ? <><h4>原始异常</h4><pre tabIndex={0}>{renderDetail(tool.detail)}</pre></> : null}
+      {terminal === undefined && tool.result != null ? <><h4>工具结果</h4><pre tabIndex={0}>{textResult(tool.result) ?? renderDetail(tool.result)}</pre></> : null}
+      {tool.diff != null ? <><h4>变更详情</h4><FileChanges value={tool.diff} /></> : null}
+    </div> : null}
   </details>;
 }
 
@@ -66,7 +106,7 @@ export function Workbench({ conversation }: { conversation?: Conversation }) {
         <div className="run-title"><strong>{run.title}</strong><span className={`run-badge ${run.phase}`}>{stateLabel[run.phase]}</span></div>
         {run.error ? <div className="status-error"><code>{run.error}</code></div> : null}
         {run.detail ? <details className="run-detail"><summary>查看原始异常</summary><pre>{renderDetail(run.detail)}</pre></details> : null}
-        {run.assistant ? <p className="run-summary">{run.assistant}</p> : null}
+        {run.assistant ? <div className="run-summary"><MessageMarkdown text={run.assistant} /></div> : null}
         {run.changedFiles?.length ? <ul className="changed-files">{run.changedFiles.map(path => <li key={path}><GitBranch size={12} /><code>{path}</code></li>)}</ul> : null}
         <div className="tool-list">{tools.filter(tool => tool.turnId === run.id).map(tool => <ToolRow key={tool.id} tool={tool} />)}</div>
       </article>)}

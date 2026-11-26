@@ -9,10 +9,11 @@ export interface ToolRecord {
   summary: string;
   category: ToolCategory;
   args?: unknown;
-  output: string;
+  output: { stream: 'stdout' | 'stderr'; text: string }[];
   result?: unknown;
   diff?: unknown;
   error?: string;
+  detail?: unknown;
   exitCode?: number;
   ok?: boolean;
 }
@@ -22,6 +23,7 @@ export interface Run {
   phase: 'queued' | 'running' | 'completed' | 'failed' | 'cancelled';
   title: string;
   assistant: string;
+  sourceTurnId?: string;
   error?: string;
   detail?: unknown;
   changedFiles?: string[];
@@ -34,6 +36,8 @@ export interface Conversation extends OpenConversation {
   children: Record<string, ChildWork>;
   approvals: Record<string, Approval>;
   diagnostics: Record<string, WorkspaceDiagnostic>;
+  followup?: { turnId: string; state: 'sending' | 'queued' };
+  followupError?: string;
   error?: string;
 }
 
@@ -50,6 +54,7 @@ export type Action =
   | { type: 'status'; status: SidecarStatus }
   | { type: 'open'; conversation: OpenConversation }
   | { type: 'permission'; conversationId: string; preset: PermissionPreset }
+  | { type: 'followup'; conversationId: string; turnId: string; state: 'sending' | 'queued' | 'failed' }
   | { type: 'event'; frame: SidecarEvent };
 
 const emptyRun = (id: string): Run => ({ id, phase: 'queued', title: '协作任务', assistant: '' });
@@ -79,9 +84,23 @@ function updateConversation(current: Conversation, frame: SidecarEvent): Convers
     case 'conversation.failed':
       return { ...current, error: frame.payload.message };
     case 'delegation.dispatched':
-      return setRun(frame.payload.turn_id, { phase: 'queued', title: frame.payload.summary });
-    case 'turn.started':
-      return setRun(frame.payload.turn_id, { phase: 'running' });
+      return setRun(frame.payload.turn_id, {
+        phase: 'queued', title: frame.payload.summary, sourceTurnId: frame.payload.source_turn_id,
+      });
+    case 'turn.started': {
+      const { turn_id } = frame.payload;
+      const started = setRun(turn_id, { phase: 'running' });
+      return current.followup && current.followup.turnId === started.runs[turn_id]?.sourceTurnId
+        ? { ...started, followup: undefined }
+        : started;
+    }
+    case 'execution.followup.failed': {
+      const { source_turn_id, code, message } = frame.payload;
+      const queued = Object.values(current.runs).find(run => run.phase === 'queued' && run.sourceTurnId === source_turn_id);
+      const next = queued ? setRun(queued.id, { phase: 'failed', error: code, detail: message }) : current;
+      return { ...next, followup: current.followup?.turnId === source_turn_id ? undefined : current.followup,
+        followupError: `${message} · ${code}` };
+    }
     case 'assistant.delta': {
       const { turn_id, delta } = frame.payload;
       return setRun(turn_id, { assistant: (current.runs[turn_id]?.assistant ?? '') + delta });
@@ -97,19 +116,24 @@ function updateConversation(current: Conversation, frame: SidecarEvent): Convers
     case 'tool.started': {
       const { tool_call_id, turn_id, tool_name, category, summary, args } = frame.payload;
       return { ...current, tools: { ...current.tools, [tool_call_id]: {
-        id: tool_call_id, turnId: turn_id, name: tool_name, category, summary, args, output: '',
+        id: tool_call_id, turnId: turn_id, name: tool_name, category, summary, args, output: [],
       } } };
     }
     case 'tool.output': {
-      const { tool_call_id, chunk } = frame.payload;
+      const { tool_call_id, stream, chunk } = frame.payload;
       const tool = current.tools[tool_call_id];
-      return tool ? { ...current, tools: { ...current.tools, [tool_call_id]: { ...tool, output: tool.output + chunk } } } : current;
+      if (!tool) return current;
+      const last = tool.output.at(-1);
+      const output = last?.stream === stream
+        ? [...tool.output.slice(0, -1), { stream, text: last.text + chunk }]
+        : [...tool.output, { stream, text: chunk }];
+      return { ...current, tools: { ...current.tools, [tool_call_id]: { ...tool, output } } };
     }
     case 'tool.completed': {
-      const { tool_call_id, turn_id, ok, error_code, exit_code, result, diff_summary } = frame.payload;
-      const tool = current.tools[tool_call_id] ?? { id: tool_call_id, turnId: turn_id, name: '工具', summary: '工具结果', category: 'other', output: '' };
+      const { tool_call_id, turn_id, ok, error_code, exit_code, result, diff_summary, raw_error } = frame.payload;
+      const tool = current.tools[tool_call_id] ?? { id: tool_call_id, turnId: turn_id, name: '工具', summary: '工具结果', category: 'other', output: [] };
       return { ...current, tools: { ...current.tools, [tool_call_id]: {
-        ...tool, ok, error: error_code, exitCode: exit_code, result, diff: diff_summary,
+        ...tool, ok, error: error_code, exitCode: exit_code, result, diff: diff_summary, detail: raw_error,
       } } };
     }
     case 'subagent.spawned': {
@@ -155,6 +179,15 @@ export function reducer(state: State, action: Action): State {
       return current ? { ...state, conversations: { ...state.conversations,
         [action.conversationId]: { ...current, permission_preset: action.preset },
       } } : state;
+    }
+    case 'followup': {
+      const { conversationId, turnId, state: phase } = action;
+      const current = state.conversations[conversationId];
+      if (!current || (phase !== 'sending' && current.followup?.turnId !== turnId)) return state;
+      const followup = phase === 'failed' ? undefined : { turnId, state: phase };
+      return { ...state, conversations: { ...state.conversations, [conversationId]: {
+        ...current, followup, followupError: phase === 'sending' ? undefined : current.followupError,
+      } } };
     }
     case 'event': {
       const { frame } = action;
