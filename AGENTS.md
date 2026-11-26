@@ -122,3 +122,15 @@
    - 桌面底座、角色卡、审批、语音与手机远程参考：`E:\AI\HSR Partner Harness`
    - 3D MMD 渲染、触摸命中、注视跟随、动作状态机与口型同步参考：`E:\AI\二次元情感陪伴助手`
    - 迁移代码时必须做架构净化（去多内置角色硬编码、去 Next.js 耦合、去 DeepSeek-Reasonix 强绑定），禁止直接整包盲目复制。
+
+---
+
+## 开发约定（oil-dev）
+
+- 快测：`python -m pytest tests/unit/{target} -q`
+- 重测：`python -m pytest tests/integration -q`
+- 门禁：`python -m pytest tests/unit -q && ruff check src tests && npm --prefix desktop run build && cargo check --manifest-path desktop/src-tauri/Cargo.toml --locked`
+- 高风险：`src/phainon_agent/core/`、`src/phainon_agent/drivers/execution/`、`src/phainon_agent/storage/`、`desktop/src-tauri/src/`
+- 禁改：`config/characters/phainon/`、`docs/design/phainon-persona-and-lore-spec.md`
+- 重构建：`desktop/src-tauri/`
+- 文件上限：`500`
