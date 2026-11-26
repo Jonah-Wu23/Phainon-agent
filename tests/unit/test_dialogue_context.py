@@ -65,13 +65,16 @@ def test_execution_record_follows_dialogue_and_leaves_phi_last(tmp_path: Path) -
     history = [('user', '北门排在哪天？'), ('assistant', '我看看。')]
     for result in (None, {'details': {'summary': '北门：周四'}}):
         messages = orch._dialogue_messages(context, profile, history, '接着聊。', 'collab', execution_result=result)
-        assert messages[1:3] == history
-        assert messages[-1][0] == 'system' and messages[-1][1].endswith(profile.post_history_instructions)
+        assert messages[1:-1] == history
+        role, tail = messages[-1]
+        assert role == 'system'
+        directive = f'接着聊。\n\n{profile.post_history_instructions}'
         if result is None:
-            assert messages[3:-1] == []
+            assert tail == directive
         else:
-            (role, record), = messages[3:-1]
-            assert role == 'system' and json.loads(record.split('\n', 1)[1]) == result
+            record, separator, remainder = tail.partition('\n\n')
+            assert separator and remainder == directive
+            assert json.loads(record.split('\n', 1)[1]) == result
 
 
 def test_worldbook_selection_and_live_runtime_context_use_real_assets(tmp_path: Path) -> None:

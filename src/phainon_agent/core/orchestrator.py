@@ -88,11 +88,12 @@ class Orchestrator:
     ) -> list[DialogueMessage]:
         scene = context_message(profile, history, self._memory_context(context), mode,
                                 context.permission_preset, self.memory_store)
-        messages: list[DialogueMessage] = [('system', f'{profile.persona_prompt}\n\n{_SCHEMA}\n\n{scene}'), *history]
+        # 订阅适配器只保留最后一条后置 system，现场信息与 PHI 必须放在同一帧。
+        tail = [instruction, profile.post_history_instructions]
         if execution_result is not None:
-            messages.append(('system', '古代机械刚带回的工作记录：\n' + json.dumps(execution_result, ensure_ascii=False)))
-        messages.append(('system', f'{instruction}\n\n{profile.post_history_instructions}'))
-        return messages
+            tail.insert(0, '古代机械刚带回的工作记录：\n' + json.dumps(execution_result, ensure_ascii=False))
+        return [('system', f'{profile.persona_prompt}\n\n{_SCHEMA}\n\n{scene}'), *history,
+                ('system', '\n\n'.join(tail))]
 
     async def _speak(
         self, context: ConversationContext, messages: Sequence[DialogueMessage], emit: Emit,
