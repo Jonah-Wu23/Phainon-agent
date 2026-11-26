@@ -110,7 +110,7 @@ flowchart TB
 
 ## 四、统一角色数据包规范（`CharacterBundle`）
 
-软件**内置唯一角色：白厄（Phainon）**，协作搭档为**神秘的古代机械**。所有用户自建与导入的角色，与内置白厄共享完全同一套数据结构与运行底座。
+软件**内置唯一角色：白厄（Phainon）**；协作编程助手**固定为「神秘的古代机械」（不可更换）**，即使用户导入并绑定其他酒馆角色卡，底层执行、主工作台助手位与像素工坊助手对接的始终是神秘的古代机械。所有用户自建与导入的角色，与内置白厄共享完全同一套数据结构与运行底座。
 
 ### 1. 逻辑结构
 ```text
@@ -124,15 +124,17 @@ CharacterBundle (持久化于 %LOCALAPPDATA%\PhainonAgent\characters\<character_
 │   │       ├── preview.webp      # 换装缩略图
 │   │       └── rig.json          # 缩放、相机微调、骨骼别名映射（适配任意第三方 PMX）
 │   └── motion-manifest.json      # VMD 动作映射（待机/倾听/说话/开心/害羞/触摸部位反应）
-├── pixel/                        # 协作像素形象（完全可选！）
-│   └── sprite.json + sheet.png   # 缺失时自动回退内置通用像素小人模板 + 按角色主题色动态染色
+├── pixel/                        # 像素动态素材（可选，需由用户自行提供）
+│   ├── sprite.json + sheet.png   # 像素工坊小人素材；未提供时默认回退使用内置白厄的像素素材
+│   ├── bubble_avatar/            # 可选：气泡左侧按情绪分动作的动态头像/像素小人（未提供时沿用白厄素材）
+│   └── composer_pet/             # 可选：输入框右上角工作态像素小宠物（未提供时沿用内置小宠物素材）
 └── voice/
     ├── reference.wav             # 参考音频（DashScope 音色复刻 / 本地 GPT-SoVITS 共用）
     └── voice.json                # voice_id、语速、情感参数
 ```
 
 ### 2. SillyTavern v2/v3 扩展挂载点
-导入/导出酒馆卡时，所有本应用专属扩展字段统一写入 `data.extensions.phainon_agent`：
+导入/导出酒馆卡时，所有本应用专属扩展字段统一写入 `data.extensions.phainon_agent`（协作助手固定为 `ancient_machine`，不支持角色卡覆盖）：
 ```json
 {
   "extensions": {
@@ -140,18 +142,18 @@ CharacterBundle (持久化于 %LOCALAPPDATA%\PhainonAgent\characters\<character_
       "schema_version": 1,
       "theme": {
         "primary": "#D4A359",
-        "accent": "#5B7FA6",
-        "pixel_tint": "#E8B25C"
+        "accent": "#5B7FA6"
       },
-      "default_assistant_id": "ancient_machine",
       "mmd_binding": {
         "active_outfit_id": "default",
         "bone_profile": "auto_mmd_standard",
         "camera_offset": [0.0, 0.0, 0.0]
       },
       "pixel_binding": {
-        "mode": "custom_or_tinted_template",
-        "sprite_pack": null
+        "mode": "custom_or_phainon_fallback",
+        "sprite_pack": null,
+        "bubble_avatar_pack": null,
+        "composer_pet_pack": null
       },
       "voice_binding": {
         "provider": "dashscope",
