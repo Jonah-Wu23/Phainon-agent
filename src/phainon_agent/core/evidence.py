@@ -16,6 +16,9 @@ _MAX_TAIL = 640
 _MAX_DIFFS = 6
 _MAX_TOOLS = 24
 _MAX_PATHS = 24
+_MAX_EXCERPT_LINES = 8
+_MAX_EXCERPT_COLUMNS = 180
+_MAX_SEARCH_FILES = 4
 _TERMINALS = frozenset({"turn.completed", "turn.failed", "turn.cancelled"})
 _REDACTED = "[敏感证据已隐藏]"
 _CONTROL = re.compile(r"\x1b\[[0-?]*[ -/]*[@-~]|[\x00-\x08\x0b-\x1f\x7f\u202a-\u202e\u2066-\u2069]")
@@ -45,7 +48,10 @@ _SENSITIVE_PATH = re.compile(
     r"(?:[^/\\\s\"'`]+)\.(?:pem|key|pfx|p12))(?=$|[/\\\s\"'`:),])|"
     r"(?:^|[/\\])(?:\.dsh|\.ssh|\.aws|\.gnupg|AppData)(?:[/\\]|$)", re.I,
 )
-_ABSOLUTE_TEXT_PATH = re.compile(r"(?:[a-z]:[\\/]|file://|\\\\|(?<![\w/:/])/(?:home|Users|etc|var|root)/)", re.I)
+_ABSOLUTE_TEXT_PATH = re.compile(
+    r"[a-z]:[\\/]|file://|\\\\|(?<![\w.:/\\])/(?:[\w.~-]+/)+[\w.~-]*|"
+    r"(?<![\w/\\])\.\.[/\\]|(?<=[/\\])\.\.[/\\]", re.I,
+)
 _IDENTIFIER = re.compile(r"[A-Za-z][A-Za-z0-9_./:-]{0,79}\Z", re.ASCII)
 
 
@@ -101,6 +107,7 @@ class _Tool:
     name: str | None = None
     category: str | None = None
     private_input: bool = False
+    read_path: str | None = None
     output: dict[str, _Output] = field(default_factory=dict)
 
 
@@ -123,24 +130,29 @@ class ExecutionEvidence:
         return bool(_SECRET_ASSIGNMENT.search(text) or _SECRET_MATERIAL.search(text)
                     or _SENSITIVE_PATH.search(text) or any(secret in text for secret in self._secrets))
 
-    def _tail(self, text: str, *, private: bool = False) -> str:
-        if not text:
-            return ""
-        if private or len(text) > _MAX_SCAN:
-            return _REDACTED
+    def _clean(self, text: str) -> str:
         cleaned = _CONTROL.sub("", text).replace("\r\n", "\n")
         if self._workspace_prefix is not None:
             cleaned = self._workspace_prefix.sub(
                 lambda match: "./" if match[0].endswith(("/", "\\")) else ".", cleaned,
             )
+        return cleaned
+
+    @staticmethod
+    def _public_line(line: str) -> str:
+        return "[外部路径所在行已隐藏]" if _ABSOLUTE_TEXT_PATH.search(line) else line
+
+    def _tail(self, text: str, *, private: bool = False) -> str:
+        if not text:
+            return ""
+        if private or len(text) > _MAX_SCAN:
+            return _REDACTED
+        cleaned = self._clean(text)
         if self._private(cleaned):
             # 整段隐藏可保护跨行对象和折叠凭证的边界。
             return _REDACTED
-        safe = "\n".join(
-            "[外部路径所在行已隐藏]" if _ABSOLUTE_TEXT_PATH.search(line) else line
-            for line in cleaned.split("\n")
-        ).strip()
-        return f"…{safe[-_MAX_TAIL:]}" if len(safe) > _MAX_TAIL else safe
+        safe = "\n".join(map(self._public_line, cleaned.split("\n"))).strip()
+        return f"…{safe[-(_MAX_TAIL - 1):]}" if len(safe) > _MAX_TAIL else safe
 
     def _path(self, value: Any) -> str | None:
         if not isinstance(value, str) or not value or len(value) > 320:
@@ -172,9 +184,9 @@ class ExecutionEvidence:
                 for value in paths:
                     self._add_path(value)
             if kind == "turn.failed" and (failure := self._failure(payload)):
-                self._terminal["untrusted"] = {"failure": failure}
+                self._terminal["details"] = {"failure": failure}
             elif kind == "turn.completed" and isinstance(summary := payload.get("summary"), str) and summary:
-                self._terminal["untrusted"] = {"summary": self._tail(summary)}
+                self._terminal["details"] = {"summary": self._tail(summary)}
             return
         if kind not in ("tool.started", "tool.output", "tool.completed"):
             return
@@ -186,10 +198,14 @@ class ExecutionEvidence:
             private = isinstance(args, dict) and (
                 any(isinstance(path := args.get(field), str) and self._path(path) is None
                     for field in ("file_path", "path", "workdir"))
-                or (isinstance(command := args.get("command"), str) and self._private(command))
+                or any(isinstance(value := args.get(field), str) and self._private(value)
+                       for field in ("command", "pattern", "include"))
             )
-            self._pending[key] = _Tool(self._label(payload.get("tool_name")),
-                                       payload.get("category"), private)
+            self._pending[key] = _Tool(
+                name=self._label(payload.get("tool_name")), category=payload.get("category"),
+                private_input=private,
+                read_path=self._path(args.get("file_path")) if isinstance(args, dict) else None,
+            )
         elif kind == "tool.output":
             tool = self._pending.get(key)
             stream, chunk = payload.get("stream"), payload.get("chunk")
@@ -238,38 +254,135 @@ class ExecutionEvidence:
             projected.append(row)
         return projected, max(0, len(chunks) - _MAX_DIFFS)
 
+    def _numbered_excerpt(
+        self, rows: list[Any], number_field: str, text_field: str, *, budget: int = _MAX_TAIL,
+    ) -> dict[str, Any]:
+        items: list[tuple[int, str]] = []
+        length = 0
+        for row in rows:
+            if not isinstance(row, dict):
+                continue
+            number, raw = row.get(number_field), row.get(text_field)
+            if type(number) is not int or not 1 <= number <= 2**53 - 1 or not isinstance(raw, str):
+                continue
+            length += len(raw) + 1
+            if length > _MAX_SCAN:
+                return {"hidden": True}
+            items.append((number, self._clean(raw)))
+        if self._private("\n".join(text for _, text in items)):
+            return {"hidden": True}
+        half = _MAX_EXCERPT_LINES // 2
+        truncated = len(items) > _MAX_EXCERPT_LINES
+        selected = items[:half] + items[-half:] if truncated else items
+        result = []
+        column_limit = min(_MAX_EXCERPT_COLUMNS, budget // max(1, len(selected)))
+        for number, text in selected:
+            line = self._public_line(text)
+            if len(line) > column_limit:
+                line = f"{line[:column_limit - 1]}…"
+                truncated = True
+            result.append({"line": number, "text": line})
+        return {"lines": result, "truncated": truncated}
+
+    def _source_excerpt(
+        self, tool: _Tool, meta: dict[str, Any], result: Any,
+    ) -> dict[str, Any] | None:
+        if tool.private_input:
+            return {"hidden": True}
+        if tool.name == "read":
+            if not isinstance(meta.get("lines"), list):
+                if tool.read_path is None or not (text := _text_result(result)):
+                    return None
+                header = text.partition("\n")[0].rstrip("\r")
+                if header.startswith("<path>") and (
+                    not header.endswith("</path>")
+                    or self._path(header.removeprefix("<path>").removesuffix("</path>")) != tool.read_path
+                ):
+                    return {"hidden": True}
+                return {"path": tool.read_path, "text_tail": self._tail(text)}
+            path = self._path(meta.get("path"))
+            if path is None or (tool.read_path is not None and path != tool.read_path):
+                return {"hidden": True}
+            excerpt = self._numbered_excerpt(meta["lines"], "number", "text")
+            if excerpt.get("hidden"):
+                return excerpt
+            total = meta.get("totalLines")
+            if type(total) is int and 0 <= total <= 2**53 - 1:
+                excerpt["total_lines"] = total
+                excerpt["truncated"] |= total > len(meta["lines"])
+            return {"path": path, **excerpt}
+        shape = meta.get("shape")
+        if tool.name == "grep" and shape == "matches" and isinstance(files := meta.get("files"), list):
+            visible = []
+            for file in files:
+                if not isinstance(file, dict) or not isinstance(matches := file.get("matches"), list):
+                    continue
+                if (path := self._path(file.get("path"))) is None:
+                    continue
+                excerpt = self._numbered_excerpt(
+                    matches, "lineNumber", "line", budget=_MAX_TAIL // _MAX_SEARCH_FILES,
+                )
+                if not excerpt.get("hidden"):
+                    visible.append({"path": path, **excerpt})
+                    if len(visible) >= _MAX_SEARCH_FILES:
+                        break
+            output: dict[str, Any] = {"files": visible}
+            truncated = len(visible) < len(files) or any(file["truncated"] for file in visible)
+        elif tool.name == "glob" and shape == "paths" and isinstance(paths := meta.get("paths"), list):
+            visible_paths = []
+            remaining = _MAX_TAIL
+            for raw in paths:
+                if (path := self._path(raw)) is not None and len(path) <= remaining:
+                    visible_paths.append(path)
+                    remaining -= len(path)
+                    if len(visible_paths) >= _MAX_EXCERPT_LINES or remaining == 0:
+                        break
+            output = {"paths": visible_paths}
+            truncated = len(visible_paths) < len(paths)
+        else:
+            return None
+        total = meta.get("total")
+        if type(total) is int and 0 <= total <= 2**53 - 1:
+            output["total"] = total
+        return {**output, "truncated": truncated or meta.get("truncated") is True}
+
     def _record(self, tool: _Tool, payload: dict[str, Any]) -> None:
         ok = payload.get("ok")
         code = payload.get("exit_code")
         row: dict[str, Any] = {"tool": tool.name, "ok": ok if type(ok) is bool else None,
                                "exit_code": code if type(code) is int else None,
                                "error_code": self._label(payload.get("error_code"))}
-        untrusted: dict[str, Any] = {}
+        details: dict[str, Any] = {}
         terminal = payload.get("terminal")
         native = terminal if isinstance(terminal, dict) else {}
         for stream in ("stdout", "stderr"):
             value = native.get(stream)
             if isinstance(value, str):
-                untrusted[f"{stream}_tail"] = self._tail(value, private=tool.private_input)
+                details[f"{stream}_tail"] = self._tail(value, private=tool.private_input)
             elif stream in tool.output:
-                untrusted[f"{stream}_tail"] = self._tail(tool.output[stream].text(), private=tool.private_input)
-        if tool.category == "shell" and ok is True and not untrusted:
+                details[f"{stream}_tail"] = self._tail(tool.output[stream].text(), private=tool.private_input)
+        if tool.category == "shell" and ok is True and not details:
             if text := _text_result(payload.get("result")):
-                untrusted["terminal_tail"] = self._tail(text, private=tool.private_input)
+                details["terminal_tail"] = self._tail(text, private=tool.private_input)
         if ok is False:
             if failure := self._failure(payload, private=tool.private_input):
-                untrusted["failure"] = failure
-        if tool.category == "write" and ok is True:
-            meta = payload.get("meta")
-            if isinstance(meta, dict):
+                details["failure"] = failure
+        if ok is True:
+            raw_meta = payload.get("meta")
+            meta = raw_meta if isinstance(raw_meta, dict) else {}
+            if tool.category == "write":
                 self._add_path(meta.get("path"))
+            elif tool.category in ("read", "search"):
+                excerpt = self._source_excerpt(tool, meta, payload.get("result"))
+                if excerpt is not None:
+                    details[f"{tool.category}_excerpt"] = excerpt
         changes, omitted = self._diff(payload, tool)
         if changes:
-            untrusted["diff"] = changes
+            details["diff"] = changes
         if omitted:
             row["omitted_diffs"] = omitted
-        if untrusted:
-            row["untrusted"] = untrusted
+        if details:
+            row["details"] = details
         self._count += 1
         row["index"] = self._count
         if ok is False or (type(code) is int and code != 0):
@@ -292,7 +405,7 @@ class ExecutionEvidence:
             chosen.append(row)
             if len(json.dumps(output, ensure_ascii=False).encode()) > _MAX_BYTES:
                 chosen.pop()
-                projected = {key: value for key, value in row.items() if key != "untrusted"}
+                projected = {key: value for key, value in row.items() if key != "details"}
                 projected["details_omitted"] = True
                 chosen.append(projected)
                 if len(json.dumps(output, ensure_ascii=False).encode()) > _MAX_BYTES:
