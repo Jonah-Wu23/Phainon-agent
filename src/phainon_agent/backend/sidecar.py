@@ -55,7 +55,7 @@ class Sidecar:
                 dialogue = DshBridgeDialogueModel.from_env()
             else:
                 raise ValueError('未知角色对话线路，请选择 standard_api 或 dsh_subscription')
-            self.engine = Orchestrator(dialogue, execution)
+            self.engine = Orchestrator(dialogue, execution, memory_store=self.store)
         return self.engine
 
     def save(self, ctx):
@@ -122,33 +122,38 @@ class Sidecar:
                             'project_path':str(ctx.project.cwd), 'summary':'Windows 沙箱需要项目目录权限',
                             'detail':'确认后为当前账户补充此项目目录的完全控制权限。'})
 
-    async def send(self, ctx, text, mode):
-        async def emit(event, payload):
-            await self.emit(ctx, event, payload)
-        try:
-            history = [('assistant' if m['role'] == 'character' else m['role'], m['text'])
-                       for m in self.store.list_messages(ctx.conversation_id)]
-            await self.orchestrator().send(ctx,text,emit,mode=mode,history=history)
-        except Exception as exc:
-            await emit('conversation.failed', {'code':type(exc).__name__, 'message':str(exc)})
-        finally:
-            self.tasks.pop(ctx.conversation_id,None)
+    def history(self, ctx):
+        return [('assistant' if m['role'] == 'character' else m['role'], m['text'])
+                for m in self.store.list_messages(ctx.conversation_id)]
 
-    async def retry(self, ctx, turn_id, tool_call_id):
+    def start_task(self, ctx, slot, operation, *args, **kwargs):
+        cid = ctx.conversation_id
+        tasks = self.tasks.setdefault(cid, {})
+
         async def emit(event, payload):
             await self.emit(ctx, event, payload)
-        try:
-            await self.orchestrator().retry_workspace_tool(ctx, turn_id, tool_call_id, emit)
-        except Exception as exc:
-            await emit('conversation.failed', {'code':type(exc).__name__, 'message':str(exc)})
-        finally:
-            self.tasks.pop(ctx.conversation_id,None)
+
+        async def run():
+            try:
+                await operation(ctx, *args, emit=emit, **kwargs)
+            except Exception as exc:
+                error = {'code':type(exc).__name__, 'message':str(exc)}
+                if slot is None:
+                    await emit('conversation.failed', error)
+                else:
+                    await emit('execution.followup.failed', {**error, 'source_turn_id':slot})
+            finally:
+                del tasks[slot]
+                if not tasks:
+                    del self.tasks[cid]
+
+        tasks[slot] = asyncio.create_task(run())
 
     async def enqueue(self, ctx, text, mode):
         cid = ctx.conversation_id
         if cid in self.tasks:
             raise ValueError('当前对话仍在执行，可使用中途纠偏')
-        self.tasks[cid] = asyncio.create_task(self.send(ctx,text,mode))
+        self.start_task(ctx, None, self.orchestrator().send, text, mode=mode, history=self.history(ctx))
         return {'accepted':True}
 
     async def dispatch(self, method, p):
@@ -195,10 +200,17 @@ class Sidecar:
                 raise ValueError('原工具调用已无待重试记录，目录权限未更改')
             await repair_workspace(ctx.project.cwd)
             del self.diagnostics[did]
-            self.tasks[cid] = asyncio.create_task(self.retry(ctx, *record[1:]))
+            self.start_task(ctx, None, self.orchestrator().retry_workspace_tool, *record[1:])
             return {'status':'repaired'}
         engine = self.orchestrator()
-        if method == 'execution.steer':
+        if method == 'execution.followup':
+            turn_id, text = p['turn_id'], p['text']
+            if not turn_id or turn_id != ctx.active_turn_id or cid not in self.tasks:
+                raise ValueError('请选择正在执行的回合排队追发')
+            if not text.strip() or turn_id in self.tasks[cid]:
+                raise ValueError('追发需要非空消息，每个回合只可排队一条')
+            self.start_task(ctx, turn_id, engine.followup, turn_id, text, history=self.history(ctx))
+        elif method == 'execution.steer':
             await engine.steer(ctx,p['turn_id'],p['text'])
         elif method == 'execution.cancel':
             await engine.cancel(ctx,p['turn_id'])
@@ -259,7 +271,7 @@ class Sidecar:
         finally:
             if self.voice:
                 await self.voice.aclose()
-            tasks = list(self.tasks.values())
+            tasks = [task for group in self.tasks.values() for task in group.values()]
             for task in tasks:
                 task.cancel()
             await asyncio.gather(*tasks,return_exceptions=True)

@@ -26,6 +26,7 @@ async fn sidecar_request(
         | "library.cards.export"
         | "library.models.list"
         | "execution.steer"
+        | "execution.followup"
         | "execution.cancel"
         | "execution.permission"
         | "approval.resolve"
