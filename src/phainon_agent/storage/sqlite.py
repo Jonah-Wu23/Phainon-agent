@@ -1,10 +1,17 @@
 import json
+import os
 import sqlite3
+from collections.abc import Sequence
+from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
+from uuid import uuid4
+
+from phainon_agent.core.dialogue import MemoryDraft, MemoryScope
+from phainon_agent.core.dialogue_context import MemoryContext, StoredMemory
 
 Document = dict[str, Any]
-_SCHEMA_VERSION = 1
+_SCHEMA_VERSION = 2
 _SCHEMA = """
 BEGIN IMMEDIATE;
 CREATE TABLE IF NOT EXISTS conversations (id TEXT PRIMARY KEY, data TEXT NOT NULL);
@@ -28,6 +35,46 @@ CREATE INDEX IF NOT EXISTS events_conversation ON events (conversation_id, curso
 PRAGMA user_version = 1;
 COMMIT;
 """
+_MIGRATION_V2 = """
+BEGIN IMMEDIATE;
+CREATE TABLE memories (
+    memory_id TEXT PRIMARY KEY,
+    scope TEXT NOT NULL CHECK(scope IN ('character', 'project', 'global')),
+    timeline_id TEXT NOT NULL,
+    target TEXT NOT NULL,
+    normalized_key TEXT NOT NULL,
+    key TEXT NOT NULL,
+    content TEXT NOT NULL,
+    character_id TEXT NOT NULL,
+    source_conversation_id TEXT NOT NULL REFERENCES conversations(id),
+    source_message_id TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    UNIQUE(scope, timeline_id, target, normalized_key)
+);
+CREATE INDEX memories_context ON memories (scope, timeline_id, target, updated_at DESC);
+PRAGMA user_version = 2;
+COMMIT;
+"""
+_MEMORY_FIELDS = (
+    'memory_id', 'scope', 'key', 'content', 'character_id', 'timeline_id',
+    'source_conversation_id', 'source_message_id', 'updated_at',
+)
+_MEMORY_COLUMNS = ', '.join(_MEMORY_FIELDS)
+
+
+def _memory_target(context: MemoryContext, scope: MemoryScope) -> str:
+    match scope:
+        case 'character':
+            return context.character_id
+        case 'project':
+            return os.path.normcase(str(context.project.resolve()))
+        case 'global':
+            return ''
+    raise ValueError(f'Unsupported memory scope: {scope}')
+
+
+def _memory_record(row: tuple) -> StoredMemory:
+    return cast(StoredMemory, dict(zip(_MEMORY_FIELDS, row, strict=True)))
 
 
 def _encode(data: Document) -> str:
@@ -43,6 +90,9 @@ class SQLiteStore:
         version = self._db.execute("PRAGMA user_version").fetchone()[0]
         if version == 0:
             self._db.executescript(_SCHEMA)
+            version = 1
+        if version == 1:
+            self._db.executescript(_MIGRATION_V2)
         elif version != _SCHEMA_VERSION:
             self.close()
             raise ValueError(f"Unsupported SQLite schema version: {version}")
@@ -125,6 +175,43 @@ class SQLiteStore:
             (conversation_id, after),
         )
         return [{**json.loads(data), "storage_cursor": cursor} for cursor, data in rows]
+
+    def save_memories(
+        self, context: MemoryContext, drafts: Sequence[MemoryDraft], *,
+        conversation_id: str, message_id: str,
+    ) -> list[StoredMemory]:
+        records = []
+        now = datetime.now(UTC).isoformat(timespec='microseconds')
+        unique = {(draft.scope, draft.key.casefold()): draft for draft in drafts}
+        with self._db:
+            for (scope, normalized_key), draft in unique.items():
+                row = self._db.execute(
+                    'INSERT INTO memories (memory_id, scope, timeline_id, target, normalized_key, key, '
+                    'content, character_id, source_conversation_id, source_message_id, updated_at) '
+                    'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) '
+                    'ON CONFLICT (scope, timeline_id, target, normalized_key) DO UPDATE SET '
+                    'key = excluded.key, content = excluded.content, character_id = excluded.character_id, '
+                    'source_conversation_id = excluded.source_conversation_id, '
+                    'source_message_id = excluded.source_message_id, updated_at = excluded.updated_at '
+                    'WHERE memories.content != excluded.content '
+                    f'RETURNING {_MEMORY_COLUMNS}',
+                    (uuid4().hex, scope, context.timeline_id, _memory_target(context, scope),
+                     normalized_key, draft.key, draft.content, context.character_id,
+                     conversation_id, message_id, now),
+                ).fetchone()
+                if row is not None:
+                    records.append(_memory_record(row))
+        return records
+
+    def list_memories(
+        self, context: MemoryContext, scope: MemoryScope, *, limit: int = 8,
+    ) -> list[StoredMemory]:
+        rows = self._db.execute(
+            f'SELECT {_MEMORY_COLUMNS} FROM memories WHERE scope = ? AND timeline_id = ? AND target = ? '
+            'ORDER BY updated_at DESC, memory_id LIMIT ?',
+            (scope, context.timeline_id, _memory_target(context, scope), limit),
+        )
+        return [_memory_record(row) for row in rows]
 
     def save_character_bundle(self, character_id: str, data: Document) -> None:
         self._save("character_bundles", character_id, data)
