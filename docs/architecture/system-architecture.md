@@ -124,9 +124,10 @@ CharacterBundle (持久化于 %LOCALAPPDATA%\PhainonAgent\characters\<character_
 │   │       ├── preview.webp      # 换装缩略图
 │   │       └── rig.json          # 缩放、相机微调、骨骼别名映射（适配任意第三方 PMX）
 │   └── motion-manifest.json      # VMD 动作映射（待机/倾听/说话/开心/害羞/触摸部位反应）
+├── avatar/                       # 气泡左侧分情绪动态头像（可选，GIF/APNG/WebP 或帧动画）
+│   └── emotions/                 # 按 emotion 映射；导入角色未提供时回退角色卡静态头像
 ├── pixel/                        # 像素动态素材（可选，需由用户自行提供）
 │   ├── sprite.json + sheet.png   # 像素工坊小人素材；未提供时默认回退使用内置白厄的像素素材
-│   ├── bubble_avatar/            # 可选：气泡左侧按情绪分动作的动态头像/像素小人（未提供时沿用白厄素材）
 │   └── composer_pet/             # 可选：输入框右上角工作态像素小宠物（未提供时沿用内置小宠物素材）
 └── voice/
     ├── reference.wav             # 参考音频（DashScope 音色复刻 / 本地 GPT-SoVITS 共用）
@@ -144,6 +145,9 @@ CharacterBundle (持久化于 %LOCALAPPDATA%\PhainonAgent\characters\<character_
         "primary": "#D4A359",
         "accent": "#5B7FA6"
       },
+      "avatar_binding": {
+        "emotion_pack": null
+      },
       "mmd_binding": {
         "active_outfit_id": "default",
         "bone_profile": "auto_mmd_standard",
@@ -152,7 +156,6 @@ CharacterBundle (持久化于 %LOCALAPPDATA%\PhainonAgent\characters\<character_
       "pixel_binding": {
         "mode": "custom_or_phainon_fallback",
         "sprite_pack": null,
-        "bubble_avatar_pack": null,
         "composer_pet_pack": null
       },
       "voice_binding": {
