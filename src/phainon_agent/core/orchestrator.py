@@ -30,7 +30,7 @@ _SCHEMA = (
     'speech 是白厄实际说出的非空字符串。embodiment 是对象：'
     'emotion 取 neutral、happy、gentle、focused、surprised、sad、worried 之一；'
     'motion_tag 为动作名或 null，gaze_target 取 user、desk、assistant、away 之一。'
-    'delegation 为 null，或包含非空字符串 summary 的对象。'
+    'delegation 为 null，或包含非空字符串 summary 的对象（summary 写成一句 10–25 字的简短任务标题，只用于工作台展示，不必展开操作步骤）。'
     'memories 可省略，最多 8 条；是否写入或更新由你决定。只记值得跨会话保留的用户信息，请勿保存密码、令牌、密钥。'
     '每条包含 scope、key 和 content：scope 选 character（当前角色）、project（当前工作区）、'
     'global（同时间线通用）。key 是稳定主题名，不超过 80 字；content 不超过 500 字。'
@@ -141,7 +141,7 @@ class Orchestrator:
             profile = load_phainon(context.timeline_id)
             recent = [*history, ('user', text)]
             instructions = (
-                '和搭档聊着办事。需要古代机械动手时，照你平时说话的样子爽快应一两句，具体要做什么放在 delegation.summary 里。'
+                '和搭档聊着办事。需要古代机械动手时，照你平时说话的样子爽快应一两句，在 delegation.summary 填一句简短的任务标题即可。'
                 '不用它动手时就接着聊，delegation 为 null。'
                 if mode == 'collab' else '陪伴聊天模式，本轮 delegation 必须为 null。'
             )
