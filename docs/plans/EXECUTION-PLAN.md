@@ -8,13 +8,13 @@
 
 | 阶段 | 代号 | 核心目标 | 解锁前提 |
 | :--- | :--- | :--- | :--- |
-| **Phase 0** | 关键假设验证（Spike） | ✅ **已实机验证通过**（桌面 DSH `0.2.2-rc.3` + 订阅插件 `0.80.4` + SDK 握手 `0.0.1` + 真实工具/子代理/审批闭环） | 仓库初始化完成 |
-| **Phase 1** | 底座净化、白厄人格内核与 DSH SDK 换心 | 迁移 HSR 主壳与 Python Sidecar，内置白厄双时间线人格与分层世界书，权限对齐 DSH 原生四档（含 `auto-review`），落地 `DshSdkDriver`（含 `/steer` 中途插入与 `/cancel`） | Phase 0 Spike 通过（当前解锁） |
-| **Phase 2** | 白厄前端视觉重塑、角色包与模型订阅中心 | 落地白厄三套原生主题与奥赫玛 UI 视觉系统、`CharacterBundle`（酒馆卡+MMD+像素）与「标准 API + 桌面版 DSH 订阅中心」配置界面 | Phase 1 真机联调通过 |
-| **Phase 3** | 聊天模式 3D 视觉窗 (`stage-3d`) | 抽离 Anima Three.js/R3F MMD 引擎进无边框独立窗，打通三大光影预设、通用 PMX 自动取景、触摸/注视/口型与换装 | Phase 2 角色资产协议就绪 |
-| **Phase 4** | 协作模式像素工坊 (`stage-pixel`) | 构建 PixiJS「奥赫玛阳光工坊」像素室，实现白厄与古代机械状态演出、生活彩蛋（麦穗/吉他/鉴宝）、子代理分身与审批举牌 | Phase 1 统一事件流就绪（可与 Phase 3 并行） |
-| **Phase 5** | 语音增强、订阅聊天桥与体验闭环 | 落地 ~150 行 DSH 无工具订阅聊天桥、可选本地 SenseVoice/GPT-SoVITS、双窗显存互斥优化与手机远程回归 | Phase 3 & Phase 4 贯通 |
-| **Phase 6** | 稳定化、合规收口与打包发布 | 端到端实网回归、首次运行数据重置、DSH 版本锁定打包、NSIS Windows 安装包与发布说明 | Phase 5 全部验收通过 |
+| **Phase 0** | 关键假设验证（Spike） | ✅ **已实机验收通过**（桌面 DSH `0.2.2-rc.3` + 订阅插件 `0.80.4` + SDK 握手 `0.0.1` + 真实工具/子代理/审批闭环） | 仓库初始化完成 |
+| **Phase 1** | 底座净化、白厄人格内核与 DSH SDK 换心 | ✅ **已实机验收通过**（主窗三套白厄原生主题 + 双时间线与原声办事语感 + SQLite 长期记忆与关键词世界书 + 桌面 DSH 四档权限/`/steer`/`followup`/`/cancel` + 目录授权卡片重放；并已提前拉通 DSH 无工具订阅对白桥与本地 PTT/VAD/DashScope 语音） | Phase 0 Spike 通过 |
+| **Phase 2** | 统一角色包、双通道配置中心与多窗口底座 | 落地统一 `CharacterBundle`（解除硬编码白厄，让任意导入酒馆卡进会话与换色）、双通道「标准 API + 桌面版 DSH 订阅中心」与语音设置 UI、Tauri 多窗口控制与 `phainon-asset://` 协议（当前暂缓，待用户下令启动） | Phase 1 真机验收通过 |
+| **Phase 3** | 聊天模式 3D 视觉窗 (`stage-3d`) | 抽离 Anima Three.js/R3F MMD 引擎进无边框独立窗，打通三大光影预设、通用 PMX 自动取景、触摸/注视/口型与换装（可用 `git worktree` 与 Phase 4 并行） | Phase 2 角色资产协议就绪 |
+| **Phase 4** | 协作模式像素工坊 (`stage-pixel`) | 构建 PixiJS「奥赫玛阳光工坊」像素室，实现白厄与古代机械状态演出、生活彩蛋（麦穗/吉他/鉴宝）、子代理分身与审批举牌（可用 `git worktree` 与 Phase 3 并行） | Phase 2 多窗口与资产协议就绪 |
+| **Phase 5** | 本地离线语音扩展、双窗省电与手机远程闭环 | 补齐可选本地 SenseVoice/GPT-SoVITS、聊天/协作双窗显存互斥优化与手机远程 Cloudflare Tunnel 全链路回归（DSH 无工具订阅聊天桥与 DashScope 主语音已在 Phase 1 提前完成） | Phase 3 & Phase 4 贯通 |
+| **Phase 6** | 稳定化、安全模式、合规收口与打包发布 | 端到端实网回归、首次运行数据重置、桌面端崩溃安全模式弹窗、发版脚本硬校验、DSH 版本锁定与 NSIS Windows 安装包 | Phase 5 全部验收通过 |
 
 ---
 
@@ -147,18 +147,17 @@
 
 ---
 
-## Phase 5：订阅聊天桥、本地语音扩展与双窗体验闭环（预计 3–4 天）
+## Phase 5：本地离线语音扩展、双窗显存优化与手机远程闭环（预计 2–3 天）
 
-> **目标**：消除“只有订阅套餐不能聊天”与“离线语音需求”两处体验断点，完善双模式切换与手机远程全链路。
+> **目标**：在 Phase 1 已提前跑通的 DSH 无工具订阅对白桥（`dsh_bridge.py`）与 DashScope 语音主链路基础上，补齐离线语音需求、双窗 GPU 省电策略与手机远程全链路。
 
 ### 核心任务
-1. **DSH 无工具订阅聊天转发桥 (`runtimes/dsh/plugins/phainon-chat-bridge/` + `DshBridgeDialogueModel`)**：
-   - ~150 行轻量 DSH Host 插件：仅绑定 `127.0.0.1` + 一次性启动 Token，直接调用 DSH Cordis 容器内已注册的模型适配器做**无工具、无 Coding System Prompt 的纯流式推理**；
-   - 让只有 ChatGPT / Claude / Kimi / GLM / MiniMax 订阅套餐、没有额外 API Key 的用户也能顺畅进行 3D 语音聊天。
+1. **DSH 订阅聊天桥收尾与设置接入**（核心转发链路已在 Phase 1 完成）：
+   - 核验长上下文、语音低延迟与错误透传稳定性，确保无标准 API Key 时聊天模式全流程顺畅可用。
 2. **可选本地离线语音 Provider**：
    - 移植 `anima-companion` 的 SenseVoice ASR 与 GPT-SoVITS TTS 适配逻辑至 `src/phainon_agent/voice/local_providers.py`，与默认 DashScope 链路通过统一端口热切换。
 3. **模式联动与 GPU 省电策略打磨**：
-   - 主窗一键切换 `聊天模式 ↔ 协作模式` 时，自动协同拉起/聚焦对应视觉窗并挂起另一视觉窗渲染循环；验证核显本 GPU 占用显著回落。
+   - 主窗一键切换 `聊天模式 ↔ 协作模式` 时，自动协同拉起/聚焦对应视觉窗并挂起另一视觉窗渲染循环；由 AI 采集核显占用指标验证显著回落。
 4. **手机远程完整回归**：
    - 验证手机经 Cloudflare Quick Tunnel 发起语音对话、查看协作进度、远程点击审批时，PC 端的 `stage-3d` 或 `stage-pixel` 同步演出对应状态。
 
@@ -168,18 +167,21 @@
 
 ---
 
-## Phase 6：稳定化、合规检查与 Windows 安装包发布（预计 2–3 天）
+## Phase 6：稳定化、安全模式、合规检查与 Windows 安装包发布（预计 2–3 天）
 
-> **目标**：完成真机首次运行闭环、打包脚本与合规声明，产出可直接分发的 Windows x64 安装包。
+> **目标**：完成真机首次运行闭环、发版硬校验、桌面端崩溃安全模式与合规声明，产出可直接分发的 Windows x64 安装包。
 
 ### 核心任务
-1. **打包与资源装配 (`scripts/`)**：
+1. **打包、发版硬校验与资源装配 (`scripts/`)**：
    - `scripts/build-sidecar.ps1`：使用 PyInstaller 打包 Python Sidecar（含 Silero VAD ONNX）；
    - `scripts/prepare-dsh-bundle.ps1`：按 `runtimes/dsh/manifest.json` 锁定版本准备兜底的无头 DSH Runtime（不含未授权第三方逆向插件源码，由用户运行期按需安装）；
-   - `scripts/tauri-with-first-run-reset.ps1`：沿用 HSR 最佳实践，每次打包验收前彻底清理 `%LOCALAPPDATA%\PhainonAgent` 与 WebView 存储，确保全新用户首次启动引导完整可测。
-2. **全量真机回归与 Playwright E2E**：
+   - `scripts/tauri-with-first-run-reset.ps1`：沿用 HSR 最佳实践，每次打包验收前彻底清理 `%LOCALAPPDATA%\PhainonAgent` 与 WebView 存储，确保全新用户首次启动引导完整可测；
+   - **程序化发版硬限制**：打包脚本强制校验本地全量测试通过、版本号与更新日志已同步更新，未满足则直接拦截构建，并保留上一版发布配置支持快速回滚。
+2. **桌面端启动安全模式（Safe Mode）**：
+   - 当 Sidecar 启动失败、本地配置损坏或 WebGL 初始化异常时，Tauri 宿主自动退回零外部依赖的极简安全模式恢复弹窗（提供查看崩溃日志、一键重置配置、跳转下载新版入口），避免用户陷入白屏死局。
+3. **全量真机回归与 Playwright E2E**：
    - 首次启动引导（项目绑定 + 模型/桌面版 DSH 自动探测 + 语音配置）→ 聊天 3D 触摸语音 → 协作像素房真实编程与审批 → 导入自定义酒馆卡+MMD → 手机扫码配对。
-3. **版权与合规终审**：
+4. **版权与合规终审**：
    - 补全 `LICENSE`（Apache-2.0）、`THIRD_PARTY_NOTICES.md`（逐项列明 HSR、Anima、Three.js MMD、PixiJS、Ammo.js、DeepSeek Harness、模型/动作原作者与 HoYoverse 非商用同人声明）。
    - 核查代码与打包产物中零硬编码密钥、零日志泄露 API Key、第三方订阅通道均有明确风险标识。
 

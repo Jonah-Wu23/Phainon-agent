@@ -17,6 +17,13 @@
 | [frontend-phainon-identity.md](design/frontend-phainon-identity.md) | 白厄 Agent 前端视觉系统与三窗口改造规范：三套白厄原生主题色板、太阳光轮与奥赫玛几何母题、3D 三大光影预设、像素「奥赫玛阳光工坊」与导入角色换肤机制 |
 | [phainon-persona-and-lore-spec.md](design/phainon-persona-and-lore-spec.md) | 内置白厄人格内核、3.4 前 / 3.6 顶点互斥时间线裁决、声线/触发/关系三补丁、反 AI 八股 PHI 宪法与 Tier 1/2 分层世界书架构 |
 
+## 工程工作流与治理 (`docs/workflow/` & `REVIEW.md`)
+
+| 文档 | 内容 |
+| :--- | :--- |
+| [dev-workflow.md](workflow/dev-workflow.md) | 长期开发六环节工作流：只读探索、面向人的业务方案与交叉评审、双模型交接与 worktree 并行、测试分层瘦身、疑难 Bug 60% 置信度止损、周期治理与发版硬约束 |
+| [REVIEW.md](../REVIEW.md) | 动态演进的 L1/L2/L3 分级代码审查清单与高频踩坑防复发记录 |
+
 ## 执行计划 (`docs/plans/`)
 
 | 文档 | 内容 |
