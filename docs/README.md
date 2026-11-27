@@ -15,7 +15,7 @@
 | 文档 | 内容 |
 | :--- | :--- |
 | [frontend-phainon-identity.md](design/frontend-phainon-identity.md) | 白厄 Agent 前端视觉系统与三窗口改造规范（原始基线）：三套白厄原生主题色板、太阳光轮与奥赫玛几何母题、3D 三大光影预设、像素「奥赫玛阳光工坊」与导入角色换肤机制 |
-| [frontend-impressionist-phainon.md](design/frontend-impressionist-phainon.md) | Phase 2 印象派外光画框 × 白厄官图轮换前端设计规范（升级首选）：纯 `03 · 外光画框` 透光呼吸架构、16 幅无水印双时间线官图轮换、3.4前/3.4后全站三屏主题联动、7 状态 9 枚小奇美拉 GIF 踩边规范与反 AI 味验收门禁 |
+| [frontend-impressionist-phainon.md](design/frontend-impressionist-phainon.md) | Phase 2 印象派外光画框统一画板前端规范（升级首选）：固定 `16px` 清晰外光画框 + 单一连续工作板、四区分级模糊渐白轮播白厄官图、协作双子态（普通 Agent / 像素工坊）、陪伴聊天 3D 柔光同框、3.4前/3.4后黑曜熔金全站联动与 9 枚小奇美拉 GIF 踩边契约 |
 | [phainon-persona-and-lore-spec.md](design/phainon-persona-and-lore-spec.md) | 内置白厄人格内核、3.4 前 / 3.6 顶点互斥时间线裁决、声线/触发/关系三补丁、反 AI 八股 PHI 宪法与 Tier 1/2 分层世界书架构 |
 
 ## 工程工作流与治理 (`docs/workflow/` & `REVIEW.md`)
