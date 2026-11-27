@@ -7,12 +7,8 @@ from uuid import uuid4
 import pytest
 
 from phainon_agent.core.execution import EngineSessionRef, ModelSelection, TaskRequest
-from phainon_agent.drivers.execution.dsh_sdk import (
-    DshProcessError,
-    DshSdkDriver,
-    _permission,
-    _Turn,
-)
+from phainon_agent.drivers.execution.dsh_sdk import DshProcessError, DshSdkDriver
+from phainon_agent.drivers.execution.dsh_turn import _permission, _Turn
 from runtimes.dsh import desktop_sdk_launch
 
 pytestmark = pytest.mark.live_dsh

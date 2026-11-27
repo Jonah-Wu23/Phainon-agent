@@ -1,4 +1,5 @@
-from phainon_agent.drivers.execution.dsh_sdk import _sandbox_diagnostic, _StderrRing
+from phainon_agent.drivers.execution.dsh_diagnostics import _StderrRing
+from phainon_agent.drivers.execution.dsh_turn import _sandbox_diagnostic
 
 
 def test_stderr_ring_preserves_readable_errors_while_redacting_secrets() -> None:
