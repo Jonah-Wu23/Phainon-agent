@@ -1,7 +1,7 @@
 # ADR-001：白厄 Agent 桌面端底层架构选型裁决书
 
-- **状态**：已拍板（Accepted）
-- **决策对象**：融合 `HSR Partner Harness` 与 `anima-companion`，构建内置唯一白厄、开放酒馆卡 + MMD 模型导入、具备聊天 3D 视觉窗 + 协作像素视觉窗 + 传统工作台的 Windows 桌面端应用。
+- **状态**：已拍板（Accepted，2026-11-28 修订窗口形态为「画架内嵌互斥舞台 + 可选 `stage-3d` 桌面伙伴窗」）
+- **决策对象**：融合 `HSR Partner Harness` 与 `anima-companion`，构建内置唯一白厄、开放酒馆卡 + MMD 模型导入、具备「左侧信纸 + 右侧画架（静息官图 / 陪伴 3D / 并肩像素工坊）+ 可选 3D 桌面伙伴窗」的 Windows 桌面端应用。
 
 ---
 
@@ -14,8 +14,8 @@
 - **否决「Phase 1 并行直连外部官方 ACP v1」**：官方 ACP v1 规范明确不支持中途插入式发送（`session/prompt` 单回合阻塞，运行中并发请求直接报错，仅靠暴力 `session/cancel` 砍回合重发无法实现无损纠偏），且各家外部 CLI 无法统一支持 DSH 原生四档权限与 `auto-review`。
 - **确立唯一最优解（95 分架构）**：
   1. 以 `HSR Partner Harness` 的 **Tauri v2 + React 19 + Python Sidecar + SQLite** 为桌面主壳，保留成熟的双轨编排、酒馆 v2/v3 卡引擎、审批条、语音主链路与手机远程能力，将内置角色精简为**仅留白厄**。
-  2. 抽离 `anima-companion` 的 Three.js / R3F MMD 3D 渲染、触摸射线、注视跟随、表情/口型同步与换装能力，剥离 Next.js 后运行在独立 Tauri 窗口 `stage-3d`。
-  3. 用 **PixiJS** 构建独立的协作模式像素小人房间窗口 `stage-pixel`，完全由归一化语义事件流驱动。
+  2. 抽离 `anima-companion` 的 Three.js MMD 3D 渲染、触摸射线、注视跟随、表情/口型同步与换装能力，剥离 Next.js 后封装为独立舞台模块，默认挂载在主窗右侧画架上，并支持一键弹出为无边框透明桌面伙伴窗 `stage-3d`。
+  3. 用 **PixiJS** 构建协作像素工坊模块 `stage-pixel`，挂载于主窗右侧画架，由白厄委派事件自动覆笔切入、完全由归一化语义事件流驱动（不再单独开窗）。
   4. 执行层收口为 **`DshSdkDriver`（唯一主力，基于 `ExecutionDriver` 抽象端口）**：
      - 对接**桌面版 DSH** 运行时（通过 `ELECTRON_RUN_AS_NODE=1` 直启 `DeepSeek Harness.exe` 内嵌 `app.asar`，复用 `$DSH_HOME` / `desktop` profile 中已安装的 `dsh-chatgpt-subscription` 15 条国内外订阅线路与标准 API，零重复登录；未装桌面版 DSH 时回退内置锁定版 DSH SDK Sidecar）；
      - 全面对齐 DSH 原生四档权限（含常驻挂载 `@deepseek-ai/dsh-experimental-auto-review`），并通过极简 `phainon-sdk-control` 插件暴露 DSH 原生 `agent.steer()`（`/steer` 真·中途插入纠偏）与 `agent.cancel()`（`/cancel` 优雅取消）；
@@ -49,11 +49,11 @@
   - 通过读取桌面版 DSH 的 `desktop` profile 依赖与 `$DSH_HOME` 凭据（用叠加 `--patch` 或派生 SDK 启动配置挂载 `@deepseek-ai/dsh-sdk-jsonrpc-server`，不启动桌面版 Electron UI 壳），用户只需在桌面版 DSH 登录一次，白厄 Agent 即可直接调用其全部已配置模型、订阅线路与号池。
   - 对未安装桌面版 DSH 的用户，提供内置锁定版本的无头 DSH Runtime + 按需引导安装 `dsh-chatgpt-subscription` 与复用其原生订阅配置页面，彻底免去自研 18 家 OAuth/号池前端的巨额维护成本。
 
-### 分歧 4：多视觉窗口的桌面形态与 GPU 资源策略
-- **裁决：采用 Tauri v2 原生三窗口（`main` 传统工作台 + `stage-3d` 聊天 3D 窗 + `stage-pixel` 协作像素窗），视觉窗按模式互斥渲染。**
-- **依据**：
-  - Tauri 原生多窗口允许聊天 3D 窗独立拖拽、缩放乃至后续开启透明置顶桌宠态，同时让传统工作台保持专业可读性。
-  - 切入协作模式时自动挂起 `stage-3d` 的 Three.js 渲染循环（并按配置释放高频物理步进），切回聊天模式时暂停 `stage-pixel` 高帧率循环，避免双 WebGL 窗口挤爆集成显卡显存。
+### 分歧 4：多视觉舞台的桌面形态与 GPU 资源策略（2026-11-28 修订）
+- **裁决：采用「主窗画架内嵌 3D / 像素互斥舞台 + 可选 `stage-3d` 无边框透明桌面伙伴窗」（`stage-pixel` 不再单独开窗），同一时刻默认只允许一套舞台提交绘制。**
+- **演进依据**：
+  - 早期方案把 3D 舞台与像素工坊拆成两个常驻独立窗，实际体验会割裂「聊天近距离陪伴」与「边聊边把事做完」的同框感受；同时在主窗内直接挂载解耦的 Canvas/React 舞台模块，避免了 Tauri 实验性子 WebView 盖住主窗细节纸、菜单与未完成边缘的原生合成冲突。
+  - 日常对话时画架展示 3D 白厄，白厄委派给古代机械后画架覆笔切入像素工坊并暂停 3D 渲染，裁决收尾停留 8 秒后回 3D 并停掉像素工坊 Ticker；细节纸滑出、窗口隐藏或非活跃满 10 分钟时暂停/释放显存，同时保留一键弹出 `stage-3d` 透明伙伴窗（弹出时主窗释放 3D），兼顾近距离同框与集显保护。
 
 ---
 
@@ -64,8 +64,8 @@
 | 编号 | 关键假设 | 反事实检验：撤掉该假设，结论是否还成立？ | 应对与验证门禁 |
 | :--- | :--- | :--- | :--- |
 | **H1** | 桌面版 DSH 所在 `$DSH_HOME` 的 `desktop` profile 插件与凭据，可经同 `$DSH_HOME` 下的 `phainon-sdk` 被 Python Sidecar 稳定拉起、列举模型并执行完整工具/子代理/审批闭环。 | **✅ Phase 0 已实机证成**（`ELECTRON_RUN_AS_NODE=1` 直启 `DeepSeek Harness.exe` 内嵌 `0.2.2-rc.3`，列出 8 Provider 33 模型，桌面配置零改动）。 | 已通过 Phase 0 门禁，版本锁定于 `runtimes/dsh/manifest.json`。 |
-| **H2** | 存在两类核心用户：一类使用标准 API（追求极致语音低延迟），另一类仅持有 ChatGPT/Claude/Kimi/GLM/MiniMax 订阅套餐不愿额外充 API。 | **撤掉 H2（假设全部用户都有独立标准 API Key）**，则 `DshBridgeDialogueModel` 不再必要，可砍掉 ~150 行聊天转发桥，聊天模式纯走 `DirectApiDialogueModel`，整体架构更简洁。 | `DshBridgeDialogueModel` 放在 Phase 5 实现，不阻塞主干交付。 |
-| **H3** | 用户机器为 Windows x64，拥有基本 DX11/WebGL2 显卡支持，且能接受 3D 聊天窗与像素协作窗互斥活跃以控制显存占用。 | **撤掉 H3（要求 3D MMD 与像素房 60fps 同屏常驻）**，则需在 `stage-3d` 增加低画质/关闭后处理（Bloom/DoF）档位与按需暂停物理计算（Ammo.js），否则核显本将出现明显掉帧。 | 在 Phase 3/4 默认提供“互斥活跃”与“省电/降动画”开关，避免核显过载。 |
+| **H2** | 存在两类核心用户：一类使用标准 API（追求极致语音低延迟），另一类仅持有 ChatGPT/Claude/Kimi/GLM/MiniMax 订阅套餐不愿额外充 API。 | **撤掉 H2（假设全部用户都有独立标准 API Key）**，则 `DshBridgeDialogueModel` 不再必要，可砍掉聊天转发桥，聊天纯走 `DirectApiDialogueModel`，整体架构更简洁。 | **✅ 已在 Phase 1 提前实现**（`dsh_bridge.py`），Phase 5 收尾设置与稳定性回归。 |
+| **H3** | 用户机器为 Windows x64，拥有基本 DX11/WebGL2 显卡支持，且能接受主窗画架的 3D 舞台与像素工坊单活跃互斥渲染以控制显存占用。 | **撤掉 H3（要求 3D MMD 与像素工坊 60fps 同屏常驻）**，则需在 `stage-3d` 开启 `minimal_eco` 省电光线与降帧档位（伙伴窗可按需开 20fps 并行），否则核显本将出现明显掉帧。 | 在 Phase 3/4 默认实行单活跃互斥与非活跃 10 分钟释放，并提供「只看画」与省电开关。 |
 | **H4** | 第三方订阅插件（`dsh-chatgpt-subscription`）中部分非公开协议线路会随上游平台风控随时变动或失效；同时用户明确接受以桌面版 DSH + Subscription Hub（含标准 API 路线 + 15 条订阅路线）作为主力执行架构。 | **若撤掉该假设**（未来必须脱离 DSH 直连某个官方外部 ACP CLI，且可接受不支持中途插入与不支持 DSH Auto Review），由于保留了 `ExecutionDriver` 抽象接口，届时可作为可选扩展挂回 `AcpDriver`，主架构零返工。 | 外部按需加载且可独立升级，UI 对每条线路明确区分标准 API 与第三方订阅风险等级；DSH 内标准 API 路线随时保底。 |
 
 ---
@@ -74,7 +74,7 @@
 
 | 维度 | 路子一：全量桌面版 DSH 插件整合包 | 路子二：Fork `t3code` | 路子三：纯 ACP v1 | **最终裁决：Tauri 自控壳 + 双脑 + 桌面版 DSH SDK & Subscription Hub 主力路线** |
 | :--- | :---: | :---: | :---: | :---: |
-| 多视觉窗口（3D MMD + 像素房） | 不可行（封闭 Slot + Electron 不透明壳） | 极差（重度 IDE 布局改造） | 优 | **优（Tauri 原生三窗 + 互斥省显存）** |
+| 多视觉舞台（3D MMD + 像素工坊） | 不可行（封闭 Slot + Electron 不透明壳） | 极差（重度 IDE 布局改造） | 优 | **优（主窗画架内嵌互斥舞台 + 可选 `stage-3d` 透明伙伴窗）** |
 | 中途插入式发送（Mid-turn Steering） | 优 | 视外部 CLI 而定 | **不可行（ACP v1 单回合阻塞）** | **优（`dsh-agent-loop` 原生 `agent.steer()` + `/steer` 插件）** |
 | 权限四档与自动审查对齐 | 优 | 无 DSH Auto Review | 碎片化不支持 | **优（100% 对齐 DSH 原生四档 + 常驻 `auto-review`）** |
 | 桌面版 DSH 订阅与插件零重复配置 | 优 | 无 | 未验证且丢子代理树 | **优（Phase 0 已验证复用 `$DSH_HOME` 15 条线路 + 标准 API）** |

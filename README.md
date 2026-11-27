@@ -6,38 +6,39 @@
 
 ## 产品核心形态
 
-同一角色、同一套长期记忆与人格上下文，贯穿两种视觉交互场景与一个专业工作台：
+同一角色、同一套长期记忆与人格上下文，落在「左侧信纸 + 右侧画架」的统一桌面主窗口中。界面不设模式开关，用户只管和白厄自然说话，由白厄每轮自主决定是否把活交给古代机械，右侧画架随之在三态之间覆笔切换：
 
-| 窗口 / 模式 | 职责与核心体验 | 技术实现 |
+| 形态 / 舞台 | 职责与核心体验 | 技术实现 |
 | :--- | :--- | :--- |
-| **传统主窗口 (`main`)** | 双轨对话时间线、助手工作台（工具卡片/Diff/文件/终端/审批条）、角色创作工作室、模型与订阅中心、语音与手机远程设置 | Tauri v2 + React 19 + Vite + Zustand |
-| **聊天模式视觉窗 (`stage-3d`)** | 3D MMD 实时形象互动：单击/双击/长按/拖拽触摸反馈（头/脸/眼/手/肩/身）、鼠标注视跟随、TTS 口型同步、换装与情绪动作 | Three.js / React Three Fiber + MMD Loader（抽离自 `anima-companion`） |
-| **协作模式视觉窗 (`stage-pixel`)** | 2D 像素小人工作室：白厄与编程助手（神秘的古代机械）同处一室，根据真实工具调用、子代理分身、审批等待与成败事件实时演出 | PixiJS 2D 事件驱动状态机 |
+| **主窗口 · 信纸 (`main`)** | 同一段自然对话流内贯通陪伴与编程委派（工作笺、过程记录、授权笺、失败笺、滑出细节纸 Diff/终端核查、动态情绪头像、输入框小奇美拉、设置与画室） | Tauri v2 + React 19 + Vite + Zustand |
+| **主窗口 · 画架舞台（内嵌三态互斥）** | **静息官图**（启动首帧、省电、只看画与降级兜底）、**陪伴 3D**（平时胸像距离触摸/注视/口型/神态/换装）、**并肩像素工坊**（白厄委派后自动切入，与古代机械实时演出十种工作状态，裁决后停留 8 秒自动回 3D，画签随时可手动切） | Three.js / MMD Loader（抽离自 `anima-companion`）与 PixiJS v8 各自模块解耦挂载，单活跃渲染 |
+| **可选桌面 3D 伙伴窗 (`stage-3d`)** | 从画架一键弹出为无边框透明桌面伙伴窗，加载同一套 3D 舞台模块；弹出期间主窗画架释放 3D 并退回静息官图 | Tauri v2 可选独立透明窗（像素工坊不再单独开窗） |
 
 ---
 
 ## 核心架构决策（摘要）
 
-本项目的底层架构在综合评审“全量 DSH 插件包”、“Fork `t3code`”与“自控主壳 + 双驱动执行网关”三种路线后确立（完整裁决与反事实检验见 [ADR-001](docs/architecture/ADR-001-architecture-decision.md)）：
+本项目的底层架构在综合评审“全量 DSH 插件包”、“Fork `t3code`”与“自控主壳 + 双驱动执行网关”三种路线后确立（完整裁决与演进说明见 [ADR-001](docs/architecture/ADR-001-architecture-decision.md)）：
 
-1. **自控桌面主壳**：以 `HSR Partner Harness` 的 **Tauri v2 + React + Python Sidecar + SQLite** 架构为蓝本演进，避免 Electron 不透明外壳与封闭插件槽对多视觉窗口的限制。
+1. **自控桌面主壳**：以 `HSR Partner Harness` 的 **Tauri v2 + React + Python Sidecar + SQLite** 架构为蓝本演进，避免 Electron 不透明外壳与封闭插件槽对定制画架舞台与透明桌面伙伴窗的限制。
 2. **双脑解耦**：
-   - **角色大脑（`DialogueModel`）**：负责第一人称人格装配、世界书注入、长期记忆与语音低延迟对话；默认直连标准 API，同时通过极简 DSH 订阅转发桥支持“无 API Key 仅用订阅套餐”的场景。
+   - **角色大脑（`DialogueModel`）**：负责第一人称人格装配、世界书注入、长期记忆、委派决策与语音低延迟对话；默认直连标准 API，同时通过极简 DSH 订阅转发桥支持“无 API Key 仅用订阅套餐”的场景。
    - **编程执行大脑（`ExecutionDriver`）**：以隔离进程运行的 **`DshSdkDriver`** 为唯一主力（面向**桌面版 DSH** 运行时：零重复登录复用 `desktop` profile 的 `dsh-chatgpt-subscription` 15 条订阅线路与标准 API，原生对齐四档权限含 `auto-review`，并经轻量插件支持 `/steer` 真·中途插入纠偏与 `/cancel` 优雅取消；保留 `ExecutionDriver` 抽象口供未来按需扩展）。
-3. **单一真相源 + 归一化视觉事件流**：Python Sidecar 维护全部业务状态，通过统一 `VisualStageEvent` 驱动 3D 窗口与像素房间；底层切换任意模型或编程 Agent，前端视觉演出层零改动。
-4. **内置唯一角色 + 固定助手 + 统一角色包**：内置仅保留白厄，协作助手**固定为「神秘的古代机械」且不可更换**（绑定其他酒馆角色时对接的依然是神秘的古代机械）；通过角色卡 `extensions.phainon_agent` 统一绑定 MMD 模型包、语音配置与可选动态像素素材（非白厄角色的动态像素素材需由用户提供，未提供时默认使用白厄的像素素材）。
+3. **单一真相源 + 归一化视觉事件流**：Python Sidecar 维护全部业务状态，通过统一 `VisualStageEvent` 驱动主窗画架 3D / 像素工坊、动态情绪头像、输入框小奇美拉与可选 `stage-3d` 伙伴窗；底层切换任意模型或编程 Agent，前端视觉演出层零改动。
+4. **内置唯一角色 + 固定助手 + 统一角色包**：内置仅保留白厄，协作助手**固定为「神秘的古代机械」且不可更换**（绑定其他酒馆角色时对接的依然是神秘的古代机械）；通过角色卡 `extensions.phainon_agent` 统一绑定主题色、画架图库、MMD 模型包、情绪头像包、语音配置与可选动态像素素材（非白厄角色的动态像素素材需由用户提供，未提供时默认使用白厄的像素素材）。
 
 ---
 
 ## 文档导航
 
-- [AGENTS.md](AGENTS.md) — 最高工作准则、反防御交付协议、工程铁律与仓库红线
+- [AGENTS.md](AGENTS.md) — 产品北极星、核心底线、开放探索空间与开发约定
 - [PHILOSOPHY.md](PHILOSOPHY.md) — 产品与架构设计哲学
 - [docs/README.md](docs/README.md) — 文档总索引
-- [docs/architecture/ADR-001-architecture-decision.md](docs/architecture/ADR-001-architecture-decision.md) — 底层架构选型裁决书（三方案综合分析）
-- [docs/architecture/system-architecture.md](docs/architecture/system-architecture.md) — 系统分层架构、多窗口同步与 `CharacterBundle` 规范
+- [docs/architecture/ADR-001-architecture-decision.md](docs/architecture/ADR-001-architecture-decision.md) — 底层架构选型裁决书（含画架内嵌与伙伴窗演进裁决）
+- [docs/architecture/system-architecture.md](docs/architecture/system-architecture.md) — 系统分层架构、主窗画架与伙伴窗同步及 `CharacterBundle` 规范
 - [docs/architecture/event-and-visual-contract.md](docs/architecture/event-and-visual-contract.md) — `ExecutionDriver`、`DialogueModel` 与统一视觉状态机契约
-- [docs/design/frontend-phainon-identity.md](docs/design/frontend-phainon-identity.md) — 白厄专属前端视觉体系、三套主题令牌与三窗口界面改造规范
+- [docs/design/easel-letters-main-window.md](docs/design/easel-letters-main-window.md) — 「画架信笺」主窗口设计稿（现行唯一前端依据）
+- [docs/design/easel-letters-stages.md](docs/design/easel-letters-stages.md) — 「画架信笺」画架舞台规范（静息官图、陪伴 3D、并肩像素工坊与桌面伙伴窗）
 - [docs/design/phainon-persona-and-lore-spec.md](docs/design/phainon-persona-and-lore-spec.md) — 白厄双时间线人格内核、反 AI 八股语言宪法与分层世界书规范
 - [docs/plans/EXECUTION-PLAN.md](docs/plans/EXECUTION-PLAN.md) — 从 Phase 0 验证到 Phase 6 打包发布的完整执行计划
 

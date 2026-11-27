@@ -9,10 +9,9 @@
 ```mermaid
 flowchart TB
     subgraph Shell["Tauri v2 Windows 桌面主壳 (Rust + WebView2)"]
-        WMain["主窗口 main\n传统工作台 · 双轨消息 · Diff/终端\n审批条 · 角色工作室 · 模型/订阅中心"]
-        W3D["聊天视觉窗 stage-3d\nThree.js / R3F · MMD PMX/VMD\n触摸命中 · 注视跟随 · 口型同步 · 换装"]
-        WPixel["协作视觉窗 stage-pixel\nPixiJS 2D 像素房间\n白厄 + 编程助手 + 子代理分身 + 审批举牌"]
-        RustHost["Rust 宿主层\n多窗口生命周期 · Windows Job Object 进程托管\n本地资产协议 phainon-asset:// · 原生文件选择"]
+        WMain["主窗口 main（画架信笺）\n左侧信纸：自然对话流 · 工作笺/授权笺/细节纸 · 情绪头像 · 小奇美拉 · 设置与画室\n右侧画架（单活跃互斥）：静息官图 / 3D 白厄模块 / PixiJS 像素工坊模块"]
+        W3D["可选桌面伙伴窗 stage-3d\n无边框透明窗 · 复用同一 3D 舞台模块\n弹出时主窗画架释放 3D 并退回静息官图"]
+        RustHost["Rust 宿主层\n主窗与 stage-3d 伙伴窗生命周期 · Windows Job Object 进程托管\n本地资产协议 phainon-asset://（素材库与角色包作用域）· 原生文件选择"]
     end
 
     Mobile["手机远程端 (PWA / Android)\nCloudflare Quick Tunnel / LAN 配对"]
@@ -45,7 +44,6 @@ flowchart TB
 
     WMain <--> Bus
     W3D <--> Bus
-    WPixel <--> Bus
     Mobile <--> Bus
     RustHost -.托管子进程与窗口.-> Sidecar
 
@@ -75,16 +73,16 @@ flowchart TB
 - **二级子进程**：由 Python Sidecar 按需拉起的 DSH SDK 子进程、ACP CLI 子进程、Cloudflare `cloudflared` 隧道进程。
 - **保证**：主应用异常崩溃或退出时，操作系统内核自动终止整棵进程树，彻底杜绝僵尸 Node/DSH/Python 进程残留。
 
-### 2. 三窗口状态同步与 GPU 显存隔离
-- **单一真相源**：所有业务状态变更先落 Python Sidecar（写 SQLite），再通过带单调递增 `sequence` 和 `stream_id` 的 `EventFanout` 广播给所有已连接窗口（`main`、`stage-3d`、`stage-pixel`、手机端）。
-- **多窗口通信路径**：
-  - `main` 通过 Tauri IPC / 本地回环 WebSocket (`127.0.0.1:<ephemeral_port>` + 启动一次性 Token) 连接 Sidecar；
-  - `stage-3d`、`stage-pixel` 直接连接同一本地回环 WS 端点，接收增量事件并上报交互动作（3D 触摸事件、像素房快捷审批点击、截图入库请求）；
-  - 任何窗口刷新或重新打开时，执行一次 `bootstrap/snapshot` 全量对账，保证跨窗口状态零漂移。
-- **GPU 显存互斥策略**：
-  - 处于 **聊天模式（`chat`）** 时：`stage-3d` 处于活跃渲染态（60fps/刷新率自适应），`stage-pixel` 暂停 Ticker（0fps 休眠或隐藏）。
-  - 处于 **协作模式（`collab`）** 时：`stage-pixel` 处于活跃渲染态，`stage-3d` 自动暂停 `requestAnimationFrame` 与 Ammo.js 物理步进（可由用户主动覆盖开启“双窗同开”，但默认省显存）。
-  - 窗口最小化或被完全遮挡时，自动降帧至休眠态。
+### 2. 窗口拓扑、舞台状态同步与 GPU 显存隔离
+- **单一真相源**：所有业务状态变更先落 Python Sidecar（写 SQLite），再通过带单调递增 `sequence` 和 `stream_id` 的 `EventFanout` 广播给主窗口 `main`、已弹出的可选桌面伙伴窗 `stage-3d` 与手机远程端。
+- **窗口与模块拓扑**：
+  - `main` 主窗口采用「左侧信纸 + 右侧画架」统一界面（不设陪伴/协作模式开关），通过 Tauri IPC / 本地回环 WebSocket (`127.0.0.1:<ephemeral_port>` + 启动一次性 Token) 连接 Sidecar；
+  - 3D 舞台模块（`desktop/src/windows/stage-3d/`）与像素工坊模块（`desktop/src/windows/stage-pixel/`）直接挂载在 `main` 的右侧画架中，共享主窗事件流，彼此代码与渲染上下文完全解耦；`stage-pixel` 不再单独开窗；
+  - 用户点击「请他到桌面上」时，主窗先释放画架上的 3D 渲染器并退回静息官图，再打开无边框透明窗口 `stage-3d`（加载同一 3D 舞台模块并连接同一本地回环 WS 端点）；任意窗口刷新或重开时执行 `bootstrap/snapshot` 全量对账，保证零漂移。
+- **GPU 显存单活跃互斥策略**：
+  - **平时**：画架运行 3D 白厄（说话、聆听、触摸或鼠标悬停时 60fps，其余时间 30fps），像素工坊 Ticker 保持停止（0fps）；
+  - **执行期间**：白厄自主委派发出 `delegation.dispatched` 后，画架覆笔转到像素工坊（Ticker 上限 30fps）并立即暂停 3D 渲染（`requestAnimationFrame` 与 Ammo.js 物理步进停止）；裁决完成后停留 8 秒自动覆笔回 3D 并停掉像素工坊 Ticker（用户也可随时在画签手动切换）；
+  - **遮挡、休眠与释放**：窗口隐藏/最小化或细节纸完全盖住画架时，渲染全部暂停；任一舞台暂停满 10 分钟或开启省电时释放几何体、贴图与物理世界；桌面伙伴窗打开且画架进入像素工坊时默认停帧（仅用户主动开启「工作时也让桌面上的他动起来」时以 20fps 运行）；舞台渲染异常或 `webglcontextlost` 就地回退至静息官图并展示原始错误，不影响信纸对话、授权与细节纸。
 
 ---
 
@@ -125,7 +123,7 @@ CharacterBundle (持久化于 %LOCALAPPDATA%\PhainonAgent\characters\<character_
 │   │       ├── model.pmx         # PMX 模型与相对路径贴图
 │   │       ├── preview.webp      # 换装缩略图
 │   │       └── rig.json          # 缩放、相机微调、骨骼别名映射（适配任意第三方 PMX）
-│   └── motion-manifest.json      # VMD 动作映射（待机/倾听/说话/开心/害羞/触摸部位反应）
+│   └── motion-manifest.json      # VMD 动作映射（含 emotion 七态、touch 命中区×手势、pipeline 语音待机三张表）
 ├── avatar/                       # 气泡左侧分情绪动态头像（可选，GIF/APNG/WebP 或帧动画）
 │   └── emotions/                 # 按 emotion 映射；导入角色未提供时回退角色卡静态头像
 ├── pixel/                        # 像素动态素材（可选，需由用户自行提供）
@@ -144,8 +142,13 @@ CharacterBundle (持久化于 %LOCALAPPDATA%\PhainonAgent\characters\<character_
     "phainon_agent": {
       "schema_version": 1,
       "theme": {
-        "primary": "#D4A359",
-        "accent": "#5B7FA6"
+        "base": "light",
+        "accent": "#3F7FB5",
+        "accent_2": "#D4A12E",
+        "shade": "#7B78B5"
+      },
+      "easel": {
+        "gallery_dir": null
       },
       "avatar_binding": {
         "emotion_pack": null
@@ -185,4 +188,4 @@ CharacterBundle (持久化于 %LOCALAPPDATA%\PhainonAgent\characters\<character_
 
 ### 2. 手机远程（继承 HSR 安全模型）
 - PC 为唯一执行端与存储端，手机通过 Cloudflare Quick Tunnel（官方 `cloudflared` 哈希校验子进程）或显式局域网模式扫码配对接入。
-- 手机端继续承载：文字/语音对话、任务进展查看、高危操作远程审批、角色语音收听。3D 与像素重渲染仅在 PC 桌面端运行。
+- 手机端继续承载：文字/语音对话、工作笺进展查看、高危操作远程审批、角色语音收听；顶部横条仅显示由 PC 端缩放至长边 1080px 下发的静息官图，3D 舞台、像素工坊与伙伴窗仅在 PC 桌面端运行。

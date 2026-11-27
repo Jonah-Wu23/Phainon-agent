@@ -1,7 +1,7 @@
 # Phainon Agent Phase 2 前端设计规范：外光画框统一画板 × 分级渐白轮播 × 三态无缝协同
 
-> **文档状态**：终版定稿（确立单一连续工作板、四区分级模糊渐白轮播、协作双子态与聊天 3D 同框架构，融合独立盲审全部反 AI 味精修细则）  
-> **文档边界**：本文档为 Phase 2 前端视觉升级首选规范，原基线 [frontend-phainon-identity.md](frontend-phainon-identity.md) 保持原样不改；窗口隔离、状态机与人格红线严格服从 [system-architecture.md](../architecture/system-architecture.md)、[event-and-visual-contract.md](../architecture/event-and-visual-contract.md) 与 [phainon-persona-and-lore-spec.md](phainon-persona-and-lore-spec.md)。
+> **文档状态**：历史素材来源，已由 [画架信笺：白厄主窗口设计稿](easel-letters-main-window.md) 与 [画架舞台](easel-letters-stages.md) 取代（保留同框思路与设置页上画下台构图作为参考；凡与画架信笺冲突处一律以画架信笺为准）。
+> **文档边界**：历史原基线 [frontend-phainon-identity.md](frontend-phainon-identity.md) 同为归档参考；窗口隔离、状态机与人格红线服从 [system-architecture.md](../architecture/system-architecture.md)、[event-and-visual-contract.md](../architecture/event-and-visual-contract.md) 与 [phainon-persona-and-lore-spec.md](phainon-persona-and-lore-spec.md)。
 
 ---
 

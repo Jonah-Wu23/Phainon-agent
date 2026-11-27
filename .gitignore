@@ -54,7 +54,8 @@ runtimes/dsh/node_modules/
 runtimes/dsh/profiles/*/node_modules/
 runtimes/dsh/profiles/*/.credentials.yaml
 
-# Heavy local binary character assets (MMD models/motions/local weights - managed outside git or via release bundle)
+# Heavy local binary character assets & official-art design screenshots (managed outside git or local-only)
+docs/design/图片/
 assets/characters/**/models/
 assets/characters/**/motions/
 assets/characters/**/reference_voices/
