@@ -1,66 +1,19 @@
 # 统一事件总线、驱动接口与视觉状态机契约
 
-本契约是连接 **Python Sidecar**、**双驱动执行层（DSH SDK / ACP）**、**聊天 3D 窗 (`stage-3d`)** 与 **协作像素窗 (`stage-pixel`)** 的唯一边界规范。顶层契约一旦冻结，所有跨模块开发均以此为准。
+本文件定义 Python Sidecar 与 DSH 执行驱动、角色对话驱动和桌面窗口之间的契约。视觉章节分别标出已经由 Sidecar 发出的事件和待接入的界面。
 
 ---
 
 ## 一、核心端口契约（Python 侧）
 
 ### 1. `ExecutionDriver`（编程执行大脑统一端口）
-演进自 `HSR Partner Harness` 的 `CodingEngine`，`DshSdkDriver` 与 `AcpDriver` 必须实现完全一致的异步接口与事件语义；**权限模型全面对齐桌面版 DSH 原生四档（`PermissionPreset`）**：
-
-```python
-PermissionPreset = Literal[
-    "read-only",           # 只读：sandbox=read-only, approval=ask
-    "workspace-write",     # 工作区可写（默认）：sandbox=workspace-write, approval=ask
-    "danger-full-access",  # 完全访问：sandbox=danger-full-access, approval=never
-    "auto",                # 自动审查 [EXP]：sandbox=danger-full-access, approval=ask，由 @deepseek-ai/dsh-experimental-auto-review 逐调用审查，被拒或高风险回落原生 approval/request
-]
-
-ApprovalOutcome = Literal["allowed-once", "rejected", "cancelled"]
-
-class ExecutionDriver(ABC):
-    driver_id: str  # "dsh_sdk"（唯一主力）；保留扩展口供未来可选驱动接入
-
-    async def probe_capabilities(self) -> DriverCapabilities: ...
-    async def list_models(self) -> list[ProviderModelInfo]: ...
-    async def open_session(
-        self,
-        project: ProjectRef,
-        stored_ref: EngineSessionRef | None = None,
-        *,
-        permission_preset: PermissionPreset = "workspace-write",
-        developer_instructions: str | None = None,
-        model_override: ModelSelection | None = None,
-    ) -> EngineSessionRef: ...
-
-    async def set_permission_preset(
-        self, session_ref: EngineSessionRef, preset: PermissionPreset
-    ) -> PermissionState: ...
-
-    async def run_turn(
-        self, session_ref: EngineSessionRef, request: TaskRequest
-    ) -> AsyncIterator[NormalizedEngineEvent]: ...
-
-    async def steer_turn(
-        self, session_ref: EngineSessionRef, amendment: TaskAmendment
-    ) -> None: ...  # 真·中途插入纠偏（DSH 走 /steer -> agent.steer(next-step)）
-
-    async def resolve_approval(
-        self, session_ref: EngineSessionRef, approval_id: str, outcome: ApprovalOutcome
-    ) -> None: ...
-
-    async def cancel_turn(self, session_ref: EngineSessionRef, turn_id: str) -> None: ...
-    async def aclose(self) -> None: ...
-```
+当前编程执行驱动是 [DshSdkDriver](../../src/phainon_agent/drivers/execution/dsh_sdk.py)。会话、回合控制和事件迭代器签名见 [ExecutionDriver](../../src/phainon_agent/core/execution.py#L94)。`open_session` 省略 `permission_preset` 时沿用 DSH 会话预设，运行时新会话默认使用 `workspace-write`。`run_turn`、`queue_followup` 和 `replay_workspace_tool` 都返回归一化事件的异步迭代器。
 
 #### 权限对齐、控制通道与驱动边界约定
 - **`DshSdkDriver`（唯一主力路线）**：
   - 权限与审查：直接使用桌面版 DSH 原生 `@deepseek-ai/dsh-sandbox-local`、`@deepseek-ai/dsh-permission-presets`、`@deepseek-ai/dsh-user-approval` 与常驻挂载于 `phainon-sdk` 的 `@deepseek-ai/dsh-experimental-auto-review`；运行时经 `session/query` 执行 `/permission <preset>` 切换会话预设（默认 `workspace-write`，切入 `auto` 前 UI 弹出实验风险确认），禁止在 DSH 上叠造重复的 Python 沙箱或自研 LLM Reviewer。
-  - 三种回合控制语义（由 `runtimes/dsh/plugins/phainon-sdk-control/` ~35 行轻量插件补齐，零魔改 `app.asar`）：
-    1. **常规任务 / 回合末排队** → 原生 `session/prompt`（DSH 内部走 `agent.followup`，当前回合结束后运行）；
-    2. **中途插入式纠偏（`steer_turn`）** → `session/query` 执行 `/steer <text>`（调用 `agent.steer(createUserMessage(..., source: { kind: 'user' }))`，当前工具步结束后立刻插队生效，保留 `auto-review` 用户授权权威，不砍断在途上下文）；
-    3. **优雅取消（`cancel_turn`）** → `session/query` 执行 `/cancel`（调用 `agent.cancel({ kind: 'user' })`）。
+  - 常规任务和回合末追发使用原生 `session/prompt`，追发绑定预期回合。
+  - [SDK 控制插件](../../runtimes/dsh/plugins/phainon-sdk-control/index.mjs) 通过 `session/query` 接收 `/steer <text>` 和 `/cancel`，校验 `expectedTurn`。纠偏调用 `agent.steer()`，区分用户和角色来源；取消调用 `agent.cancel()` 并保留排队消息。
 - **外部 `AcpDriver`（降级为未来可选扩展）**：官方 ACP v1 规范不支持标准中途插入式发送且不支持 DSH Auto Review，Phase 1 不实施；保留 `ExecutionDriver` 抽象口供未来 ACP v2 标准化 `session/inject` 后按需接入。
 - **错误透传与 Windows 沙箱目录授权体验（Let It Fail + 产品级引导）**：
   - `AUTO_REVIEW_DENIED`、`AUTO_REVIEW_FAILED`、`APPROVAL_REJECTED`、`SANDBOX_DENIED`、`SANDBOX_PREPARATION_FAILED` 均须原样映射至 `tool.completed(ok=false, error_code=...)` 暴露给用户与白厄裁决。
@@ -87,30 +40,34 @@ class ExecutionDriver(ABC):
 | `turn.cancelled` | 回合被用户取消 | `task_id` |
 
 ### 3. `DialogueModel`（角色大脑统一端口）
-保留 `HSR Partner Harness` 现有的 `stream_reply` / `generate_title` / `generate_summary` / `complete_json`，并在 `CharacterTurn` 中正式纳入**具身表达元数据**（由模型按结构化输出自主决定，代码严禁做关键词猜测）：
+[对话端口与 Pydantic 模型](../../src/phainon_agent/core/dialogue.py) 定义 `stream_reply(messages) -> AsyncIterator[str | CharacterTurn]` 和 `aclose()`。流先输出台词增量，结束时输出完整的 `CharacterTurn`；具身表达由模型填入结构化字段。
 
 ```python
-class EmbodimentCue(FrozenModel):
-    emotion: Literal["neutral", "happy", "gentle", "focused", "surprised", "sad", "shy", "proud", "worried"] = "neutral"
-    motion_tag: str | None = None      # 如 "nod", "wave", "think", "cheer"，映射到角色 motion-manifest
+class EmbodimentCue(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+    emotion: Literal["neutral", "happy", "gentle", "focused", "surprised", "sad", "worried"]
+    motion_tag: str | None = None
     gaze_target: Literal["user", "desk", "assistant", "away"] = "user"
 
-class CharacterTurn(FrozenModel):
-    speech: str
-    embodiment: EmbodimentCue = Field(default_factory=EmbodimentCue)
-    delegation: DelegationDraft | None = None
-    memory: tuple[MemoryDraft, ...] = ()
-    reasoning: str = ""
-    delegation_missed: bool = False
+class CharacterTurn(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+    speech: str = Field(min_length=1)
+    embodiment: EmbodimentCue
+    delegation: DelegationDraft | None
+    memories: tuple[MemoryDraft, ...] = Field(default=(), max_length=8)
 ```
+
+`speech` 只存放台词。`embodiment` 必填，`emotion` 没有默认值。`delegation` 也必须出现；未委派时填 `null`，委派时只填非空 `summary`。`memories` 可省略，条目由 `scope`（`character`、`project` 或 `global`）、`key` 和 `content` 组成；后两者会去除首尾空白，长度分别为 1 至 80 和 1 至 500。模型拒绝额外字段。
 
 ---
 
 ## 二、统一视觉状态机（`VisualStageEvent`）
 
-Python Sidecar 内的 `VisualStateMachine` 消费所有会话事件、语音事件、3D 触摸事件与 `NormalizedEngineEvent`，向外输出统一的 `VisualStageEvent` 信封（复用 `stream_id + sequence` 单调序列）。
+Sidecar 的 [VisualStateMachine](../../src/phainon_agent/core/visual_state_machine.py) 处理会话和执行事件。编排器在状态变化时发布 `visual.pixel.state_changed`，载荷包含 `conversation_id`、十种 `pixel_state` 之一、最多三个 `active_subagents` 以及可空的 `approval`。`visual.3d.embodiment` 由编排器根据角色回合单独发出。视觉事件复用 Sidecar 的 `stream_id` 与单调递增的 `sequence`。
 
 ### 1. 协作模式像素房间状态机 (`stage-pixel`)
+
+下图列出 Sidecar 的主要状态转换。四种工作态可随 `tool.started` 的类别切换；`turn.cancelled` 清理现场状态并回到 `IDLE`。
 
 ```mermaid
 stateDiagram-v2
@@ -118,7 +75,8 @@ stateDiagram-v2
     IDLE --> DISCUSSING : user.message / character.speaking
     DISCUSSING --> IDLE : character.turn.completed (no delegation)
     DISCUSSING --> DELEGATING : delegation.dispatched
-    IDLE --> DELEGATING : turn.started (direct workbench task)
+    IDLE --> DELEGATING : turn.started
+    DISCUSSING --> DELEGATING : turn.started
     DELEGATING --> READING : tool.started(read/search)
     DELEGATING --> CODING : tool.started(write)
     DELEGATING --> RUNNING_CMD : tool.started(shell)
@@ -129,11 +87,14 @@ stateDiagram-v2
     READING --> WAITING_APPROVAL : approval.requested
     CODING --> WAITING_APPROVAL : approval.requested
     RUNNING_CMD --> WAITING_APPROVAL : approval.requested
-    WAITING_APPROVAL --> CODING : approval.resolved(allowed-once / rejected -> restore working state)
-    DELEGATING --> CELEBRATE : turn.completed(ok=true)
-    READING --> CELEBRATE : turn.completed(ok=true)
-    CODING --> CELEBRATE : turn.completed(ok=true)
-    RUNNING_CMD --> CELEBRATE : turn.completed(ok=true)
+    WAITING_APPROVAL --> DELEGATING : matching approval.resolved
+    WAITING_APPROVAL --> READING : matching approval.resolved
+    WAITING_APPROVAL --> CODING : matching approval.resolved
+    WAITING_APPROVAL --> RUNNING_CMD : matching approval.resolved
+    DELEGATING --> CELEBRATE : turn.completed
+    READING --> CELEBRATE : turn.completed
+    CODING --> CELEBRATE : turn.completed
+    RUNNING_CMD --> CELEBRATE : turn.completed
     DELEGATING --> ERROR_ALERT : turn.failed
     READING --> ERROR_ALERT : turn.failed
     CODING --> ERROR_ALERT : turn.failed
@@ -149,7 +110,7 @@ stateDiagram-v2
 > 2. `approval.resolved` 在 `rejected` 时绝不直接退回 `IDLE`（DSH 拒绝单个工具后回合仍继续运行，模型会调整方案或给出解释），须恢复到审批前的工作态，仅由 `turn.completed` / `turn.failed` / `turn.cancelled` 终结工作态；
 > 3. 非委派纯对话结束后经 `character.turn.completed` 回到 `IDLE`。
 
-#### 像素房间状态 → 双角色演出映射表
+#### 像素房间双角色演出（规划）
 房间内固定包含**角色主位（白厄 / 用户导入角色，非白厄角色需由用户自行提供动态像素素材，未提供时默认使用白厄像素素材）**、**协处理器位（固定为「神秘的古代机械」，无论切换何种角色均不可更换）**、**书架（代码库）**、**电脑工作台（编辑/终端）**与**子代理工作垫（最多展示 3 个小分身）**：
 
 | 状态 (`pixel_state`) | 白厄（角色）动作 | 编程助手（古代机械）动作 | 环境与交互反馈 |
@@ -164,18 +125,32 @@ stateDiagram-v2
 | `CELEBRATE` | 露出微笑/举手庆祝 | 弹出绿色完成对勾 / 递交成果 | 短暂粒子庆祝动效，切入白厄白盒裁决 |
 | `ERROR_ALERT` | 皱眉/靠近排查 | 头顶冒烟 + 红色告警灯 | **严格对应真实失败（Let It Fail）**，点击直达工作台错误详情 |
 
-#### 主窗动态头像与轻像素微件事件复用（零新增后端状态机）
-主工作台 (`main`) 内嵌的两处视觉微件不新增独立后端协议，严格按“情绪”与“工作状态”两条独立轨道消费现有事件：
-1. **角色回复气泡左侧动态情绪头像（情绪驱动）**：直接读取每条角色消息在 `character.completed` 中已持久化的 `embodiment.emotion` 与 `motion_tag`，按情绪切换动态头像表现；导入角色未提供分情绪动态头像包时，回退显示该角色卡自身头像。
-2. **聊天输入框右上角像素小宠物（工作状态驱动 + 本地点击互动）**：直接订阅同一份 `visual.pixel.state_changed`（`pixel_state`）与语音管线态事件，严格反映当前工作状态而非角色情绪。常规状态单击/连点仅触发前端本地互动动作（不上报对话模型、不打断执行任务）；`WAITING_APPROVAL` 或 `ERROR_ALERT` 态点击时直接滚动聚焦主窗审批条或对应错误卡片。主窗微件使用轻量 CSS Sprite 或微型 2D Canvas 渲染，不引入重型 WebGL 上下文。
+#### 主窗动态头像与输入框宠物（规划，UI 尚未接入）
+
+- 动态头像使用 `character.completed` 事件的 `embodiment.emotion` 与 `motion_tag` 表达角色情绪；Sidecar 已发出并保存此事件，当前历史消息记录只保存文本等消息基础字段。导入角色未提供动态头像素材时，展示角色卡静态头像。
+- 输入框宠物用 7 种前端显示状态映射 9 枚 GIF，复用 `visual.pixel.state_changed` 并读取连接状态。表内触发和点击行为属于前端规划，后端仍使用十种 `pixel_state`，不新增宠物事件或状态机。
+
+| 宠物显示状态 | GIF | 计划触发 |
+| --- | --- | --- |
+| `sleep` | `sleep.gif` | Sidecar 断开或进入休眠。 |
+| `idle` | `idle_1.gif`、`idle_2.gif`、`idle_3.gif` | 已连接且处于 `IDLE` 或 `DISCUSSING`，三枚轮换。 |
+| `busy` | `busy.gif` | `DELEGATING`、`READING`、`CODING` 或 `RUNNING_CMD`。 |
+| `attention` | `attention.gif` | `WAITING_APPROVAL`；点击定位主窗审批条。 |
+| `celebrate` | `celebrate.gif` | `CELEBRATE`；Token 里程碑也是规划触发条件。 |
+| `dizzy` | `dizzy.gif` | `ERROR_ALERT` 或本地连点、拖拽；处于错误态时点击定位错误卡片。 |
+| `heart` | `heart.gif` | 本地轻点或用户快速批准。 |
+
+常规点击与拖拽留在前端，不通知对话模型或中断执行。宠物按 [GIF 资产清单](../../assets/characters/phainon/pixel/composer_pet/manifest.json) 选择文件，以 `<img>` 播放，沿用 GIF 内绘制的内容。停靠定位及显示细节见 [主窗宠物渲染规范](../design/frontend-impressionist-phainon.md#七真实-7-状态-9-枚白厄小奇美拉宠物-gif-渲染规范)。
 
 ### 2. 聊天模式 3D 视觉窗事件契约 (`stage-3d`)
+
+Sidecar 已发布 `visual.3d.embodiment`；其他下行与上行事件列为规划，3D 窗接入见 [执行计划](../plans/EXECUTION-PLAN.md)。
 
 #### 下行事件（Sidecar → `stage-3d`）
 - `visual.3d.load_character`: `{ character_id, timeline_id?, outfit_id, pmx_url, rig, motion_manifest_url }`
 - `visual.3d.scene_preset`: `{ lighting_preset: "elysiae_afternoon" | "okhema_morning" | "minimal_eco", theme_id: "okhema_daylight" | "dawncloud_night" | "khaslana_blaze" }`
 - `visual.3d.pipeline_stage`: `{ stage: "idle" | "listening" | "vad_active" | "thinking" | "speaking" | "error" }`
-- `visual.3d.embodiment`: `{ emotion, motion_tag, gaze_target }`（`speech` 保持纯口语文本，动作与微表情全部通过该字段驱动视觉演出）
+- `visual.3d.embodiment`: `{ conversation_id, message_id, turn_id?, emotion, motion_tag, gaze_target }`（已发布；`speech` 仍走对话轨道）
 - `visual.3d.lip_sync`: `{ active: bool, energy: float, viseme?: string }`（高频帧通道，走轻量事件不写 SQLite）
 - `visual.3d.render_lifecycle`: `{ active: bool, reduced_motion: bool }`（模式切换时挂起/恢复渲染循环）
 

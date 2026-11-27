@@ -10,7 +10,7 @@
 | :--- | :--- | :--- |
 | **L1 轻量改动** | 文案微调、单一文档修订、局部样式微调 | 执行者自行对照本清单快速复查，不派子 Agent。 |
 | **L2 常规模块改动** | 单个功能模块、普通 UI 组件、非核心工具函数 | 仅运行受影响模块的单元测试，对照本清单六项维度自检。 |
-| **L3 核心与高风险改动** | `orchestrator.py`、`dsh_sdk.py`、`evidence.py`、`dialogue_context.py`、`sqlite.py`、Tauri 权限/多窗口/资产协议、`stage-3d` 显存生命周期、`stage-pixel` 状态同步 | **必须派一只独立的只读子 Agent 执行深度 Code Review**，核验契约与边界测试全部通过后，再交主控终审。 |
+| **L3 核心与高风险改动** | `orchestrator.py`、`drivers/execution/`、`evidence.py`、`dialogue_context.py`、`sqlite.py`、Tauri 权限/多窗口/资产协议、`stage-3d` 显存生命周期、`stage-pixel` 状态同步 | **必须派一只独立的只读子 Agent 执行深度 Code Review**，核验契约与边界测试全部通过后，再交主控终审。 |
 
 ---
 

@@ -1,11 +1,11 @@
 # DSH 运行时隔离区 (`runtimes/dsh/`)
 
-本目录是 Phainon Agent 与 **桌面版 DSH（DeepSeek Harness）** 交互的唯一边界之一（另一处为 `src/phainon_agent/drivers/execution/dsh_sdk.py`）。
+本目录封装桌面版 DSH（DeepSeek Harness）的启动、配置和传输入口。Python 执行驱动的稳定入口是 [DshSdkDriver](../../src/phainon_agent/drivers/execution/dsh_sdk.py)，执行包内还包含 RPC、回合与诊断模块；角色对话由独立的 [DshBridgeDialogueModel](../../src/phainon_agent/drivers/dialogue/dsh_bridge.py) 接入。
 
 ## 运行模式
 
 1. **`desktop_reuse`（默认优先）**：在独立的 `phainon-sdk` profile 加载 `dsh-base`、`dsh-sdk-app` 和官方 `dsh-experimental-auto-review`。DSH 在进程内复用 `DSH_HOME` 下的凭据、桌面订阅插件及 Provider 配置（包括 Loader 表达式）。Phainon 管理自己的预设，阻止订阅插件同步预设。独立 profile、会话和存储默认位于 `%LOCALAPPDATA%\PhainonAgent\dsh-sdk`。订阅插件使用绑定 `127.0.0.1` 临时端口的原生 HTTP 服务，Python 通过 stdio 使用 SDK。
-2. **`bundled`**：未安装兼容的桌面版 DSH 时使用随应用分发的无头 DSH Runtime；Phase 0 验证桌面复用。
+2. **`bundled`（规划）**：未安装兼容的桌面版 DSH 时使用随应用分发的无头 DSH。目前桌面启动器找不到兼容安装时会报错。
 
 ## Python 启动
 
@@ -36,6 +36,12 @@ python -c 'import json, subprocess; from runtimes.dsh import desktop_sdk_launch;
 - Windows 的 `workspace-write` 需要当前账户能修改工作区 DACL 和完整性标签。安装版 DSH 在 `workspace grant` 阶段无法设置这些权限时返回 `SANDBOX_PREPARATION_FAILED`，PowerShell 命令不会启动。
 - 启动失败时，`stderr` 增加一条 `PHAINON_DSH_DIAGNOSTIC ` JSON 行，包含启动阶段、错误代码和适用的公开包版本。客户端只展示通过白名单的字段，原始异常沿 DSH 的 stderr 保留。
 
+## 角色订阅对话桥
+
+Sidecar 选择 `PHAINON_DIALOGUE_BACKEND=dsh_subscription` 时使用 `DshBridgeDialogueModel`。设置 `PHAINON_DIALOGUE_DSH_PROVIDER` 和 `PHAINON_DIALOGUE_DSH_MODEL` 指定路由，可选 `PHAINON_DIALOGUE_DSH_REASONING_EFFORT`；标准 API 对话仍是默认线路。进程环境优先，默认读取工作目录的 `.env`，也可用 `PHAINON_DIALOGUE_ENV_FILE` 指定对话配置文件。
+
+Python 驱动通过 [desktop_sdk_launch](__init__.py) 的 `dialogue=True` 模式调用 [desktop-sdk.mjs](desktop-sdk.mjs)，启动同一桌面运行时，使用单独的 `profiles/phainon-dialogue` 状态目录。此模式停用 SDK JSON-RPC 服务，由 [dialogue-bridge.mjs](dialogue-bridge.mjs) 经 stdio JSONL 接收 `provider`、`model`、`messages` 和可选的 `reasoningEffort`，调用 `ctx.llm.stream` 时固定传入空工具列表。桥接进程发出 `ready`、`delta`、`finish` 或 `error`；不打开执行会话，也不监听对话 HTTP 端口。DSH 订阅插件自身使用的回环 HTTP 服务仍属于运行时内部。
+
 ## Windows `workspace-write` PowerShell 启动对照
 
 2026-11-25 在同一机器、同一独立工作区 `.tmp/desktop-probe/workspace`，分别从 Explorer 直接启动的诊断进程和当前 DSH 工具入口运行同一条 `workspace-write` 探针。两次均使用同一套已安装的 x64 `DeepSeek Harness.exe`、官方 `dsh-sandbox-windows-acl/lib/runner.js` 的独立入口，以及官方解析器选中的 64 位 `E:\Powershell\7\pwsh.exe`。PowerShell 参数和固定标记与 [Spike 探针](../../scripts/spike_scenario.py#L17-L19)一致。
@@ -48,8 +54,9 @@ python -c 'import json, subprocess; from runtimes.dsh import desktop_sdk_launch;
 
 当前入口与 Explorer 入口都能启动相同的独立 runner。差异目前限定在 SDK 正式工具路径与独立入口之间；独立 runner 自行准备权限，正式路径经沙箱提供方和子进程服务。历史失败尚缺最终子进程的映像路径以及创建时的桌面、令牌、环境块和标准句柄记录，具体触发条件未定位。对照仅在独立目录内使用 DSH 原生权限准备，系统 ACL 和服务配置保持不变。
 
-## 子目录职责
+## 运行时文件与目录
 
-- `manifest.json`：锁定已验证通过的 DSH 版本、SDK 协议能力与兼容区间（由 Phase 0 Spike 校验并更新）。
-- `profiles/`：派生的 `phainon-sdk` 组合 Profile 与 `--patch` 叠加配置。
-- `plugins/phainon-chat-bridge/`：Phase 5 的极简 ~150 行无工具聊天转发桥插件（仅限 `127.0.0.1` + 一次性 Token），用于让纯订阅用户无需 API Key 即可进行低延迟角色对话。
+- [manifest.json](manifest.json)：锁定 DSH 版本、SDK 协议能力与兼容区间。
+- [profiles](profiles/)：派生的 `phainon-sdk` 配置和 `--patch` 叠加配置。
+- [执行控制插件](plugins/phainon-sdk-control/)：在 SDK 执行模式提供原生会话的权限与回合控制入口。
+- [dialogue-bridge.mjs](dialogue-bridge.mjs)：订阅对话模式的无工具流式转发入口。

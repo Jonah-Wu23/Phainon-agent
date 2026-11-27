@@ -28,8 +28,8 @@ flowchart TB
 
     subgraph Brains["双脑执行层"]
         subgraph Dialogue["脑 1：角色大脑 (DialogueModel)"]
-            DirectAPI["DirectApiDialogueModel\n直连 OpenAI/Anthropic/Ollama API\n低 TTFT · 完整世界书 · 情绪/动作输出"]
-            DshBridge["DshBridgeDialogueModel\n极简无工具 DSH 转发桥\n复用已登录订阅套餐纯聊天"]
+            DirectAPI["OpenAICompatibleDialogueModel\n直连 OpenAI 兼容 API\n世界书 · 台词 · 情绪与动作"]
+            DshBridge["DshBridgeDialogueModel\n独立 stdio JSONL 对话桥\n复用桌面订阅 · 无工具"]
         end
 
         subgraph Execution["脑 2：编程执行大脑 (ExecutionDriver)"]
@@ -90,7 +90,9 @@ flowchart TB
 
 ## 三、桌面版 DSH 复用与隔离机制
 
-针对用户本机使用**桌面版 DSH** 的现实场景，系统提供清晰的 `DshRuntimeLocator` 双模式策略：
+编程执行的稳定入口为 [dsh_sdk.py](../../src/phainon_agent/drivers/execution/dsh_sdk.py) 中的 `DshSdkDriver`。同一执行包内，[dsh_rpc.py](../../src/phainon_agent/drivers/execution/dsh_rpc.py) 管子进程与 JSON-RPC，[dsh_turn.py](../../src/phainon_agent/drivers/execution/dsh_turn.py) 管回合状态与事件归一化，[dsh_diagnostics.py](../../src/phainon_agent/drivers/execution/dsh_diagnostics.py) 管执行诊断。调用方通过 `DshSdkDriver` 或 `ExecutionDriver` 使用驱动。
+
+订阅对话走独立的 `DshBridgeDialogueModel`，复用桌面 Provider，在无工具的 stdio JSONL 模式下传输，不占用执行会话。启动及配置见 [DSH 运行时说明](../../runtimes/dsh/README.md#角色订阅对话桥)。
 
 ### 模式 A：`desktop_reuse`（检测到本机桌面版 DSH 时默认启用，Phase 0 已实机验证）
 1. **自动探测**：定位用户本机桌面版 `DeepSeek Harness.exe`（依次检查应用持久化配置 / `PHAINON_DSH_EXE`、`DSH_NODE_EXECUTABLE`、PATH 与标准安装目录），并校验 `%USERPROFILE%\.dsh`（或 `$DSH_HOME`）下的 `profiles/desktop/package.json`。
@@ -98,9 +100,9 @@ flowchart TB
    - 通过 `ELECTRON_RUN_AS_NODE=1` 直接运行桌面版 `DeepSeek Harness.exe` 内嵌 `resources/app.asar` 中的 `@deepseek-ai/dsh-base` + `@deepseek-ai/dsh-sdk-app`，不启动桌面版 Electron UI 壳，也不修改用户的 `profiles/desktop/cordis.patch.yml`；
    - 只读透传用户 `desktop` profile 的 Provider 配置（含 `@eddyskywalker/dsh-chatgpt-subscription` 及其完整代理/区域/号池配置），在共享 `$DSH_HOME` 凭据的同时，将本应用的 `phainon-sdk` profile、会话日志与存储完全隔离在 `%LOCALAPPDATA%\PhainonAgent\dsh-sdk`；
    - 在 `phainon-sdk` 中常驻挂载内嵌于 `app.asar` 的 `@deepseek-ai/dsh-experimental-auto-review`（不改动新会话默认的 `workspace-write` 预设，既解锁 `auto [EXP]` 档位，又避免历史 `auto` 会话在 `session/resume` 时因缺少插件而失败）。
-3. **版本契约握手与权限对齐**：启动时对 SDK 核心协议包（`dsh-sdk-protocol` / `dsh-sdk-jsonrpc-server` / `serverInfo`）执行严格校验，对高频热修的第三方订阅插件采用最低兼容版本 + 运行期 Provider 注册校验；权限模型全面对齐 DSH 原生四档（`read-only` / `workspace-write` / `danger-full-access` / `auto`），不兼容时按 Let It Fail 报错并提示切至模式 B 或 `AcpDriver`。
+3. **版本契约握手与权限对齐**：启动时对 SDK 核心协议包（`dsh-sdk-protocol` / `dsh-sdk-jsonrpc-server` / `serverInfo`）执行严格校验，对高频热修的第三方订阅插件采用最低兼容版本 + 运行期 Provider 注册校验；权限模型全面对齐 DSH 原生四档（`read-only` / `workspace-write` / `danger-full-access` / `auto`），当前安装缺失或版本不兼容时直接报错。
 
-### 模式 B：`bundled`（未安装桌面版 DSH 或用户选择完全隔离时）
+### 模式 B：`bundled`（规划：未安装桌面版 DSH 或用户选择完全隔离时）
 1. 启动应用内置打包的锁定版本 DSH 无头 SDK 运行时，数据与凭据隔离存储在 `%LOCALAPPDATA%\PhainonAgent\dsh-home`。
 2. 在应用的“模型与订阅中心”提供：
    - **标准 API 配置**：直接写入隔离 Profile 的 LLM 适配器；

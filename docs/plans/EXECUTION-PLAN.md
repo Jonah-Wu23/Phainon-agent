@@ -206,7 +206,7 @@
 
 | 风险 | 概率 | 影响 | 确定性应对方案 |
 | :--- | :---: | :---: | :--- |
-| 桌面版 DSH 升级导致 SDK 协议或 Profile 加载破坏性变更 | 高 | 高 | Phase 0 落地版本握手检查；所有 DSH 交互收口至 `dsh_sdk.py` 与 `runtimes/dsh/`；不兼容时按 Let It Fail 报错并引导切至内置锁定版 `bundled`。 |
+| 桌面版 DSH 升级导致 SDK 协议或 Profile 加载破坏性变更 | 高 | 高 | Phase 0 已加入版本握手检查；DSH 执行由 `drivers/execution/` 和 `runtimes/dsh/` 负责，`dsh_sdk.py` 保留 `DshSdkDriver` 导入入口。不兼容时直接报错，内置锁定版 `bundled` 仍在规划。 |
 | `dsh-chatgpt-subscription` 部分非公开订阅线路被上游封禁或失效 | 高 | 中 | 外部按需加载且各线路彼此隔离，单条失效不影响主程序与其他线路；标准官方 API 线路（DeepSeek / OpenAI / Anthropic / Gemini / 中转）随时保底。 |
 | 第三方导入 PMX 骨骼命名混乱、贴图路径编码（Shift-JIS/GBK）乱码导致渲染失败 | 中 | 中 | `mmd-loader` 内置路径编码兼容、标准骨骼别名表与缺骨骼安全降级，加载失败按 Let It Fail 给出明确缺失文件清单而非黑屏。 |
 | 双 WebGL 窗口同时高帧率渲染导致集显本风扇狂转或 WebView 崩溃 | 中 | 高 | 默认按模式互斥挂起未激活视觉窗渲染循环，并提供“省电/降动画”开关。 |
