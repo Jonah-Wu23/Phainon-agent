@@ -9,8 +9,10 @@ from pathlib import Path
 from uuid import uuid4
 
 from aiohttp import web
+from filelock import FileLock, Timeout
 
-from phainon_agent.core.execution import EngineSessionRef, ModelSelection, ProjectRef
+from phainon_agent.core.evidence import ExecutionEvidence
+from phainon_agent.core.execution import EngineSessionRef, ModelSelection, NormalizedEngineEvent, ProjectRef
 from phainon_agent.core.orchestrator import ConversationContext, Orchestrator
 from phainon_agent.backend.connections import ConnectionService
 from phainon_agent.backend.desktop_preferences import DesktopPreferenceStore
@@ -70,13 +72,18 @@ class Sidecar:
         if (previous and ctx.execution_route_id == route_id and previous.execution is pair.execution
                 and previous.dialogue is pair.dialogue):
             return previous
-        if ((previous and previous.execution is not pair.execution)
-                or (ctx.engine_session and ctx.execution_route_id != route_id)):
+        changed_route = ctx.execution_route_id and ctx.execution_route_id != route_id
+        incompatible_driver = (
+            (previous is not None and previous.execution is not pair.execution)
+            or (ctx.engine_session is not None and ctx.engine_session.driver_id != pair.execution.driver_id)
+        )
+        if changed_route or incompatible_driver:
             ctx.engine_session = None
             ctx._engine_ready = False
             ctx.model_override = None
+        if ctx.execution_route_id != route_id or incompatible_driver:
+            ctx.execution_route_id = route_id
             self.save(ctx)
-        ctx.execution_route_id = route_id
         engine = Orchestrator(pair.dialogue, pair.execution, memory_store=self.store,
                               save_dialogue_reply=self.completed_replies.__setitem__)
         self.engines[cid] = engine
@@ -123,7 +130,7 @@ class Sidecar:
     async def emit(self, ctx, event, payload):
         cid = ctx.conversation_id
         payload = {**payload, 'conversation_id': cid}
-        if event in ('execution.followup.failed', 'conversation.failed') and 'message' in payload:
+        if event in ('execution.followup.failed', 'conversation.failed', 'character.verdict.failed') and 'message' in payload:
             payload['message'] = self.connections.redact_error(payload['message'])
         self.sequence += 1
         channel = ('visual' if event.startswith('visual.') else 'voice' if event.startswith('voice.')
@@ -204,9 +211,81 @@ class Sidecar:
         self.start_task(ctx, slot, self.orchestrator(ctx).send, text, history=lambda: self.history(ctx))
         return {'accepted':True}
 
+    async def recover_verdicts(self, ctx, messages):
+        if ctx.conversation_id in self.tasks:
+            return
+        saved = {msg['message_id']: msg for msg in messages if msg['role'] == 'character'}
+        pending = {}
+        for frame in self.store.list_events(ctx.conversation_id):
+            event, payload = frame['event'], frame['payload']
+            turn_id = payload.get('turn_id')
+            if event == 'character.verdict.started':
+                attempt = payload.get('attempt_id') or f"{frame['stream_id']}:{frame['sequence']}"
+                pending[turn_id] = (frame, attempt, None)
+                continue
+            if turn_id not in pending:
+                continue
+            start, attempt, answer = pending[turn_id]
+            received_attempt = payload.get('attempt_id')
+            # 旧记录按同一事件流中的裁决起止范围配对。
+            if received_attempt is None and 'attempt_id' not in start['payload'] and frame['stream_id'] == start['stream_id']:
+                received_attempt = attempt
+            if received_attempt != attempt:
+                continue
+            if event in ('character.verdict.completed', 'character.verdict.failed',
+                         'conversation.failed', 'execution.followup.failed'):
+                del pending[turn_id]
+            elif event == 'character.completed':
+                if msg := saved.get(payload['message_id']):
+                    pending[turn_id] = (start, attempt, msg)
+        for turn_id, (_, attempt, answer) in pending.items():
+            ids = {'turn_id': turn_id, 'attempt_id': attempt}
+            if answer is not None:
+                await self.emit(ctx, 'character.verdict.completed', {**ids, 'text': answer['text']})
+            else:
+                await self.emit(ctx, 'character.verdict.failed', {**ids, 'code': 'VerdictInterrupted',
+                                'message': '上次裁决在角色答复保存前中断。可以仅重试裁决。'})
+
+    async def retry_verdict(self, ctx, turn_id):
+        cid = ctx.conversation_id
+        if cid in self.tasks:
+            raise ValueError('请等当前会话回合结束后再补发裁决')
+        frames = self.store.list_events(cid)
+        task_frames = [frame for frame in frames if frame['payload'].get('turn_id') == turn_id]
+        attempts = [frame for frame in task_frames if frame['event'] == 'character.verdict.started']
+        terminal = next((frame for frame in task_frames if frame['event'] == 'turn.completed'), None)
+        if not terminal or not attempts or attempts[0]['storage_cursor'] <= terminal['storage_cursor']:
+            raise ValueError('找不到该任务已完成的执行与裁决记录')
+        if any(frame['event'] == 'character.verdict.completed' for frame in task_frames):
+            raise ValueError('这次执行已经收到白厄的裁决')
+        failures = {'character.verdict.failed', 'conversation.failed', 'execution.followup.failed'}
+        if not any(frame['event'] in failures and frame['storage_cursor'] > attempts[-1]['storage_cursor']
+                   for frame in task_frames):
+            raise ValueError('这次裁决没有可重试的失败记录')
+        evidence = ExecutionEvidence(workspace=ctx.project.cwd)
+        for frame in task_frames:
+            if frame['storage_cursor'] > terminal['storage_cursor']:
+                break
+            if frame['event'] in ('tool.started', 'tool.output', 'tool.completed', 'turn.completed'):
+                evidence.observe(NormalizedEngineEvent(frame['event'], turn_id, frame['payload']))
+        cutoff = sum(frame['event'] in ('user.message', 'character.completed')
+                     and frame['storage_cursor'] < attempts[0]['storage_cursor'] for frame in frames)
+        history = self.history(ctx)[:cutoff]
+        if self.engine is not None:
+            engine = self.engine
+        else:
+            pair = self.connections.drivers()
+            # 复用对话线路，保留原执行会话绑定，不打开运行时会话。
+            engine = Orchestrator(pair.dialogue, pair.execution, memory_store=self.store,
+                                  save_dialogue_reply=self.completed_replies.__setitem__)
+        self.start_task(ctx, ('verdict', turn_id), engine.retry_verdict, turn_id, evidence, history)
+        return {'accepted': True}
+
     async def dispatch(self, method, p):
         if method == 'conversation.open':
-            return self.open(p)
+            opened = self.open(p)
+            await self.recover_verdicts(self.contexts[opened['conversation_id']], opened['messages'])
+            return opened
         if method == 'library.models.list':
             return await self.connections.list_models({'channel': 'dsh_subscription'})
         if method == 'settings.desktop.get':
@@ -250,6 +329,8 @@ class Sidecar:
             return self.library.bind_avatar(p['character_id'], p['emotion'], Path(p['path']), crop=p.get('crop'))
         if method == 'library.stage.assets':
             return self.library.stage_assets(p.get('character_id', 'phainon'), p.get('timeline_id'))
+        if method == 'library.theme.set':
+            return self.library.set_theme(p['character_id'], p['theme'])
         if method == 'library.cards.list':
             return self.library.list_cards()
         if method == 'library.cards.import':
@@ -274,6 +355,8 @@ class Sidecar:
             return await self.voice_session().dispatch(ctx, method, p)
         await self.refresh_route()
         async with self.route_lock:
+            if method == 'conversation.verdict.retry':
+                return await self.retry_verdict(ctx, p['turn_id'])
             return await self.control(ctx, method, p)
 
     def voice_session(self):
@@ -401,7 +484,11 @@ def main():
     def output(message):
         sys.stdout.buffer.write((encode(message)+'\n').encode())
         sys.stdout.buffer.flush()
-    asyncio.run(Sidecar(SQLiteStore(state/'phainon.sqlite3'),output,state/'library').run())
+    try:
+        with FileLock(state / '.sidecar.lock', timeout=0):
+            asyncio.run(Sidecar(SQLiteStore(state/'phainon.sqlite3'),output,state/'library').run())
+    except Timeout as exc:
+        raise SystemExit('该数据目录已有运行中的 Phainon Sidecar。') from exc
 
 
 if __name__ == '__main__':

@@ -1,6 +1,6 @@
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from typing import Any, TypedDict
+from typing import Any, NotRequired, TypedDict
 from uuid import UUID, uuid4
 
 from phainon_agent.characters.asset_paths import asset_id, read_object, relative_asset, within, write_object
@@ -11,7 +11,9 @@ from phainon_agent.characters.card_codec import (
     merge_fields,
     save_card,
 )
-from phainon_agent.characters.card_profile import IMPORTED_TIMELINE, profile_from_card, read_theme
+from phainon_agent.characters.card_profile import (
+    IMPORTED_TIMELINE, applicable_theme, profile_from_card,
+)
 from phainon_agent.characters.mmd_assets import import_outfit
 from phainon_agent.characters.phainon_loader import PhainonProfile, load_phainon
 from phainon_agent.characters.stage_assets import install_avatar, install_pack, outfit_assets, scan_stage
@@ -25,6 +27,7 @@ class CardSummary(TypedDict):
     name: str
     spec: str
     has_png: bool
+    theme_warning: NotRequired[str]
 
 
 class DshModel(TypedDict):
@@ -94,7 +97,7 @@ class CharacterLibrary:
             raise ValueError("请选择 SillyTavern v2/v3 的 JSON 或 PNG 角色卡")
         data = path.read_bytes()
         card = decode_card(data, suffix)
-        read_theme(card.phainon_extension)
+        _, theme_warning = applicable_theme(card.phainon_extension)
         card_id = uuid4().hex
         self.root.mkdir(parents=True, exist_ok=True)
         with TemporaryDirectory(prefix=".card-", dir=self.root) as temporary:
@@ -103,7 +106,10 @@ class CharacterLibrary:
             (ready / f"card{suffix}").write_bytes(data)
             write_object(ready / "bundle.meta.json", {"source": "sillytavern", "schema_version": 1})
             ready.rename(self._bundle(card_id))
-        return _summary(card_id, card)
+        summary = _summary(card_id, card)
+        if theme_warning:
+            summary['theme_warning'] = theme_warning
+        return summary
 
     def export_card(self, card_id: str, path: Path, *, avatar_png: bytes | None = None) -> CardSummary:
         source = self._card_path(card_id)
@@ -127,6 +133,22 @@ class CharacterLibrary:
         if character_id != "phainon":
             self._card_path(character_id)
         return bundle
+
+    def set_theme(self, character_id: str, theme: dict[str, Any] | None) -> dict[str, Any]:
+        if character_id == 'phainon':
+            raise ValueError('白厄配色由时间线决定。')
+        bundle = self._editable_bundle(character_id)
+        metadata = self._metadata(bundle)
+        extension = load_card(self._card_path(character_id)).phainon_extension if theme is None else {'theme': theme}
+        parsed, warning = applicable_theme(extension)
+        if warning:
+            raise ValueError(warning)
+        if theme is None:
+            metadata.pop('theme', None)
+        else:
+            metadata['theme'] = parsed
+        write_object(within(bundle, bundle / 'bundle.meta.json'), metadata)
+        return self.stage_assets(character_id)
 
     def import_outfit(self, character_id: str, source: Path, outfit_id: str | None = None) -> str:
         bundle = self._editable_bundle(character_id)
@@ -188,8 +210,14 @@ class CharacterLibrary:
         stage = scan_stage(self.root, bundle, self.bundled_root, extension,
                            active_outfit=metadata.get("active_outfits", {}).get(profile.timeline_id),
                            timeline_id=profile.timeline_id, avatar=avatar)
+        theme, theme_warning = profile.theme, None
+        theme_id = profile.default_theme
+        if character_id != 'phainon':
+            theme, theme_warning = applicable_theme({'theme': metadata['theme']} if 'theme' in metadata else card_extension)
+            theme_id = 'dawncloud_night' if theme and theme['base'] == 'dark' else 'okhema_daylight'
         return {"character_id": character_id, "timeline_id": profile.timeline_id,
-                "theme_id": profile.default_theme, "theme": profile.theme, **stage}
+                "theme_id": theme_id, "theme": theme, **({'theme_warning': theme_warning} if theme_warning else {}),
+                **stage}
 
 
 async def list_dsh_models(driver: ExecutionDriver) -> list[DshModel]:

@@ -1,3 +1,4 @@
+use std::path::Path;
 use std::sync::{Arc, mpsc};
 
 use tauri::{App, Manager, Url, WebviewUrl, WebviewWindowBuilder, webview::NewWindowResponse};
@@ -9,7 +10,7 @@ use windows::core::{BOOL, HSTRING, Interface, PCWSTR, PWSTR, Result, w};
 use crate::asset_stream::stream;
 use crate::assets::{ASSET_ORIGIN, Asset, Roots, Status};
 
-pub(crate) fn start(app: &mut App) -> std::result::Result<(), Box<dyn std::error::Error>> {
+pub(crate) fn start(app: &mut App, data_dir: &Path) -> std::result::Result<(), Box<dyn std::error::Error>> {
     let roots = Roots::configured(app)?;
     app.manage(Arc::clone(&roots));
     let mut config = app
@@ -30,6 +31,7 @@ pub(crate) fn start(app: &mut App) -> std::result::Result<(), Box<dyn std::error
     let cors = origin.ascii_serialization();
     config.url = WebviewUrl::CustomProtocol(Url::parse("about:blank")?);
     let window = WebviewWindowBuilder::from_config(app, &config)?
+        .data_directory(data_dir.join("webview2"))
         .on_navigation(move |url| url.as_str() == "about:blank" || url.origin() == origin)
         .on_new_window(|_, _| NewWindowResponse::Deny)
         .build()?;

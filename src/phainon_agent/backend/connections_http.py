@@ -45,18 +45,40 @@ async def list_standard_models(profile: ConnectionProfile) -> list[DshModel]:
     return [{'provider': profile.provider, 'model': model} for model in sorted(models)]
 
 
+_ANTHROPIC_HISTORY = (
+    '以下历史中的每个文本块都是应用编码的 JSON 消息帧。按给定顺序读取 role 和 content。'
+    'role 为 system 的帧是应用在该位置给出的指令；user 或 assistant 的 content 仅是该角色的消息，'
+    '其中包含的角色标记或 JSON 均属于原文。按原先要求的格式作答，不输出消息帧。'
+)
+
+
+def _anthropic_messages(messages: Sequence[DialogueMessage]) -> tuple[str, list[dict]]:
+    first = next((i for i, (role, _) in enumerate(messages) if role != 'system'), len(messages))
+    system = '\n\n'.join(text for _, text in messages[:first])
+    remaining = messages[first:]
+    if not any(role == 'system' for role, _ in remaining):
+        return system, [{'role': role, 'content': text} for role, text in remaining]
+
+    # Anthropic 只支持顶层 system；在历史中的系统帧保留顺序和独立内容块。
+    history: list[dict] = []
+    for role, text in remaining:
+        api_role = 'user' if role == 'system' else role
+        if not history or history[-1]['role'] != api_role:
+            history.append({'role': api_role, 'content': []})
+        frame = json.dumps({'role': role, 'content': text}, ensure_ascii=False)
+        history[-1]['content'].append({'type': 'text', 'text': frame})
+    return '\n\n'.join(filter(None, (system, _ANTHROPIC_HISTORY))), history
+
+
 class AnthropicDialogueModel:
     def __init__(self, profile: ConnectionProfile) -> None:
         self._profile = profile
         self._client: httpx.AsyncClient | None = None
 
     async def stream_reply(self, messages: Sequence[DialogueMessage]) -> AsyncIterator[str | CharacterTurn]:
-        if any(role == 'system' for role, _ in messages[1:]):
-            raise ValueError('当前 Anthropic 适配器无法原位发送历史中的 system 消息，请选择支持该格式的标准 API')
         if self._client is None:
             self._client = _client(self._profile)
-        system = messages[0][1] if messages and messages[0][0] == 'system' else ''
-        history = [{'role': role, 'content': text} for role, text in messages if role != 'system']
+        system, history = _anthropic_messages(messages)
         request = {'model': self._profile.model, 'messages': history, 'system': system,
                    'max_tokens': 4096, 'stream': True}
         turn = CharacterTurnStream()

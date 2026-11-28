@@ -320,7 +320,8 @@ export function App() {
       || (!messageId && !conversation.messages.some(message => message.message_id === run.sourceMessageId)));
     return matching.length ? <section className="work-letters" aria-label="会话工作笺">
       {matching.map(run => <Fragment key={run.id}>
-        <WorkLetter run={run} conversation={conversation} open={() => {
+        <WorkLetter run={run} conversation={conversation} retryDisabled={!isConnected || !!activeRun || !!streamingMessage || busy.has(run.id)}
+          retryVerdict={() => void act(run.id, async () => { await request('conversation.verdict.retry', { conversation_id: conversation.conversation_id, turn_id: run.id }); })} open={() => {
           setInspector(undefined);
           setDetailRun({ conversationId: conversation.conversation_id, turnId: run.id });
         }} />

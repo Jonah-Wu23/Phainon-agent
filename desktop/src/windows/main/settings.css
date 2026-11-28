@@ -92,3 +92,6 @@
   .preferences-index button { padding-inline: 7px; gap: 4px; }
   .preferences-grid, .preferences-connections-grid { grid-template-columns: minmax(0, 1fr); }
 }
+@media (width < 460px) {
+  .preferences-index { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}

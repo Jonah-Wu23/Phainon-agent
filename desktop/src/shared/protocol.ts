@@ -91,7 +91,8 @@ interface Payloads {
   'visual.pixel.state_changed': PixelCue;
   'character.verdict.started': { turn_id: string };
   'character.verdict.completed': { turn_id: string; text: string };
-  'conversation.failed': { code?: string; message: string };
+  'character.verdict.failed': { turn_id: string; code: string; message: string };
+  'conversation.failed': { turn_id?: string; code?: string; message: string };
   'delegation.dispatched': { turn_id: string; task_id: string; summary: string; source_turn_id?: string };
   'turn.started': { turn_id: string; task_id: string; model: string; permission_preset: PermissionPreset };
   'assistant.delta': { turn_id: string; delta: string };
@@ -135,6 +136,7 @@ interface Methods extends LibraryMethods {
   'settings.connections.probe': [{ dsh_exe?: string }, { found: boolean; path: string; error?: RpcError }];
   'settings.connections.open_destination': [{ destination: 'download' | 'desktop'; dsh_exe?: string }, { opened: true }];
   'library.stage.assets': [StageRequest, StageAssets];
+  'library.theme.set': [{ character_id: string; theme: Record<string, string> | null }, StageAssets];
   'library.outfits.import': [{ character_id: string; path: string; outfit_id?: string }, string];
   'library.outfits.select': [StageRequest & { outfit_id: string }, StageAssets];
   'library.avatar.bind': [{ character_id: string; path: string; emotion: string; crop?: [number, number, number, number] }, StageAssets];
@@ -144,6 +146,7 @@ interface Methods extends LibraryMethods {
   'conversation.open': [{ project_path: string; timeline_id: TimelineId; character_id: string; conversation_id?: string; model_override?: ModelRoute }, OpenConversation];
   'events.list': [{ conversation_id: string; after?: number }, SidecarEvent[]];
   'conversation.send': [{ conversation_id: string; text: string }, { accepted: boolean }];
+  'conversation.verdict.retry': [{ conversation_id: string; turn_id: string }, { accepted: boolean }];
   'execution.steer': [ExecutionInput, unknown];
   'execution.followup': [ExecutionInput, { accepted: boolean }];
   'execution.cancel': [{ conversation_id: string; turn_id: string }, unknown];

@@ -130,12 +130,14 @@ class Orchestrator:
 
     async def _speak(
         self, context: ConversationContext, messages: Sequence[DialogueMessage], emit: Emit,
-        *, allow_delegation: bool = False, turn_id: str | None = None,
+        *, allow_delegation: bool = False, turn_id: str | None = None, attempt_id: str | None = None,
     ) -> CharacterTurn:
-        message_id = uuid4().hex
+        message_id = attempt_id or uuid4().hex
         ids = {'message_id': message_id}
         if turn_id is not None:
             ids['turn_id'] = turn_id
+        if attempt_id is not None:
+            ids['attempt_id'] = attempt_id
         rendered = ''
         async for value in self.dialogue.stream_reply(messages):
             if isinstance(value, str):
@@ -246,18 +248,8 @@ class Orchestrator:
             if terminal.event_type == 'turn.cancelled':
                 return
             context._workspace_retries.update(pending_retries)
-            await emit('character.verdict.started', {'turn_id': request.turn_id})
-            if context.active_turn_id == request.turn_id:
-                await self._visual(context, context.visual.on_conversation('character.verdict.started'), emit)
-            instruction = ('接着刚才的话，亲口告诉搭档他关心的事：查到了什么，哪处改好了；'
-                           '碰了壁就直说卡在哪里，已经做到哪一步。说眼前的事，不念字段、回执或退出码，也不加核验声明。'
-                           '本轮 delegation 为 null。')
-            async with context._speech_lock:
-                conversation = context.read_history() if context.read_history else history
-                messages = self._dialogue_messages(context, profile, conversation, instruction,
-                                                   execution_result=evidence.as_dict())
-                verdict = await self._speak(context, messages, emit, turn_id=request.turn_id)
-            await emit('character.verdict.completed', {'turn_id': request.turn_id, 'text': verdict.speech})
+            await self._verdict(context, request.turn_id, evidence, emit, profile,
+                                context.read_history or (lambda: history))
         except Exception as exc:
             error = {'turn_id': request.turn_id, 'code': type(exc).__name__, 'message': str(exc)}
             if source_turn_id is None:
@@ -269,6 +261,34 @@ class Orchestrator:
             if context.active_turn_id == request.turn_id:
                 context.active_turn_id = None
                 await self._visual(context, VisualStateMachine(), emit)
+
+    async def _verdict(
+        self, context: ConversationContext, turn_id: str, evidence: ExecutionEvidence, emit: Emit,
+        profile: PhainonProfile, history: Callable[[], Sequence[DialogueMessage]],
+    ) -> None:
+        attempt_id = uuid4().hex
+        verdict_event = {'turn_id': turn_id, 'attempt_id': attempt_id}
+        await emit('character.verdict.started', verdict_event)
+        if context.active_turn_id == turn_id:
+            await self._visual(context, context.visual.on_conversation('character.verdict.started'), emit)
+        instruction = ('接着刚才的话，亲口告诉搭档他关心的事：查到了什么，哪处改好了；'
+                       '碰了壁就直说卡在哪里，已经做到哪一步。说眼前的事，不念字段、回执或退出码，也不加核验声明。'
+                       '本轮 delegation 为 null。')
+        try:
+            async with context._speech_lock:
+                messages = self._dialogue_messages(context, profile, history(), instruction,
+                                                   execution_result=evidence.as_dict())
+                verdict = await self._speak(context, messages, emit, turn_id=turn_id, attempt_id=attempt_id)
+        except Exception as exc:
+            await emit('character.verdict.failed', {**verdict_event, 'code': type(exc).__name__, 'message': str(exc)})
+        else:
+            await emit('character.verdict.completed', {**verdict_event, 'text': verdict.speech})
+
+    async def retry_verdict(
+        self, context: ConversationContext, turn_id: str, evidence: ExecutionEvidence,
+        history: Sequence[DialogueMessage], emit: Emit,
+    ) -> None:
+        await self._verdict(context, turn_id, evidence, emit, context.character_profile(), lambda: history)
 
     async def _open(self, context: ConversationContext, profile: PhainonProfile) -> EngineSessionRef:
         async with context._engine_lock:

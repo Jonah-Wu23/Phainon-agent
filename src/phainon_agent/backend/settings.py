@@ -6,6 +6,7 @@ from uuid import NAMESPACE_URL, uuid4, uuid5
 
 from pydantic import BaseModel, ConfigDict, Field, SecretStr, ValidationError, field_validator
 
+from phainon_agent.backend.windows_credentials import protect_key, recover_key
 from phainon_agent.drivers.dialogue.dsh_bridge import dialogue_settings
 from phainon_agent.drivers.dialogue.openai_compatible import OpenAICompatibleDialogueModel
 from phainon_agent.storage.sqlite import SQLiteStore
@@ -22,6 +23,9 @@ STANDARD_URLS = {
 }
 _PROFILE_ID = 'application.connections'
 _ROUTE_VERSION = '_execution_route_id'
+_KEY_REF = '_api_key_ref'
+_CLEANUP_PENDING = '_credential_cleanup_pending'
+_TARGETS = ('dialogue', 'execution')
 
 
 class _SettingsModel(BaseModel):
@@ -77,9 +81,6 @@ class ConnectionProfile(_SettingsModel):
             'api_key_set': bool(self.api_key.get_secret_value()),
         }
 
-    def stored(self) -> dict:
-        return {**self.model_dump(exclude={'api_key'}), 'api_key': self.api_key.get_secret_value()}
-
 
 class ConnectionSettings(_SettingsModel):
     dsh_exe: str = ''
@@ -130,12 +131,6 @@ class ConnectionSettings(_SettingsModel):
             'dialogue': self.dialogue.public(), 'execution': self.execution.public(),
         }
 
-    def stored(self) -> dict:
-        return {
-            'dsh_exe': self.dsh_exe, 'share_dialogue': self.share_dialogue,
-            'dialogue': self.dialogue.stored(), 'execution': self.execution.stored(),
-        }
-
 
 def _validate(data: dict) -> ConnectionSettings:
     try:
@@ -182,14 +177,49 @@ class ApplicationSettings:
     def __init__(self, store: SQLiteStore) -> None:
         self._store = store
 
+    def _persist(self, settings: ConnectionSettings, version: str, *, cleanup: bool = False) -> None:
+        stored = settings.model_dump(exclude={target: {'api_key'} for target in _TARGETS})
+        stored[_ROUTE_VERSION] = version
+        if cleanup:
+            stored[_CLEANUP_PENDING] = True
+        credentials = {}
+        for target in _TARGETS:
+            key = getattr(settings, target).api_key.get_secret_value()
+            if key:
+                reference = uuid4().hex
+                credentials[reference] = protect_key(key, f'{target}:{reference}')
+                stored[target][_KEY_REF] = reference
+        self._store.save_connection_profile(_PROFILE_ID, stored, credentials)
+
     def _snapshot(self) -> tuple[ConnectionSettings, str]:
-        stored = self._store.get_driver_profile(_PROFILE_ID)
-        if stored is None:
+        snapshot = self._store.get_connection_profile(_PROFILE_ID)
+        if snapshot is None:
             settings = _initial_settings()
             return settings, _initial_route_id(settings)
-        version = stored.pop(_ROUTE_VERSION, None)
-        settings = _validate(stored)
-        return settings, version or _initial_route_id(settings)
+        stored, credentials = snapshot
+        pending = stored.get(_CLEANUP_PENDING, False)
+        version = stored.get(_ROUTE_VERSION)
+        config = {key: value for key, value in stored.items() if key not in (_ROUTE_VERSION, _CLEANUP_PENDING)}
+        legacy = False
+        for target in _TARGETS:
+            if not isinstance(fields := config.get(target), dict):
+                continue
+            fields = dict(fields)
+            config[target] = fields
+            if (reference := fields.pop(_KEY_REF, None)) is not None:
+                if not isinstance(reference, str) or reference not in credentials or 'api_key' in fields:
+                    raise ValueError('本地连接密钥引用无效')
+                fields['api_key'] = recover_key(credentials[reference], f'{target}:{reference}')
+            elif 'api_key' in fields:
+                legacy = True
+        settings = _validate(config)
+        version = version or _initial_route_id(settings)
+        if legacy:
+            self._persist(settings, version, cleanup=True)
+        if legacy or pending:
+            # 先提交加密记录，再压缩旧页；中断后的下次读取继续清理。
+            self._store.clean_legacy_connection_pages(_PROFILE_ID, _CLEANUP_PENDING)
+        return settings, version
 
     def read(self) -> ConnectionSettings:
         return self._snapshot()[0]
@@ -202,5 +232,5 @@ class ApplicationSettings:
         settings = previous.merged(patch)
         if settings.execution_key != previous.execution_key:
             version = uuid4().hex
-        self._store.save_driver_profile(_PROFILE_ID, {**settings.stored(), _ROUTE_VERSION: version})
+        self._persist(settings, version)
         return settings

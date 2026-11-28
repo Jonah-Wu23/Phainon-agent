@@ -8,6 +8,7 @@ mod asset_stream;
 mod asset_webview;
 #[cfg(windows)]
 mod assets;
+mod instance;
 mod sidecar;
 
 use serde_json::Value;
@@ -29,12 +30,14 @@ async fn sidecar_request(
         "conversation.open"
         | "conversation.list"
         | "conversation.send"
+        | "conversation.verdict.retry"
         | "library.cards.list"
         | "library.cards.import"
         | "library.cards.export"
         | "library.models.list"
         | "events.list"
         | "library.stage.assets"
+        | "library.theme.set"
         | "library.outfits.import"
         | "library.outfits.select"
         | "library.avatar.bind"
@@ -99,12 +102,20 @@ fn inspect_gallery() -> Result<serde_json::Value, RpcError> {
 }
 
 fn main() {
+    let Some(primary) = instance::Instance::enter().expect("无法取得 Phainon 数据目录的实例锁") else {
+        return;
+    };
+    let primary = std::sync::Arc::new(primary);
+    let setup = std::sync::Arc::clone(&primary);
     let app = tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
-        .setup(|app| {
-            app.manage(Bridge::start(app.handle().clone()));
+        .setup(move |app| {
+            app.manage(Bridge::start(app.handle().clone(), &setup.data_dir));
             #[cfg(windows)]
-            asset_webview::start(app)?;
+            {
+                asset_webview::start(app, &setup.data_dir)?;
+                setup.activation.listen(app.handle().clone());
+            }
             #[cfg(not(windows))]
             for config in &app.config().app.windows {
                 tauri::WebviewWindowBuilder::from_config(app, config)?.build()?;

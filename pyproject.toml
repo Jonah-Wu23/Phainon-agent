@@ -20,6 +20,7 @@ dependencies = [
     "httpx-sse>=0.4",
     "aiohttp>=3.9",
     "python-dotenv>=1.2.3",
+    "filelock>=3.16",
 ]
 
 [project.optional-dependencies]

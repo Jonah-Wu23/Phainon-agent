@@ -30,6 +30,7 @@ export interface Run {
   error?: string;
   detail?: unknown;
   changedFiles?: string[];
+  verdict?: 'pending' | 'failed' | 'completed';
 }
 
 export interface ChildWork { id: string; turnId: string; caption: string; ok?: boolean }
@@ -133,12 +134,18 @@ function updateConversation(current: Conversation, frame: SidecarEvent, historic
         ? { cursor: frame.storage_cursor, timestamp: frame.timestamp, milestones: new_milestones } : current.celebration;
       return { ...current, sessionTokens: session_total_tokens, celebration };
     }
-    case 'conversation.failed': {
+    case 'character.verdict.started':
+      return setRun(frame.payload.turn_id, { verdict: 'pending' });
+    case 'character.verdict.completed':
+      return setRun(frame.payload.turn_id, { verdict: 'completed' });
+    case 'conversation.failed':
+    case 'character.verdict.failed': {
       const stream = current.characterStream;
-      const turnId = replyTurn(frame.payload);
+      const turnId = frame.payload.turn_id;
       const failedStream = stream?.streamId === frame.stream_id && stream.turnId === turnId ? stream : undefined;
       const sourceId = failedStream?.messageId ?? (turnId ? current.runs[turnId]?.sourceMessageId : current.messages.at(-1)?.message_id);
-      return { ...current, characterStream: failedStream ? undefined : stream,
+      const update = turnId && current.runs[turnId]?.verdict === 'pending' ? setRun(turnId, { verdict: 'failed' }) : current;
+      return { ...update, characterStream: failedStream ? undefined : stream,
         letterFailures: [...current.letterFailures, { cursor: frame.storage_cursor, code: frame.payload.code,
           message: frame.payload.message, sourceId }] };
     }
@@ -158,6 +165,13 @@ function updateConversation(current: Conversation, frame: SidecarEvent, historic
       const { source_turn_id, turn_id, code, message } = frame.payload;
       const duplicate = code === 'FollowupAlreadyQueued';
       const target = turn_id ? current.runs[turn_id] : undefined;
+      if (!duplicate && turn_id && target?.phase === 'completed' && target.verdict === 'pending') {
+        const stream = current.characterStream;
+        return { ...setRun(turn_id, { verdict: 'failed' }),
+          characterStream: stream?.turnId === turn_id ? undefined : stream,
+          letterFailures: [...current.letterFailures, { cursor: frame.storage_cursor, code, message,
+            sourceId: stream?.turnId === turn_id ? stream.messageId : target.sourceMessageId }] };
+      }
       const pending = !target || target.phase === 'queued' || target.phase === 'running';
       const next = !duplicate && turn_id && pending ? setRun(turn_id, {
         phase: 'failed', sourceTurnId: source_turn_id, error: code, detail: message,

@@ -24,7 +24,43 @@ def read_theme(extension: dict[str, Any]) -> dict[str, str] | None:
                 or any(ch not in "0123456789abcdefABCDEF" for ch in color[1:])):
             raise ValueError(f"主题颜色 {key} 需要 #RRGGBB 格式")
         result[key] = color
+    require_theme_contrast(result)
     return result
+
+
+# 对应信纸 --paper、--ink、--link 与主按钮 --send-ink。
+_PAPER_COLORS = {
+    'light': ('#f4efe3', '#22303c', '#2f6492', '#ffffff'),
+    'dark': ('#282b3a', '#f2eee8', '#6fa6cf', '#282b3a'),
+}
+
+
+def _luminance(color: str) -> float:
+    channels = (int(color[i:i + 2], 16) / 255 for i in (1, 3, 5))
+    linear = (c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4 for c in channels)
+    return sum(c * weight for c, weight in zip(linear, (0.2126, 0.7152, 0.0722), strict=True))
+
+
+def require_theme_contrast(theme: dict[str, str]) -> None:
+    paper, ink, link, button_ink = _PAPER_COLORS[theme['base']]
+    button = theme.get('accent', link)
+    failures = []
+    for label, foreground, background in (
+        ('正文 / 信纸', ink, paper), ('按钮文字 / 主色', button_ink, button),
+    ):
+        low, high = sorted((_luminance(foreground), _luminance(background)))
+        ratio = (high + 0.05) / (low + 0.05)
+        if ratio < 4.5:
+            failures.append(f'{label}（{foreground} / {background}）：{ratio:.3f}:1')
+    if failures:
+        raise ValueError('对比度须达到 4.5:1。' + '；'.join(failures))
+
+
+def applicable_theme(extension: dict[str, Any]) -> tuple[dict[str, str] | None, str | None]:
+    try:
+        return read_theme(extension), None
+    except ValueError as cause:
+        return None, f'配色未应用。{cause} 请修正后保存。'
 
 
 def _text(value: object) -> str:
@@ -83,7 +119,7 @@ def _worldbook(raw: object, char_name: str) -> tuple[Worldbook, ...]:
 
 def profile_from_card(card: CharacterCard, character_id: str) -> PhainonProfile:
     data = card.payload["data"]
-    theme = read_theme(card.phainon_extension)
+    theme, _ = applicable_theme(card.phainon_extension)
 
     def text(key: str) -> str:
         return _text(data.get(key)).replace("{{char}}", card.name)

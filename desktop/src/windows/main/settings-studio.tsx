@@ -81,7 +81,9 @@ export function StudioPage({ current, preferences, onSaved, connected, canStart,
       const card = await request('library.cards.import', { path });
       setRevision(n => n + 1);
       setRole({ id: card.card_id, timeline: 'default' });
-      setNotice({ text: '已导入角色卡：' + card.name });
+      const needsCorrection = 'theme_warning' in card;
+      setNotice({ text: '已导入角色卡：' + card.name + (needsCorrection ? '。原卡配色未应用，请在画室修正后保存。' : ''),
+        error: needsCorrection });
     });
   }
   function exportCard(card: CardSummary, format: 'png' | 'json') {
@@ -130,10 +132,35 @@ export function StudioPage({ current, preferences, onSaved, connected, canStart,
   </>;
 }
 
+type AssetNotice = { text: string; error?: boolean; theme?: boolean };
+type StudioAssets = StageAssets & { theme_warning?: string };
+
+function RoleThemeEditor({ theme, disabled, notice, onSave }: {
+  theme: StageAssets['theme']; disabled: boolean; notice?: AssetNotice; onSave: (theme: StageAssets['theme']) => void;
+}) {
+  const [base, setBase] = useState(theme?.base ?? 'light');
+  const [colors, setColors] = useState({ accent: theme?.accent ?? '', accent_2: theme?.accent_2 ?? '', shade: theme?.shade ?? '' });
+  const fields = [['accent', '主色'], ['accent_2', '点缀色'], ['shade', '阴影色']] as const;
+  return <fieldset className="preferences-fields" disabled={disabled}>
+    <legend><Palette size={15} />角色配色</legend>
+    <label>信纸底色<select value={base} onChange={event => setBase(event.target.value)}>
+      <option value="light">浅色</option><option value="dark">深色</option>
+    </select></label>
+    {fields.map(([key, title]) => <label key={key}>{title}<input value={colors[key]} maxLength={7} placeholder="#RRGGBB"
+      onChange={event => setColors(previous => ({ ...previous, [key]: event.target.value }))} /></label>)}
+    <p>留空沿用信纸配色。保存前检查正文和按钮文字，对比度须达到 4.5:1。</p>
+    <div className="preferences-actions">
+      <button className="button primary" onClick={() => onSave({ base, ...Object.fromEntries(Object.entries(colors).filter(([, color]) => color)) })}>保存角色配色</button>
+      <button className="button quiet" onClick={() => onSave(null)}>恢复角色卡配色</button>
+    </div>
+    {notice ? <p role={notice.error ? 'alert' : 'status'}>{notice.text}</p> : null}
+  </fieldset>;
+}
+
 function RoleAssets({ role, active, onAssets }: { role: StudioRole; active: boolean; onAssets: () => void }) {
-  const [assets, setAssets] = useState<StageAssets>();
+  const [assets, setAssets] = useState<StudioAssets>();
   const [busy, setBusy] = useState(false);
-  const [notice, setNotice] = useState<{ text: string; error?: boolean }>();
+  const [notice, setNotice] = useState<AssetNotice>();
   const [emotion, setEmotion] = useState<Embodiment['emotion']>('neutral');
   const [crop, setCrop] = useState<[string, string, string, string]>(['', '', '', '']);
   useEffect(() => {
@@ -145,12 +172,12 @@ function RoleAssets({ role, active, onAssets }: { role: StudioRole; active: bool
     return () => { current = false; };
   }, [active, role.id, role.timeline]);
   const params = { character_id: role.id, timeline_id: role.timeline };
-  async function act(action: () => Promise<StageAssets | undefined>) {
+  async function act(action: () => Promise<StageAssets | undefined>, theme = false) {
     setBusy(true); setNotice(undefined);
     try {
       const result = await action();
-      if (result) { setAssets(result); onAssets(); setNotice({ text: '角色素材已保存。' }); }
-    } catch (cause) { setNotice({ text: errorText(cause), error: true }); }
+      if (result) { setAssets(result); onAssets(); setNotice({ text: '角色素材已保存。', theme }); }
+    } catch (cause) { setNotice({ text: errorText(cause), error: true, theme }); }
     finally { setBusy(false); }
   }
   function outfit(directory: boolean) {
@@ -184,7 +211,11 @@ function RoleAssets({ role, active, onAssets }: { role: StudioRole; active: bool
   const avatar = assets?.avatar.emotions[emotion];
   const staticAvatar = assets?.avatar.static_url;
   const outfitPreview = assets?.outfits.find(item => item.outfit_id === assets.outfit_id)?.preview_url;
+  const themeNotice = notice?.theme ? notice : assets?.theme_warning ? { text: assets.theme_warning, error: true } : undefined;
   return <>
+    {role.id !== 'phainon' && assets ? <RoleThemeEditor key={JSON.stringify(assets.theme)} theme={assets.theme}
+      disabled={busy || !active} notice={themeNotice}
+      onSave={theme => void act(() => request('library.theme.set', { character_id: role.id, theme }), true)} /> : null}
     <fieldset className="preferences-fields" disabled={busy || !active}>
       <legend><Shirt size={15} />3D 外观</legend>
       <label>默认服装<select value={assets?.outfit_id ?? ''} disabled={!assets?.outfits.length} onChange={event => {
@@ -210,6 +241,6 @@ function RoleAssets({ role, active, onAssets }: { role: StudioRole; active: bool
         <img src={assetUrl(avatar?.[size === 96 ? 'preview_96_url' : 'preview_44_url'] ?? avatar?.url ?? staticAvatar!)} width={size} height={size} alt={EMOTIONS[emotion] + '头像'} /><figcaption>{size}px</figcaption>
       </figure>)}</div> : <p>还没有自定义头像。</p>}
     </fieldset>
-    {notice ? <p role={notice.error ? 'alert' : 'status'}>{notice.text}</p> : null}
+    {notice && !notice.theme ? <p role={notice.error ? 'alert' : 'status'}>{notice.text}</p> : null}
   </>;
 }

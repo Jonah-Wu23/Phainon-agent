@@ -53,13 +53,13 @@ pub struct Bridge {
 }
 
 impl Bridge {
-    pub fn start(app: AppHandle) -> Self {
+    pub fn start(app: AppHandle, data_dir: &Path) -> Self {
         let relay = Arc::new(Mutex::new(Relay {
             input: None,
             pending: HashMap::new(),
             failure: None,
         }));
-        let process = match spawn() {
+        let process = match spawn(data_dir) {
             Ok((process, input, output)) => {
                 relay.lock().unwrap().input = Some(input);
                 let subscribed = Arc::clone(&relay);
@@ -222,7 +222,7 @@ fn python(root: &Path) -> PathBuf {
     }
 }
 
-fn spawn() -> Result<(Process, ChildStdin, ChildStdout), RpcError> {
+fn spawn(data_dir: &Path) -> Result<(Process, ChildStdin, ChildStdout), RpcError> {
     let root = root()
         .canonicalize()
         .map_err(|error| RpcError::new("SIDECAR_ROOT", error.to_string()))?;
@@ -236,6 +236,7 @@ fn spawn() -> Result<(Process, ChildStdin, ChildStdout), RpcError> {
     command
         .args(["-u", "-m", "phainon_agent.backend.sidecar"])
         .current_dir(&root)
+        .env("PHAINON_APP_DATA", data_dir)
         .env("PYTHONPATH", python_path)
         .env("PYTHONUTF8", "1")
         .stdin(Stdio::piped())

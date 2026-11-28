@@ -149,6 +149,12 @@ class SQLiteStore:
             self.close()
             raise ValueError(f"Unsupported SQLite schema version: {version}")
 
+        self._db.execute(
+            "CREATE TABLE IF NOT EXISTS connection_credentials ("
+            "profile_id TEXT NOT NULL REFERENCES driver_profiles(id) ON DELETE CASCADE, "
+            "reference TEXT NOT NULL, ciphertext BLOB NOT NULL, PRIMARY KEY (profile_id, reference))"
+        )
+
     def close(self) -> None:
         self._db.close()
 
@@ -338,6 +344,47 @@ class SQLiteStore:
 
     def get_driver_profile(self, profile_id: str) -> Document | None:
         return self._get("driver_profiles", profile_id)
+
+    def get_connection_profile(self, profile_id: str) -> tuple[Document, dict[str, bytes]] | None:
+        rows = self._db.execute(
+            'SELECT p.data, c.reference, c.ciphertext FROM driver_profiles AS p '
+            'LEFT JOIN connection_credentials AS c ON c.profile_id = p.id WHERE p.id = ?',
+            (profile_id,),
+        ).fetchall()
+        if not rows:
+            return None
+        return json.loads(rows[0][0]), {ref: blob for _, ref, blob in rows if ref is not None}
+
+    def save_connection_profile(
+        self, profile_id: str, data: Document, credentials: dict[str, bytes],
+    ) -> None:
+        self._db.execute('PRAGMA secure_delete = ON')
+        with self._db:
+            self._db.execute(
+                'INSERT INTO driver_profiles (id, data) VALUES (?, ?) '
+                'ON CONFLICT (id) DO UPDATE SET data = excluded.data', (profile_id, _encode(data)),
+            )
+            self._db.execute('DELETE FROM connection_credentials WHERE profile_id = ?', (profile_id,))
+            self._db.executemany(
+                'INSERT INTO connection_credentials (profile_id, reference, ciphertext) VALUES (?, ?, ?)',
+                [(profile_id, ref, blob) for ref, blob in credentials.items()],
+            )
+
+    def clean_legacy_connection_pages(self, profile_id: str, marker: str) -> None:
+        mode = self._db.execute('PRAGMA journal_mode').fetchone()[0]
+        if mode in ('persist', 'truncate'):
+            self._db.execute('PRAGMA journal_mode = DELETE')
+
+        def checkpoint() -> None:
+            if mode == 'wal' and self._db.execute('PRAGMA wal_checkpoint(TRUNCATE)').fetchone()[0]:
+                raise sqlite3.OperationalError('连接密钥迁移尚未清理 WAL；请关闭占用本地数据库的进程后重试。')
+
+        checkpoint()
+        self._db.execute('VACUUM')
+        checkpoint()
+        with self._db:
+            self._db.execute('UPDATE driver_profiles SET data = json_remove(data, ?) WHERE id = ?',
+                             (f'$.{marker}', profile_id))
 
     def list_driver_profiles(self) -> list[Document]:
         return self._list("SELECT data FROM driver_profiles ORDER BY rowid")

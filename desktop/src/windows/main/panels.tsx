@@ -94,7 +94,9 @@ function ToolRow({ tool }: { tool: ToolRecord }) {
   </details>;
 }
 
-export function WorkLetter({ run, conversation, open }: { run: Run; conversation: Conversation; open: () => void }) {
+export function WorkLetter({ run, conversation, open, retryVerdict, retryDisabled }: {
+  run: Run; conversation: Conversation; open: () => void; retryVerdict: () => void; retryDisabled: boolean;
+}) {
   const tools = Object.values(conversation.tools).filter(tool => tool.turnId === run.id);
   const recent = tools.at(-1);
   const failures = tools.filter(tool => tool.ok === false || (tool.exitCode != null && tool.exitCode !== 0));
@@ -116,6 +118,9 @@ export function WorkLetter({ run, conversation, open }: { run: Run; conversation
     {run.phase === 'failed' ? <button type="button" className="work-failure-link" onClick={open}>
       <AlertTriangle size={13} aria-hidden="true" /> {run.error} · 查看原始异常
     </button> : null}
+    {run.phase === 'completed' && run.verdict === 'pending' ? <p role="status">白厄正在整理裁决</p> : null}
+    {run.phase === 'completed' && run.verdict === 'failed' ? <button type="button" className="work-failure-link"
+      disabled={retryDisabled} onClick={retryVerdict}>裁决未完成 · 仅重试裁决</button> : null}
     {run.phase === 'completed' && run.changedFiles?.length ? <ul className="work-result-files">
       {run.changedFiles.slice(0, 5).map(path => <li key={path}><button type="button" onClick={open}><GitBranch size={12} />{path}</button></li>)}
       {run.changedFiles.length > 5 ? <li>另有 {run.changedFiles.length - 5} 个文件</li> : null}

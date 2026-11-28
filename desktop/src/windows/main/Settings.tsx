@@ -1,5 +1,5 @@
 import { open } from '@tauri-apps/plugin-dialog';
-import { ArrowLeft, Cable, Film, Images, Mic, Palette, ScanLine, Smartphone, Sparkles } from 'lucide-react';
+import { ArrowLeft, Cable, Film, Images, Mic, Palette, ScanLine, Settings2, Smartphone } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { errorText } from '../../shared/protocol';
 import type { PhainonTimeline, PreferencePatch, TimelineId } from '../../shared/protocol';
@@ -42,7 +42,7 @@ export function SettingsView({ firstPage, timeline, characterId, connected, conn
     <SettingsBanner timeline={timeline} galleryKey={desktop.galleryKey} />
     <header className="preferences-masthead">
       <button type="button" className="preferences-return" onClick={close} autoFocus><ArrowLeft size={16} />回到对话</button>
-      <div className="preferences-masthead-title"><Sparkles size={17} aria-hidden="true" /><h1 id="preferences-title">设置</h1></div>
+      <div className="preferences-masthead-title"><Settings2 size={17} aria-hidden="true" /><h1 id="preferences-title">设置</h1></div>
     </header>
     <div className="preferences-scroll" ref={content}>
       <div className="preferences-desk">
