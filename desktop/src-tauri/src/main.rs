@@ -1,5 +1,13 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+#[cfg(windows)]
+mod asset_files;
+#[cfg(windows)]
+mod asset_stream;
+#[cfg(windows)]
+mod asset_webview;
+#[cfg(windows)]
+mod assets;
 mod sidecar;
 
 use serde_json::Value;
@@ -25,6 +33,23 @@ async fn sidecar_request(
         | "library.cards.import"
         | "library.cards.export"
         | "library.models.list"
+        | "events.list"
+        | "library.stage.assets"
+        | "library.outfits.import"
+        | "library.outfits.select"
+        | "library.avatar.bind"
+        | "library.pixel.bind"
+        | "library.pet.bind"
+        | "settings.desktop.get"
+        | "settings.desktop.save"
+        | "settings.voice.bind"
+        | "settings.voice.preview"
+        | "settings.connections.get"
+        | "settings.connections.save"
+        | "settings.connections.test"
+        | "settings.connections.models"
+        | "settings.connections.probe"
+        | "settings.connections.open_destination"
         | "execution.steer"
         | "execution.followup"
         | "execution.cancel"
@@ -48,14 +73,51 @@ async fn sidecar_request(
     bridge.request(&method, params).await
 }
 
+#[cfg(windows)]
+use assets::{configure_gallery, inspect_gallery, list_backdrops};
+
+#[cfg(not(windows))]
+#[tauri::command]
+fn list_backdrops() -> Result<Vec<String>, RpcError> {
+    Err(RpcError::new(
+        "BACKDROPS_UNAVAILABLE",
+        "原生素材服务需要 Windows 和 WebView2。",
+    ))
+}
+
+#[cfg(not(windows))]
+#[tauri::command]
+fn configure_gallery(directory: String, validate_only: bool) -> Result<(), RpcError> {
+    let _ = (directory, validate_only);
+    Err(RpcError::new("BACKDROPS_UNAVAILABLE", "原生素材服务需要 Windows 和 WebView2。"))
+}
+
+#[cfg(not(windows))]
+#[tauri::command]
+fn inspect_gallery() -> Result<serde_json::Value, RpcError> {
+    Err(RpcError::new("BACKDROPS_UNAVAILABLE", "原生素材服务需要 Windows 和 WebView2。"))
+}
+
 fn main() {
     let app = tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
             app.manage(Bridge::start(app.handle().clone()));
+            #[cfg(windows)]
+            asset_webview::start(app)?;
+            #[cfg(not(windows))]
+            for config in &app.config().app.windows {
+                tauri::WebviewWindowBuilder::from_config(app, config)?.build()?;
+            }
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![sidecar_status, sidecar_request])
+        .invoke_handler(tauri::generate_handler![
+            sidecar_status,
+            sidecar_request,
+            list_backdrops,
+            configure_gallery,
+            inspect_gallery
+        ])
         .build(tauri::generate_context!())
         .expect("桌面主窗初始化失败");
 

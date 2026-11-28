@@ -20,6 +20,17 @@ class WorldbookEntry:
     title: str
     keys: tuple[str, ...]
     content: str
+    constant: bool = False
+    secondary_keys: tuple[str, ...] = ()
+    selective: bool = False
+    selective_logic: int = 0
+    case_sensitive: bool = False
+    use_regex: bool = False
+    match_whole_words: bool = False
+    position: str | None = None
+    depth: int | None = None
+    role: str = "system"
+    insertion_order: int = 0
 
 
 @dataclass(frozen=True)
@@ -27,6 +38,9 @@ class Worldbook:
     tier: int
     scope: str
     entries: tuple[WorldbookEntry, ...]
+    scan_depth: int | None = None
+    token_budget: int | None = None
+    recursive_scanning: bool = False
 
 
 @dataclass(frozen=True)
@@ -37,6 +51,11 @@ class PhainonProfile:
     default_theme: str
     worldbooks: tuple[Worldbook, ...]
     post_history_instructions: str
+    character_id: str = "phainon"
+    name: str = "白厄"
+    theme: dict[str, str] | None = None
+    first_mes: str = ""
+    alternate_greetings: tuple[str, ...] = ()
 
 
 def _default_config_dir() -> Traversable:
@@ -63,6 +82,10 @@ def _load_worldbook(path: Traversable) -> Worldbook:
             for entry in data["entries"]
         ),
     )
+
+
+def load_ancient_machine_prompt() -> str:
+    return _default_config_dir().joinpath("assistant_ancient_machine.md").read_text(encoding="utf-8")
 
 
 def load_phainon(

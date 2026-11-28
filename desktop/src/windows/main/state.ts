@@ -1,5 +1,6 @@
 import type {
-  Approval, Message, OpenConversation, PermissionPreset, SidecarEvent, SidecarStatus, ToolCategory, WorkspaceDiagnostic,
+  Approval, ApprovalOutcome, Embodiment, Message, OpenConversation, PermissionPreset, PixelCue, SidecarEvent, SidecarStatus,
+  ToolCategory, WorkspaceDiagnostic,
 } from '../../shared/protocol';
 
 export interface ToolRecord {
@@ -20,7 +21,9 @@ export interface ToolRecord {
 
 export interface Run {
   id: string;
-  phase: 'queued' | 'running' | 'completed' | 'failed' | 'cancelled';
+  phase: 'queued' | 'running' | 'completed' | 'failed' | 'cancelled' | 'interrupted';
+  streamId?: string;
+  sourceMessageId?: string;
   title: string;
   assistant: string;
   sourceTurnId?: string;
@@ -29,16 +32,30 @@ export interface Run {
   changedFiles?: string[];
 }
 
-export interface ChildWork { id: string; caption: string; ok?: boolean }
+export interface ChildWork { id: string; turnId: string; caption: string; ok?: boolean }
+export interface ApprovalRecord extends Approval {
+  turn_id: string;
+  requestedAt: string;
+  resolution?: { outcome: ApprovalOutcome; timestamp: string; live: boolean };
+}
+export interface ConversationFailure { cursor: number; code?: string; message: string; sourceId?: string }
 export interface Conversation extends OpenConversation {
+  characterStream?: { messageId: string; streamId: string; turnId?: string };
+  letterFailures: ConversationFailure[];
   runs: Record<string, Run>;
   tools: Record<string, ToolRecord>;
   children: Record<string, ChildWork>;
-  approvals: Record<string, Approval>;
+  approvals: Record<string, Approval & { turn_id: string }>;
+  approvalRecords: Record<string, ApprovalRecord>;
   diagnostics: Record<string, WorkspaceDiagnostic>;
+  cursor: number;
+  pendingHistory?: SidecarEvent[];
+  historyError?: string;
+  pixel?: PixelCue;
+  sessionTokens: number;
+  celebration?: { cursor: number; timestamp: string; milestones: number[] };
   followup?: { turnId: string; state: 'sending' | 'queued' };
   followupError?: string;
-  error?: string;
 }
 
 export interface State {
@@ -53,6 +70,9 @@ export const initialState: State = { status: null, stream: null, sequence: -1, c
 export type Action =
   | { type: 'status'; status: SidecarStatus }
   | { type: 'open'; conversation: OpenConversation }
+  | { type: 'history-start'; conversationId: string }
+  | { type: 'history'; conversationId: string; frames: SidecarEvent[] }
+  | { type: 'history'; conversationId: string; error: string }
   | { type: 'permission'; conversationId: string; preset: PermissionPreset }
   | { type: 'followup'; conversationId: string; turnId: string; state: 'sending' | 'queued' | 'failed' }
   | { type: 'event'; frame: SidecarEvent };
@@ -63,29 +83,69 @@ function replaceMessage(messages: Message[], message: Message, append = false) {
   const index = messages.findIndex(({ message_id }) => message_id === message.message_id);
   if (index === -1) return [...messages, message];
   return messages.map((old, position) => position === index
-    ? { ...message, text: append ? old.text + message.text : message.text }
+    ? { ...old, ...message, text: append ? old.text + message.text : message.text }
     : old);
 }
 
-function updateConversation(current: Conversation, frame: SidecarEvent): Conversation {
-  const setRun = (id: string, edit: Partial<Run>): Conversation => ({
-    ...current, runs: { ...current.runs, [id]: { ...(current.runs[id] ?? emptyRun(id)), ...edit } },
-  });
+function replyTurn(payload: object) {
+  return 'turn_id' in payload && typeof payload.turn_id === 'string' ? payload.turn_id : undefined;
+}
+
+function updateConversation(current: Conversation, frame: SidecarEvent, historical: boolean): Conversation {
+  const setRun = (id: string, edit: Partial<Run>): Conversation => {
+    const terminal = edit.phase === 'completed' || edit.phase === 'failed' || edit.phase === 'cancelled';
+    const approvals = terminal ? Object.fromEntries(Object.entries(current.approvals).filter(([, item]) => item.turn_id !== id))
+      : current.approvals;
+    return { ...current, approvals, runs: { ...current.runs,
+      [id]: { ...(current.runs[id] ?? emptyRun(id)), streamId: frame.stream_id, ...edit },
+    } };
+  };
   switch (frame.event) {
     case 'user.message':
-      return { ...current, error: undefined, messages: replaceMessage(current.messages,
-        { message_id: frame.payload.message_id, role: 'user', text: frame.payload.text }) };
+      return { ...current, ...(historical ? {} : { followupError: undefined }), messages: replaceMessage(current.messages,
+        { message_id: frame.payload.message_id, role: 'user', text: frame.payload.text, timestamp: frame.timestamp }) };
     case 'character.delta':
-      return { ...current, messages: replaceMessage(current.messages,
-        { message_id: frame.payload.message_id, role: 'character', text: frame.payload.delta }, true) };
+      return { ...current, characterStream: { messageId: frame.payload.message_id, streamId: frame.stream_id, turnId: replyTurn(frame.payload) },
+        messages: replaceMessage(current.messages,
+          { message_id: frame.payload.message_id, role: 'character', text: frame.payload.delta }, true) };
     case 'character.completed':
-      return { ...current, messages: replaceMessage(current.messages,
-        { message_id: frame.payload.message_id, role: 'character', text: frame.payload.text }) };
-    case 'conversation.failed':
-      return { ...current, error: frame.payload.message };
+      return { ...current,
+        characterStream: current.characterStream?.messageId === frame.payload.message_id ? undefined : current.characterStream,
+        messages: replaceMessage(current.messages,
+          { message_id: frame.payload.message_id, role: 'character', text: frame.payload.text,
+            timestamp: frame.timestamp, ...(frame.payload.embodiment ? { embodiment: frame.payload.embodiment } : {}) }) };
+    case 'visual.3d.embodiment': {
+      const { message_id, emotion, motion_tag, gaze_target } = frame.payload;
+      const embodiment: Embodiment = { emotion, motion_tag, gaze_target };
+      return { ...current, messages: current.messages.map(message =>
+        message.message_id === message_id ? { ...message, embodiment } : message) };
+    }
+    case 'visual.pixel.state_changed': {
+      if (historical && frame.stream_id !== current.event_stream_id) return current;
+      const { pixel_state, active_subagents, approval } = frame.payload;
+      const celebration = !historical && pixel_state === 'CELEBRATE' && current.pixel?.pixel_state !== 'CELEBRATE'
+        ? { cursor: frame.storage_cursor, timestamp: frame.timestamp, milestones: [] } : current.celebration;
+      return { ...current, pixel: { pixel_state, active_subagents, approval }, celebration };
+    }
+    case 'usage.updated': {
+      const { session_total_tokens, new_milestones } = frame.payload;
+      const celebration = !historical && new_milestones.length
+        ? { cursor: frame.storage_cursor, timestamp: frame.timestamp, milestones: new_milestones } : current.celebration;
+      return { ...current, sessionTokens: session_total_tokens, celebration };
+    }
+    case 'conversation.failed': {
+      const stream = current.characterStream;
+      const turnId = replyTurn(frame.payload);
+      const failedStream = stream?.streamId === frame.stream_id && stream.turnId === turnId ? stream : undefined;
+      const sourceId = failedStream?.messageId ?? (turnId ? current.runs[turnId]?.sourceMessageId : current.messages.at(-1)?.message_id);
+      return { ...current, characterStream: failedStream ? undefined : stream,
+        letterFailures: [...current.letterFailures, { cursor: frame.storage_cursor, code: frame.payload.code,
+          message: frame.payload.message, sourceId }] };
+    }
     case 'delegation.dispatched':
       return setRun(frame.payload.turn_id, {
         phase: 'queued', title: frame.payload.summary, sourceTurnId: frame.payload.source_turn_id,
+        sourceMessageId: current.messages.at(-1)?.message_id,
       });
     case 'turn.started': {
       const { turn_id } = frame.payload;
@@ -95,11 +155,18 @@ function updateConversation(current: Conversation, frame: SidecarEvent): Convers
         : started;
     }
     case 'execution.followup.failed': {
-      const { source_turn_id, code, message } = frame.payload;
-      const queued = Object.values(current.runs).find(run => run.phase === 'queued' && run.sourceTurnId === source_turn_id);
-      const next = queued ? setRun(queued.id, { phase: 'failed', error: code, detail: message }) : current;
-      return { ...next, followup: current.followup?.turnId === source_turn_id ? undefined : current.followup,
-        followupError: `${message} · ${code}` };
+      const { source_turn_id, turn_id, code, message } = frame.payload;
+      const duplicate = code === 'FollowupAlreadyQueued';
+      const target = turn_id ? current.runs[turn_id] : undefined;
+      const pending = !target || target.phase === 'queued' || target.phase === 'running';
+      const next = !duplicate && turn_id && pending ? setRun(turn_id, {
+        phase: 'failed', sourceTurnId: source_turn_id, error: code, detail: message,
+      }) : current;
+      const followup = !duplicate && current.followup?.turnId === source_turn_id
+        && (target?.phase === 'queued' || (!turn_id && current.followup.state === 'sending'))
+        ? undefined : current.followup;
+      return { ...next, followup,
+        followupError: historical ? current.followupError : `${message} · ${code}` };
     }
     case 'assistant.delta': {
       const { turn_id, delta } = frame.payload;
@@ -137,30 +204,75 @@ function updateConversation(current: Conversation, frame: SidecarEvent): Convers
       } } };
     }
     case 'subagent.spawned': {
-      const { subagent_id, task_summary, role } = frame.payload;
+      const { turn_id, subagent_id, task_summary, role } = frame.payload;
       return { ...current, children: { ...current.children, [subagent_id]: {
-        id: subagent_id, caption: task_summary || role || '子代理',
+        id: subagent_id, turnId: turn_id, caption: task_summary || role || '子代理',
       } } };
     }
     case 'subagent.completed': {
-      const { subagent_id, ok, summary } = frame.payload;
+      const { turn_id, subagent_id, ok, summary } = frame.payload;
       return { ...current, children: { ...current.children, [subagent_id]: {
-        id: subagent_id, caption: summary || current.children[subagent_id]?.caption || '子代理', ok,
+        id: subagent_id, turnId: turn_id, caption: summary || current.children[subagent_id]?.caption || '子代理', ok,
       } } };
     }
-    case 'approval.requested':
-      return { ...current, approvals: { ...current.approvals, [frame.payload.approval_id]: frame.payload } };
+    case 'approval.requested': {
+      const id = frame.payload.approval_id;
+      const approvalRecords = { ...current.approvalRecords, [id]: { ...frame.payload, requestedAt: frame.timestamp } };
+      return { ...current, approvalRecords, approvals: historical && frame.stream_id !== current.event_stream_id
+        ? current.approvals : { ...current.approvals, [id]: frame.payload } };
+    }
     case 'approval.resolved': {
-      const { [frame.payload.approval_id]: _, ...approvals } = current.approvals;
-      return { ...current, approvals };
+      const { approval_id, outcome } = frame.payload;
+      const { [approval_id]: _, ...approvals } = current.approvals;
+      const record = current.approvalRecords[approval_id];
+      const approvalRecords = record ? { ...current.approvalRecords,
+        [approval_id]: { ...record, resolution: { outcome, timestamp: frame.timestamp, live: !historical } } }
+        : current.approvalRecords;
+      return { ...current, approvals, approvalRecords };
     }
     case 'permission.changed':
       return { ...current, permission_preset: frame.payload.preset };
     case 'workspace.permission.required':
-      return { ...current, diagnostics: { ...current.diagnostics, [frame.payload.diagnostic_id]: frame.payload } };
+      // 已存档的诊断没有当前 Sidecar 进程的重试句柄。
+      return historical ? current : { ...current, diagnostics: { ...current.diagnostics, [frame.payload.diagnostic_id]: frame.payload } };
     default:
       return current;
   }
+}
+
+function emptyConversation(incoming: OpenConversation): Conversation {
+  return { ...incoming, characterStream: undefined, letterFailures: [],
+    runs: {}, tools: {}, children: {}, approvals: {}, approvalRecords: {}, diagnostics: {}, cursor: 0, sessionTokens: 0 };
+}
+
+function applyFrame(current: Conversation, frame: SidecarEvent, historical = false) {
+  if (frame.storage_cursor <= current.cursor) return current;
+  return { ...updateConversation(current, frame, historical), cursor: frame.storage_cursor };
+}
+
+function restore(current: Conversation, frames: SidecarEvent[] | undefined): Conversation {
+  const { pendingHistory = [], ...previous } = current;
+  if (!frames) return pendingHistory.reduce((next, frame) => applyFrame(next, frame), previous);
+  const liveCursors = new Set(pendingHistory.map(frame => frame.storage_cursor));
+  const ordered = new Map(frames.map(frame => [frame.storage_cursor, frame]));
+  for (const frame of pendingHistory) ordered.set(frame.storage_cursor, frame);
+  const replayed = [...ordered.values()].sort((a, b) => a.storage_cursor - b.storage_cursor).reduce<Conversation>(
+    (next, frame) => applyFrame(next, frame, !liveCursors.has(frame.storage_cursor)),
+    { ...emptyConversation(previous), messages: [], pixel: undefined, followup: undefined,
+      followupError: previous.followupError, celebration: previous.celebration, diagnostics: previous.diagnostics },
+  );
+  const projected = new Map(replayed.messages.map(message => [message.message_id, message]));
+  const snapshots = new Set(previous.messages.map(message => message.message_id));
+  const messages = previous.messages.map(message => ({ ...projected.get(message.message_id), ...message }));
+  messages.push(...replayed.messages.filter(message => !snapshots.has(message.message_id)));
+  const runs = Object.fromEntries(Object.entries(replayed.runs).map(([id, run]) => [id,
+    run.streamId !== previous.event_stream_id && (run.phase === 'queued' || run.phase === 'running')
+      ? { ...run, phase: 'interrupted' as const } : run,
+  ]));
+  const followup = previous.followup && Object.values(runs).some(run => run.phase === 'running' && run.id === previous.followup?.turnId)
+    && !Object.values(runs).some(run => run.sourceTurnId === previous.followup?.turnId && run.phase !== 'queued')
+    ? previous.followup : undefined;
+  return { ...replayed, runs, messages, followup };
 }
 
 export function reducer(state: State, action: Action): State {
@@ -169,9 +281,24 @@ export function reducer(state: State, action: Action): State {
       return { ...state, status: action.status };
     case 'open': {
       const { conversation: incoming } = action;
-      const existing = state.conversations[incoming.conversation_id];
+      const cached = state.conversations[incoming.conversation_id];
+      const existing = cached?.event_stream_id === incoming.event_stream_id ? cached : undefined;
       return { ...state, conversations: { ...state.conversations, [incoming.conversation_id]: {
-        runs: {}, tools: {}, children: {}, approvals: {}, diagnostics: {}, ...existing, ...incoming,
+        ...emptyConversation(incoming), ...existing, ...incoming, pendingHistory: [],
+      } } };
+    }
+    case 'history-start': {
+      const current = state.conversations[action.conversationId];
+      return current && !current.pendingHistory ? { ...state, conversations: { ...state.conversations,
+        [action.conversationId]: { ...current, pendingHistory: [] },
+      } } : state;
+    }
+    case 'history': {
+      const current = state.conversations[action.conversationId];
+      if (!current?.pendingHistory) return state;
+      const error = 'error' in action ? action.error : undefined;
+      return { ...state, conversations: { ...state.conversations, [action.conversationId]: {
+        ...restore(current, 'frames' in action ? action.frames : undefined), historyError: error,
       } } };
     }
     case 'permission': {
@@ -183,7 +310,8 @@ export function reducer(state: State, action: Action): State {
     case 'followup': {
       const { conversationId, turnId, state: phase } = action;
       const current = state.conversations[conversationId];
-      if (!current || (phase !== 'sending' && current.followup?.turnId !== turnId)) return state;
+      if (!current || (phase !== 'sending'
+        && (current.followup?.turnId !== turnId || current.followup.state !== 'sending'))) return state;
       const followup = phase === 'failed' ? undefined : { turnId, state: phase };
       return { ...state, conversations: { ...state.conversations, [conversationId]: {
         ...current, followup, followupError: phase === 'sending' ? undefined : current.followupError,
@@ -195,7 +323,10 @@ export function reducer(state: State, action: Action): State {
       const next = { ...state, stream: frame.stream_id, sequence: frame.sequence };
       const id = frame.payload.conversation_id;
       const current = state.conversations[id];
-      return current ? { ...next, conversations: { ...next.conversations, [id]: updateConversation(current, frame) } } : next;
+      return current ? { ...next, conversations: { ...next.conversations, [id]: current.pendingHistory
+        ? { ...current, pendingHistory: [...current.pendingHistory, frame] }
+        : applyFrame(current, frame),
+      } } : next;
     }
   }
 }

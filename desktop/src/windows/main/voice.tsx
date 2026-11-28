@@ -2,11 +2,11 @@ import { useEffect, useRef, useState } from 'react';
 import type { KeyboardEvent, PointerEvent } from 'react';
 import { AudioLines, Mic, Volume2, VolumeX } from 'lucide-react';
 import { errorText, onSidecarEvent, request } from '../../shared/protocol';
-import type { Mode, VoiceInputState, VoicePlaybackState } from '../../shared/protocol';
+import type { DesktopPreferences, VoiceInputState, VoicePlaybackState } from '../../shared/protocol';
 import './voice.css';
 
-type Props = { conversationId: string; mode: Mode; enabled: boolean };
-type Hold = { key: string | number; mode: Mode; start: Promise<unknown> };
+type Props = { conversationId: string; enabled: boolean; shortcut?: DesktopPreferences['ptt_key'] };
+type Hold = { key: string | number; start: Promise<unknown> };
 type Toggle = 'vad' | 'tts';
 
 const INPUT_LABEL: Record<VoiceInputState, string> = {
@@ -14,7 +14,7 @@ const INPUT_LABEL: Record<VoiceInputState, string> = {
   speech_started: '正在识别语音', speech_ended: '正在整理转写',
 };
 
-export function VoiceControls({ conversationId, mode, enabled }: Props) {
+export function VoiceControls({ conversationId, enabled, shortcut }: Props) {
   const [input, setInput] = useState<VoiceInputState>('idle');
   const [playback, setPlayback] = useState<VoicePlaybackState>('idle');
   const [heard, setHeard] = useState('');
@@ -83,7 +83,7 @@ export function VoiceControls({ conversationId, mode, enabled }: Props) {
     setError('');
     setHeard('');
     const start = request('voice.ptt.start', { conversation_id: conversationId });
-    const press = { key, mode, start };
+    const press = { key, start };
     hold.current = press;
     setHeld(true);
     void start.catch(cause => {
@@ -105,7 +105,7 @@ export function VoiceControls({ conversationId, mode, enabled }: Props) {
     void (async () => {
       try {
         await press.start;
-        if (submit) await request('voice.ptt.stop', { ...params, mode: press.mode });
+        if (submit) await request('voice.ptt.stop', params);
         else await request('voice.ptt.cancel', params);
       } catch (cause) {
         setError(errorText(cause));
@@ -129,6 +129,24 @@ export function VoiceControls({ conversationId, mode, enabled }: Props) {
     } else end(event.key, true);
   }
 
+  useEffect(() => {
+    if (!shortcut || shortcut === 'off') return;
+    const down = (event: globalThis.KeyboardEvent) => {
+      if (!enabled || !event.isTrusted || event.repeat || event.key !== shortcut
+          || event.ctrlKey || event.altKey || event.shiftKey || event.metaKey) return;
+      event.preventDefault();
+      begin(shortcut);
+    };
+    const up = (event: globalThis.KeyboardEvent) => {
+      if (!event.isTrusted || event.key !== shortcut || hold.current?.key !== shortcut) return;
+      event.preventDefault();
+      end(shortcut, enabled);
+    };
+    window.addEventListener('keydown', down);
+    window.addEventListener('keyup', up);
+    return () => { window.removeEventListener('keydown', down); window.removeEventListener('keyup', up); };
+  }, [shortcut, enabled, settling, switching, conversationId]);
+
   async function toggle(which: Toggle) {
     if (switching) return;
     const enabled = !current.current[which];
@@ -141,7 +159,7 @@ export function VoiceControls({ conversationId, mode, enabled }: Props) {
       } else if (enabled) {
         // 接收事件可能早于 RPC 回执；故障事件可把刚请求的状态恢复为关闭。
         current.current.vad = true;
-        await request('voice.vad.start', { ...params, mode });
+        await request('voice.vad.start', params);
       } else {
         await request('voice.vad.stop', params);
       }
@@ -160,7 +178,7 @@ export function VoiceControls({ conversationId, mode, enabled }: Props) {
   return <div className="voice-controls">
     <div className="voice-keys" role="group" aria-label="语音控制">
       <button type="button" className="voice-key voice-ptt" aria-label="按住说话，松开发送"
-        aria-pressed={held} title="按住说话，松开发送" disabled={(!enabled && !held) || settling || switching !== null}
+        aria-pressed={held} aria-keyshortcuts={shortcut === 'off' ? undefined : shortcut} title="按住说话，松开发送" disabled={(!enabled && !held) || settling || switching !== null}
         onPointerDown={pointerDown} onPointerUp={event => end(event.pointerId, true)}
         onPointerCancel={event => end(event.pointerId, false)} onLostPointerCapture={event => end(event.pointerId, false)}
         onKeyDown={event => keyboard(event, true)} onKeyUp={event => keyboard(event, false)}

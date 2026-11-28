@@ -1,14 +1,23 @@
 from pathlib import Path
-from typing import TypedDict
+from tempfile import TemporaryDirectory
+from typing import Any, TypedDict
 from uuid import UUID, uuid4
 
+from phainon_agent.characters.asset_paths import asset_id, read_object, relative_asset, within, write_object
 from phainon_agent.characters.card_codec import (
     CharacterCard,
-    dump_card_json,
-    load_card_json,
-    read_png_card,
+    decode_card,
+    load_card,
+    merge_fields,
+    save_card,
 )
+from phainon_agent.characters.card_profile import IMPORTED_TIMELINE, profile_from_card, read_theme
+from phainon_agent.characters.mmd_assets import import_outfit
+from phainon_agent.characters.phainon_loader import PhainonProfile, load_phainon
+from phainon_agent.characters.stage_assets import install_avatar, install_pack, outfit_assets, scan_stage
 from phainon_agent.core.execution import ExecutionDriver
+
+_CARD_SUFFIXES = (".png", ".json")
 
 
 class CardSummary(TypedDict):
@@ -23,62 +32,166 @@ class DshModel(TypedDict):
     model: str
 
 
-def _decode(data: bytes, suffix: str) -> CharacterCard:
-    if suffix == '.json':
-        return load_card_json(data)
-    if suffix == '.png':
-        return read_png_card(data)
-    raise ValueError('请选择 SillyTavern v2/v3 的 JSON 或 PNG 角色卡')
-
-
 def _summary(card_id: str, card: CharacterCard) -> CardSummary:
-    return {
-        'card_id': card_id, 'name': card.name, 'spec': card.spec,
-        'has_png': card.avatar_png is not None,
-    }
+    return {"card_id": card_id, "name": card.name, "spec": card.spec,
+            "has_png": card.avatar_png is not None}
 
 
 class CharacterLibrary:
-    def __init__(self, root: Path) -> None:
-        self.root = root
+    def __init__(
+        self, root: Path, *, legacy_root: Path | None = None, bundled_root: Path | None = None,
+    ) -> None:
+        self.root = root.resolve()
+        self.legacy_root = legacy_root.resolve() if legacy_root is not None else self.root
+        self.bundled_root = bundled_root or Path(__file__).resolve().parents[3] / "assets"
+
+    def _bundle(self, character_id: str) -> Path:
+        return within(self.root, self.root / asset_id(character_id))
+
+    def _card_path(self, character_id: str) -> Path:
+        bundle = self._bundle(character_id)
+        for suffix in _CARD_SUFFIXES:
+            candidate = within(bundle, bundle / f"card{suffix}")
+            if candidate.is_file():
+                return candidate
+        for suffix in _CARD_SUFFIXES:
+            legacy = within(self.legacy_root, self.legacy_root / f"{character_id}{suffix}")
+            if legacy.is_file():
+                return legacy
+        raise FileNotFoundError(f"角色包中没有角色卡：{character_id}")
+
+    def _metadata(self, bundle: Path) -> dict[str, Any]:
+        path = within(bundle, bundle / "bundle.meta.json")
+        return read_object(path) if path.is_file() else {}
+
+    def _set_bindings(self, bundle: Path, updates: dict[str, Any]) -> None:
+        metadata = self._metadata(bundle)
+        metadata["bindings"] = merge_fields(metadata.get("bindings", {}), updates)
+        write_object(within(bundle, bundle / "bundle.meta.json"), metadata)
 
     def list_cards(self) -> list[CardSummary]:
-        entries = [
-            _summary(path.stem, _decode(path.read_bytes(), path.suffix))
-            for path in self.root.iterdir()
-            if path.is_file() and path.suffix in ('.json', '.png')
-        ] if self.root.is_dir() else []
-        return sorted(entries, key=lambda card: (card['name'].casefold(), card['card_id']))
+        ids: set[str] = set()
+        if self.root.is_dir():
+            for path in self.root.iterdir():
+                if (path.name != "phainon" and not path.name.startswith(".") and path.is_dir()
+                        and any((path / f"card{s}").is_file() for s in _CARD_SUFFIXES)):
+                    ids.add(path.name)
+        if self.legacy_root.is_dir():
+            for path in self.legacy_root.iterdir():
+                if path.is_file() and path.suffix.lower() in _CARD_SUFFIXES:
+                    try:
+                        legacy_id = UUID(path.stem).hex
+                    except ValueError:
+                        continue
+                    if path.stem == legacy_id:
+                        ids.add(legacy_id)
+        cards = [_summary(card_id, load_card(self._card_path(card_id))) for card_id in ids]
+        return sorted(cards, key=lambda card: (card["name"].casefold(), card["card_id"]))
 
     def import_card(self, path: Path) -> CardSummary:
         suffix = path.suffix.lower()
-        if suffix not in ('.json', '.png'):
-            raise ValueError('请选择 SillyTavern v2/v3 的 JSON 或 PNG 角色卡')
+        if suffix not in _CARD_SUFFIXES:
+            raise ValueError("请选择 SillyTavern v2/v3 的 JSON 或 PNG 角色卡")
         data = path.read_bytes()
-        card = _decode(data, suffix)
+        card = decode_card(data, suffix)
+        read_theme(card.phainon_extension)
         card_id = uuid4().hex
         self.root.mkdir(parents=True, exist_ok=True)
-        with (self.root / f'{card_id}{suffix}').open('xb') as stored:
-            stored.write(data)
+        with TemporaryDirectory(prefix=".card-", dir=self.root) as temporary:
+            ready = Path(temporary) / "ready"
+            ready.mkdir()
+            (ready / f"card{suffix}").write_bytes(data)
+            write_object(ready / "bundle.meta.json", {"source": "sillytavern", "schema_version": 1})
+            ready.rename(self._bundle(card_id))
         return _summary(card_id, card)
 
-    def export_card(self, card_id: str, path: Path) -> CardSummary:
-        card_id = UUID(card_id).hex
-        source = self.root / f'{card_id}.png'
-        if not source.is_file():
-            source = self.root / f'{card_id}.json'
-        original = source.read_bytes()
-        card = _decode(original, source.suffix)
-        target = path.suffix.lower()
-        if target == source.suffix:
-            path.write_bytes(original)
-        elif target == '.json':
-            path.write_text(dump_card_json(card), encoding='utf-8')
+    def export_card(self, card_id: str, path: Path, *, avatar_png: bytes | None = None) -> CardSummary:
+        source = self._card_path(card_id)
+        data = source.read_bytes()
+        card = decode_card(data, source.suffix)
+        if path.suffix.lower() == source.suffix and avatar_png is None:
+            path.write_bytes(data)
         else:
-            raise ValueError('PNG 导出需要导入时附带的 PNG 图像')
+            save_card(card, path, avatar_png=avatar_png)
         return _summary(card_id, card)
+
+    def resolve_character(self, character_id: str, timeline_id: str | None = None) -> PhainonProfile:
+        if character_id == "phainon":
+            return load_phainon(timeline_id)
+        if timeline_id not in (None, IMPORTED_TIMELINE):
+            raise ValueError(f"导入角色的时间线为 {IMPORTED_TIMELINE}：{timeline_id}")
+        return profile_from_card(load_card(self._card_path(character_id)), character_id)
+
+    def _editable_bundle(self, character_id: str) -> Path:
+        bundle = self._bundle(character_id)
+        if character_id != "phainon":
+            self._card_path(character_id)
+        return bundle
+
+    def import_outfit(self, character_id: str, source: Path, outfit_id: str | None = None) -> str:
+        bundle = self._editable_bundle(character_id)
+        outfit_id = asset_id(outfit_id or uuid4().hex)
+        import_outfit(source, relative_asset(bundle, f"mmd/outfits/{outfit_id}"))
+        return outfit_id
+
+    def select_outfit(
+        self, character_id: str, outfit_id: str, timeline_id: str | None = None,
+    ) -> dict[str, Any]:
+        profile = self.resolve_character(character_id, timeline_id)
+        bundle = self._bundle(character_id)
+        if outfit_id not in {outfit["outfit_id"] for outfit in outfit_assets(self.root, bundle)}:
+            raise ValueError(f"角色没有该服装：{outfit_id}")
+        metadata = self._metadata(bundle)
+        metadata.setdefault("active_outfits", {})[profile.timeline_id] = outfit_id
+        write_object(within(bundle, bundle / "bundle.meta.json"), metadata)
+        return self.stage_assets(character_id, profile.timeline_id)
+
+    def bind_pixel(self, character_id: str, source: Path) -> dict[str, Any]:
+        return self._bind_pack(character_id, source, "sprite_pack", pet=False)
+
+    def bind_pet(self, character_id: str, source: Path) -> dict[str, Any]:
+        return self._bind_pack(character_id, source, "composer_pet_pack", pet=True)
+
+    def _bind_pack(self, character_id: str, source: Path, key: str, *, pet: bool) -> dict[str, Any]:
+        bundle = self._editable_bundle(character_id)
+        relative = f"pixel/{key}/{uuid4().hex}"
+        install_pack(source, relative_asset(bundle, relative), pet=pet)
+        self._set_bindings(bundle, {"pixel_binding": {key: relative}})
+        return self.stage_assets(character_id)
+
+    def bind_avatar(
+        self, character_id: str, emotion: str, source: Path,
+        *, crop: tuple[int, int, int, int] | None = None,
+    ) -> dict[str, Any]:
+        bundle = self._editable_bundle(character_id)
+        if emotion not in {"neutral", "happy", "gentle", "focused", "surprised", "sad", "worried"}:
+            raise ValueError(f"无效的情绪头像名称：{emotion}")
+        relative = "avatar/emotions"
+        install_avatar(source, relative_asset(bundle, f"{relative}/{emotion}"), crop)
+        self._set_bindings(bundle, {"avatar_binding": {"emotion_pack": relative}})
+        return self.stage_assets(character_id)
+
+    def stage_assets(self, character_id: str = "phainon", timeline_id: str | None = None) -> dict[str, Any]:
+        profile = self.resolve_character(character_id, timeline_id)
+        bundle = self._bundle(character_id)
+        metadata = self._metadata(bundle)
+        avatar = within(bundle, bundle / "card.png")
+        card_extension = {}
+        if character_id != "phainon":
+            card_path = self._card_path(character_id)
+            card_extension = load_card(card_path).phainon_extension
+            if card_path.suffix == ".png" and not avatar.is_file():
+                # 旧目录中的 PNG 原样复制到新素材作用域，旧导入记录仍可读取。
+                bundle.mkdir(parents=True, exist_ok=True)
+                avatar.write_bytes(card_path.read_bytes())
+        extension = merge_fields(card_extension, metadata.get("bindings", {}))
+        stage = scan_stage(self.root, bundle, self.bundled_root, extension,
+                           active_outfit=metadata.get("active_outfits", {}).get(profile.timeline_id),
+                           timeline_id=profile.timeline_id, avatar=avatar)
+        return {"character_id": character_id, "timeline_id": profile.timeline_id,
+                "theme_id": profile.default_theme, "theme": profile.theme, **stage}
 
 
 async def list_dsh_models(driver: ExecutionDriver) -> list[DshModel]:
     models = {(entry.provider, entry.model) for entry in await driver.list_models()}
-    return [{'provider': provider, 'model': model} for provider, model in sorted(models)]
+    return [{"provider": provider, "model": model} for provider, model in sorted(models)]

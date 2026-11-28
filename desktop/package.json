@@ -4,7 +4,10 @@
   "private": true,
   "type": "module",
   "scripts": {
+    "fonts:prepare": "node scripts/prepare-fonts.mjs",
+    "predev": "npm run fonts:prepare",
     "dev": "vite",
+    "prebuild": "npm run fonts:prepare",
     "build": "tsc --noEmit && vite build",
     "typecheck": "tsc --noEmit",
     "tauri": "tauri"
@@ -24,6 +27,7 @@
     "@types/react": "^19.1.0",
     "@types/react-dom": "^19.1.0",
     "@vitejs/plugin-react": "^4.5.2",
+    "libarchive-wasm": "1.2.0",
     "typescript": "~5.8.3",
     "vite": "^6.4.0"
   }

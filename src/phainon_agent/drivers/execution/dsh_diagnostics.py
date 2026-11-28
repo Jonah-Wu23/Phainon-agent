@@ -1,5 +1,6 @@
 import asyncio
 import json
+import os
 import re
 from collections import deque
 from collections.abc import Callable, Mapping
@@ -60,6 +61,10 @@ def _structured_diagnostic(line: bytes, public: Callable[[str], bool]) -> str | 
     if code not in _DIAGNOSTIC_CODES.get(phase, ()):
         return None
     safe = [f"phase={phase}", f"code={code}"]
+    if entry.get('ioError') in ('EACCES', 'EPERM') and entry.get('operation') == 'open':
+        safe.extend((f"ioError={entry['ioError']}", 'operation=open'))
+        if phase == 'runtime-boot' and os.name == 'nt':
+            safe.append('Windows 拒绝打开 DSH 运行文件。请从正常的本地安装目录启动桌面应用，并确认当前账户有权写入 DSH 运行状态。')
     package = entry.get("package")
     if isinstance(package, str) and package in _public_packages() and public(package):
         safe.append(f"package={package}")

@@ -56,14 +56,17 @@ class OpenAICompatibleDialogueModel:
             self.model = model
         return self._client
 
-    async def stream_reply(self, messages: Sequence[DialogueMessage]) -> AsyncIterator[str | CharacterTurn]:
-        client = self._connect()
-        request = {
+    def _request_body(self, messages: Sequence[DialogueMessage]) -> dict[str, object]:
+        return {
             'model': self.model,
             'messages': [{'role': role, 'content': text} for role, text in messages],
             'response_format': {'type': 'json_object'},
             'stream': True,
         }
+
+    async def stream_reply(self, messages: Sequence[DialogueMessage]) -> AsyncIterator[str | CharacterTurn]:
+        client = self._connect()
+        request = self._request_body(messages)
         turn = CharacterTurnStream()
         stop = None
         async with aconnect_sse(client, 'POST', 'chat/completions', json=request) as source:

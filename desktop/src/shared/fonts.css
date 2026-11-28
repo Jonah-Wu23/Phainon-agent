@@ -1,0 +1,38 @@
+@font-face {
+  font-family: 'LXGW WenKai GB';
+  src: url('./font-files/LXGWWenKaiGB-Regular.ttf') format('truetype');
+  font-style: normal;
+  font-weight: 400;
+  font-display: block;
+}
+
+@font-face {
+  font-family: 'Source Han Sans SC';
+  src: url('./font-files/SourceHanSansSC-VF.otf.woff2') format('woff2');
+  font-style: normal;
+  font-weight: 250 900;
+  font-display: block;
+}
+
+@font-face {
+  font-family: 'Source Han Serif SC';
+  src: url('./font-files/SourceHanSerifSC-VF.otf.woff2') format('woff2');
+  font-style: normal;
+  font-weight: 250 900;
+  font-display: block;
+}
+
+@font-face {
+  font-family: 'Sarasa Mono SC';
+  src: url('./font-files/SarasaMonoSC-Regular.ttf') format('truetype');
+  font-style: normal;
+  font-weight: 400;
+  font-display: block;
+}
+
+:root {
+  --font-wenkai-gb: 'LXGW WenKai GB';
+  --font-source-han-sans-sc: 'Source Han Sans SC';
+  --font-source-han-serif-sc: 'Source Han Serif SC';
+  --font-sarasa-mono-sc: 'Sarasa Mono SC';
+}

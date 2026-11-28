@@ -16,7 +16,7 @@ function options({ provider, model, reasoningEffort, messages }) {
   const initial = [];
   const history = [];
   for (const { role, content } of messages) {
-    if (!['system', 'assistant', 'user'].includes(role) || typeof content !== 'string') {
+    if (!['system', 'developer', 'assistant', 'user'].includes(role) || typeof content !== 'string') {
       throw new Error('INVALID_DIALOGUE_REQUEST');
     }
     if (!history.length && role === 'system') {
@@ -27,7 +27,7 @@ function options({ provider, model, reasoningEffort, messages }) {
     if (role === 'user') {
       history.push({ role, content: blocks });
     } else {
-      const source = role === 'system' ? { kind: 'system-prompt' } : { kind: 'model', provider, model };
+      const source = ['system', 'developer'].includes(role) ? { kind: 'system-prompt' } : { kind: 'model', provider, model };
       history.push({ id: randomUUID(), role, source, content: blocks });
     }
   }

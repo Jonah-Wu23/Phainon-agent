@@ -13,6 +13,15 @@ _V3 = "chara_card_v3"
 _PNG_KEYS = {_V2: b"chara", _V3: b"ccv3"}
 
 
+def merge_fields(base: dict[str, Any], updates: dict[str, Any]) -> dict[str, Any]:
+    merged = deepcopy(base)
+    for key, value in updates.items():
+        old = merged.get(key)
+        merged[key] = (merge_fields(old, value) if isinstance(old, dict) and isinstance(value, dict)
+                       else deepcopy(value))
+    return merged
+
+
 def _card_keyword(chunk: tuple[bytes, bytes]) -> bytes | None:
     kind, content = chunk
     key, separator, _ = content.partition(b"\0")
@@ -39,11 +48,18 @@ class CharacterCard:
     def spec(self) -> str:
         return self.payload["spec"]
 
+    @property
+    def phainon_extension(self) -> dict[str, Any]:
+        extensions = self.payload["data"].get("extensions", {})
+        extension = extensions.get("phainon_agent", {}) if isinstance(extensions, dict) else {}
+        if not isinstance(extension, dict):
+            raise ValueError("data.extensions.phainon_agent must be an object")
+        return deepcopy(extension)
+
     def with_phainon_extension(self, updates: dict[str, Any]) -> "CharacterCard":
         payload = deepcopy(self.payload)
         extensions = payload["data"].setdefault("extensions", {})
-        extension = extensions.setdefault("phainon_agent", {})
-        extension.update(deepcopy(updates))
+        extensions["phainon_agent"] = merge_fields(self.phainon_extension, updates)
         return CharacterCard(payload, self.avatar_png)
 
 
@@ -87,14 +103,18 @@ def write_png_card(card: CharacterCard, avatar_png: bytes | None = None) -> byte
     return output.getvalue()
 
 
-def load_card(path: Path) -> CharacterCard:
-    match path.suffix.lower():
+def decode_card(data: bytes, suffix: str) -> CharacterCard:
+    match suffix.lower():
         case ".json":
-            return load_card_json(path.read_bytes())
+            return load_card_json(data)
         case ".png":
-            return read_png_card(path.read_bytes())
+            return read_png_card(data)
         case _:
-            raise ValueError(f"Unsupported character card file: {path}")
+            raise ValueError(f"Unsupported character card file suffix: {suffix}")
+
+
+def load_card(path: Path) -> CharacterCard:
+    return decode_card(path.read_bytes(), path.suffix)
 
 
 def save_card(card: CharacterCard, path: Path, *, avatar_png: bytes | None = None) -> None:

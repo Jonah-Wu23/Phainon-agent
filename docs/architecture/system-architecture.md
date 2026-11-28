@@ -92,6 +92,8 @@ flowchart TB
 
 订阅对话走独立的 `DshBridgeDialogueModel`，复用桌面 Provider，在无工具的 stdio JSONL 模式下传输，不占用执行会话。启动及配置见 [DSH 运行时说明](../../runtimes/dsh/README.md#角色订阅对话桥)。
 
+标准 API 按角色卡的 `atDepth` 深度和角色发送世界书。桌面 Codex 订阅的 `llm.stream` 会过滤历史中间的系统帧，Phainon 订阅桥将这些条目按原顺序放在末尾系统帧的现场指令之后、角色 `post_history_instructions` 之前；用户与助手角色的条目保留原位。
+
 ### 模式 A：`desktop_reuse`（检测到本机桌面版 DSH 时默认启用，Phase 0 已实机验证）
 1. **自动探测**：定位用户本机桌面版 `DeepSeek Harness.exe`（依次检查应用持久化配置 / `PHAINON_DSH_EXE`、`DSH_NODE_EXECUTABLE`、PATH 与标准安装目录），并校验 `%USERPROFILE%\.dsh`（或 `$DSH_HOME`）下的 `profiles/desktop/package.json`。
 2. **零 Node 依赖 + 零重复登录复用**：

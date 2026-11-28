@@ -7,11 +7,11 @@ from pathlib import Path
 from typing import Any, cast
 from uuid import uuid4
 
-from phainon_agent.core.dialogue import MemoryDraft, MemoryScope
+from phainon_agent.core.dialogue import AssistantReply, MemoryDraft, MemoryScope
 from phainon_agent.core.dialogue_context import MemoryContext, StoredMemory
 
 Document = dict[str, Any]
-_SCHEMA_VERSION = 2
+_SCHEMA_VERSION = 4
 _SCHEMA = """
 BEGIN IMMEDIATE;
 CREATE TABLE IF NOT EXISTS conversations (id TEXT PRIMARY KEY, data TEXT NOT NULL);
@@ -55,6 +55,52 @@ CREATE INDEX memories_context ON memories (scope, timeline_id, target, updated_a
 PRAGMA user_version = 2;
 COMMIT;
 """
+_MIGRATION_V3 = """
+BEGIN IMMEDIATE;
+CREATE TABLE IF NOT EXISTS conversation_usage (
+    conversation_id TEXT PRIMARY KEY REFERENCES conversations(id),
+    total_tokens INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS usage_turns (
+    conversation_id TEXT NOT NULL REFERENCES conversations(id),
+    turn_id TEXT NOT NULL,
+    PRIMARY KEY (conversation_id, turn_id)
+);
+PRAGMA user_version = 3;
+COMMIT;
+"""
+_MIGRATION_V4 = """
+BEGIN IMMEDIATE;
+CREATE TABLE memories_v4 (
+    memory_id TEXT PRIMARY KEY,
+    scope TEXT NOT NULL CHECK(scope IN ('character', 'project', 'global')),
+    timeline_id TEXT NOT NULL,
+    target TEXT NOT NULL,
+    normalized_key TEXT NOT NULL,
+    key TEXT NOT NULL,
+    content TEXT NOT NULL,
+    character_id TEXT NOT NULL,
+    source_conversation_id TEXT NOT NULL REFERENCES conversations(id),
+    source_message_id TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    project_character_id TEXT GENERATED ALWAYS AS (
+        CASE WHEN scope = 'project' THEN character_id ELSE '' END
+    ) VIRTUAL,
+    UNIQUE(scope, timeline_id, target, project_character_id, normalized_key)
+);
+INSERT INTO memories_v4 (memory_id, scope, timeline_id, target, normalized_key, key, content,
+                         character_id, source_conversation_id, source_message_id, updated_at)
+SELECT memory_id, scope, timeline_id, target, normalized_key, key, content,
+       character_id, source_conversation_id, source_message_id, updated_at FROM memories;
+DROP TABLE memories;
+ALTER TABLE memories_v4 RENAME TO memories;
+CREATE INDEX memories_context ON memories (
+    scope, timeline_id, target, project_character_id, updated_at DESC
+);
+PRAGMA user_version = 4;
+COMMIT;
+"""
+_MILLION = 1_000_000
 _MEMORY_FIELDS = (
     'memory_id', 'scope', 'key', 'content', 'character_id', 'timeline_id',
     'source_conversation_id', 'source_message_id', 'updated_at',
@@ -93,6 +139,12 @@ class SQLiteStore:
             version = 1
         if version == 1:
             self._db.executescript(_MIGRATION_V2)
+            version = 2
+        if version == 2:
+            self._db.executescript(_MIGRATION_V3)
+            version = 3
+        if version == 3:
+            self._db.executescript(_MIGRATION_V4)
         elif version != _SCHEMA_VERSION:
             self.close()
             raise ValueError(f"Unsupported SQLite schema version: {version}")
@@ -121,13 +173,16 @@ class SQLiteStore:
     def _list(self, query: str, params: tuple = ()) -> list[Document]:
         return [json.loads(data) for (data,) in self._db.execute(query, params)]
 
+    def _insert(self, table: str, conversation_id: str, data: Document) -> int:
+        row = self._db.execute(
+            f"INSERT INTO {table} (conversation_id, data) VALUES (?, ?) RETURNING cursor",
+            (conversation_id, _encode(data)),
+        ).fetchone()
+        return row[0]
+
     def _append(self, table: str, conversation_id: str, data: Document) -> int:
         with self._db:
-            row = self._db.execute(
-                f"INSERT INTO {table} (conversation_id, data) VALUES (?, ?) RETURNING cursor",
-                (conversation_id, _encode(data)),
-            ).fetchone()
-            return row[0]
+            return self._insert(table, conversation_id, data)
 
     def save_conversation(self, conversation_id: str, data: Document) -> None:
         self._save("conversations", conversation_id, data)
@@ -142,6 +197,21 @@ class SQLiteStore:
         return self._append("messages", conversation_id, data)
 
     def list_messages(self, conversation_id: str) -> list[Document]:
+        rows = self._message_rows(conversation_id)
+        for row in rows:
+            row.pop('dialogue_json', None)
+        return rows
+
+    def dialogue_history(self, conversation_id: str) -> list[tuple[str, str]]:
+        history = []
+        for row in self._message_rows(conversation_id):
+            text = row['text']
+            if row['role'] == 'character' and 'dialogue_json' in row:
+                text = AssistantReply(text, row['dialogue_json'])
+            history.append(('assistant' if row['role'] == 'character' else row['role'], text))
+        return history
+
+    def _message_rows(self, conversation_id: str) -> list[Document]:
         return self._list(
             "SELECT data FROM messages WHERE conversation_id = ? ORDER BY cursor",
             (conversation_id,),
@@ -169,6 +239,45 @@ class SQLiteStore:
             raise ValueError("storage_cursor is reserved for persisted events")
         return self._append("events", conversation_id, data)
 
+    def append_usage_event(self, conversation_id: str, data: Document) -> Document | None:
+        if "storage_cursor" in data:
+            raise ValueError("storage_cursor is reserved for persisted events")
+        payload = data["payload"]
+        input_tokens, output_tokens = payload["input_tokens"], payload["output_tokens"]
+        if any(type(count) is not int or count < 0 for count in (input_tokens, output_tokens)):
+            raise ValueError("Token usage requires nonnegative integer counts")
+        delta = input_tokens + output_tokens
+        with self._db:
+            turn = self._db.execute(
+                "INSERT INTO usage_turns (conversation_id, turn_id) VALUES (?, ?) "
+                "ON CONFLICT (conversation_id, turn_id) DO NOTHING RETURNING turn_id",
+                (conversation_id, payload["turn_id"]),
+            ).fetchone()
+            if turn is None:
+                return None
+            total, = self._db.execute(
+                "INSERT INTO conversation_usage (conversation_id, total_tokens) VALUES (?, ?) "
+                "ON CONFLICT (conversation_id) DO UPDATE SET "
+                "total_tokens = total_tokens + excluded.total_tokens RETURNING total_tokens",
+                (conversation_id, delta),
+            ).fetchone()
+            previous = total - delta
+            # 累计只增不减；同一事务保存本次跨过的里程碑和完整事件。
+            milestones = [threshold for threshold in (100_000, 500_000)
+                          if previous < threshold <= total]
+            milestones.extend(range((previous // _MILLION + 1) * _MILLION, total + 1, _MILLION))
+            event = {**data, "payload": {**payload, "session_total_tokens": total,
+                                         "new_milestones": milestones}}
+            cursor = self._insert("events", conversation_id, event)
+            return {**event, "storage_cursor": cursor}
+
+    def get_usage_total(self, conversation_id: str) -> int:
+        row = self._db.execute(
+            "SELECT total_tokens FROM conversation_usage WHERE conversation_id = ?",
+            (conversation_id,),
+        ).fetchone()
+        return 0 if row is None else row[0]
+
     def list_events(self, conversation_id: str, *, after: int = 0) -> list[Document]:
         rows = self._db.execute(
             "SELECT cursor, data FROM events WHERE conversation_id = ? AND cursor > ? ORDER BY cursor",
@@ -189,7 +298,8 @@ class SQLiteStore:
                     'INSERT INTO memories (memory_id, scope, timeline_id, target, normalized_key, key, '
                     'content, character_id, source_conversation_id, source_message_id, updated_at) '
                     'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) '
-                    'ON CONFLICT (scope, timeline_id, target, normalized_key) DO UPDATE SET '
+                    'ON CONFLICT (scope, timeline_id, target, project_character_id, normalized_key) '
+                    'DO UPDATE SET '
                     'key = excluded.key, content = excluded.content, character_id = excluded.character_id, '
                     'source_conversation_id = excluded.source_conversation_id, '
                     'source_message_id = excluded.source_message_id, updated_at = excluded.updated_at '
@@ -207,9 +317,10 @@ class SQLiteStore:
         self, context: MemoryContext, scope: MemoryScope, *, limit: int = 8,
     ) -> list[StoredMemory]:
         rows = self._db.execute(
-            f'SELECT {_MEMORY_COLUMNS} FROM memories WHERE scope = ? AND timeline_id = ? AND target = ? '
-            'ORDER BY updated_at DESC, memory_id LIMIT ?',
-            (scope, context.timeline_id, _memory_target(context, scope), limit),
+            f'SELECT {_MEMORY_COLUMNS} FROM memories WHERE scope = ? AND timeline_id = ? '
+            'AND target = ? AND project_character_id = ? ORDER BY updated_at DESC, memory_id LIMIT ?',
+            (scope, context.timeline_id, _memory_target(context, scope),
+             context.character_id if scope == 'project' else '', limit),
         )
         return [_memory_record(row) for row in rows]
 

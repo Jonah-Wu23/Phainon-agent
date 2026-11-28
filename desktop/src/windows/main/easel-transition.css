@@ -1,0 +1,96 @@
+@property --letter-progress {
+  syntax: '<number>';
+  inherits: true;
+  initial-value: 0;
+}
+
+.letter-paper { isolation: isolate; }
+.easel-paper-base, .easel-paper-front { position: absolute; inset: 0; pointer-events: none; }
+.easel-paper-base { z-index: -1; background: var(--paper); }
+.easel-paper-front { display: none; }
+
+:root[data-letter-sweep] { view-transition-name: none; }
+:root[data-letter-sweep] .letter-paper { view-transition-name: letter-chrome; }
+:root[data-letter-sweep] .easel-paper-base { view-transition-name: letter-paper; }
+:root[data-letter-sweep] .chat-scroll { view-transition-name: letter-messages; }
+:root[data-letter-sweep] .easel-paper-front {
+  display: block;
+  view-transition-name: letter-front;
+  background: linear-gradient(90deg, transparent calc(100% - 42px), #dc8f3540 calc(100% - 14px), #aa6b6330);
+}
+:root[data-letter-sweep='daybreak'] .easel-paper-front {
+  background: linear-gradient(90deg, transparent calc(100% - 42px), #7db4db40 calc(100% - 14px), #e8e2d82b);
+}
+
+:root[data-letter-sweep]::view-transition {
+  pointer-events: none;
+  animation: letter-sweep-clock var(--letter-sweep-time) linear both;
+  --letter-wipe: clamp(0, (var(--letter-progress) - .5) * 2, 1);
+  --letter-feather: 42px;
+  --letter-front: calc((100% + var(--letter-feather)) * var(--letter-wipe));
+}
+@keyframes letter-sweep-clock { from { --letter-progress: 0; } to { --letter-progress: 1; } }
+
+:root[data-letter-sweep]::view-transition-group(*) { animation: none; }
+:root[data-letter-sweep]::view-transition-old(*),
+:root[data-letter-sweep]::view-transition-new(*) { animation: none; mix-blend-mode: normal; }
+
+:root[data-letter-sweep]::view-transition-group(letter-paper) {
+  z-index: 0;
+  mask-image: linear-gradient(90deg, #000 calc(100% - 40px), transparent);
+}
+:root[data-letter-sweep]::view-transition-group(letter-front) { z-index: 1; }
+:root[data-letter-sweep]::view-transition-group(letter-chrome) { z-index: 2; }
+:root[data-letter-sweep]::view-transition-group(letter-messages) { z-index: 3; }
+
+:root[data-letter-sweep]::view-transition-new(letter-paper) {
+  mask-image: linear-gradient(to left, #000 calc(var(--letter-front) - var(--letter-feather)), transparent var(--letter-front));
+}
+:root[data-letter-sweep]::view-transition-old(letter-front) { visibility: hidden; }
+:root[data-letter-sweep]::view-transition-new(letter-front) {
+  transform: translateX(calc(-100% * var(--letter-wipe)));
+  opacity: min(1, var(--letter-wipe) * 10, (1 - var(--letter-wipe)) * 10);
+}
+:root[data-letter-sweep]::view-transition-old(letter-chrome) {
+  opacity: calc(1 - round(down, var(--letter-progress) + .5, 1));
+}
+:root[data-letter-sweep]::view-transition-new(letter-chrome) {
+  opacity: round(down, var(--letter-progress) + .5, 1);
+}
+:root[data-letter-sweep]::view-transition-old(letter-messages) {
+  opacity: sqrt(clamp(0, (.49 - var(--letter-progress)) * 5, 1));
+}
+:root[data-letter-sweep]::view-transition-new(letter-messages) {
+  opacity: sqrt(clamp(0, (var(--letter-progress) - .51) * 5, 1));
+}
+.easel .easel-label.easel-caption {
+  gap: 5px; max-width: calc(100% - 32px); padding: 2px 5px;
+  background: #19182180; color: #fff9eb;
+  font: 400 13px/1.5 var(--font-source-han-serif-sc, serif); white-space: nowrap;
+}
+.easel .easel-caption span { overflow: hidden; text-overflow: ellipsis; }
+.easel .easel-caption button { padding: 0 3px; color: inherit; background: transparent; }
+.easel .easel-caption button:hover, .easel .easel-caption button:focus-visible { color: #fff9eb; text-decoration: underline; }
+.easel .easel-caption [data-setup] { display: inline; font: inherit; padding-inline-start: 1px; text-underline-offset: 3px; }
+.easel .easel-caption [data-setup]:hover { text-decoration: underline; }
+@media (width < 960px) {
+  :root[data-letter-sweep]::view-transition-group(letter-paper) { mask-image: linear-gradient(180deg, transparent, #000 12px); }
+  :root[data-letter-sweep]::view-transition-new(letter-paper) {
+    mask-image: linear-gradient(to bottom, #000 calc(var(--letter-front) - var(--letter-feather)), transparent var(--letter-front));
+  }
+  :root[data-letter-sweep]::view-transition-new(letter-front) { transform: translateY(calc(100% * var(--letter-wipe))); }
+  :root[data-letter-sweep] .easel-paper-front {
+    background: linear-gradient(180deg, #aa6b6330, #dc8f3540 14px, transparent 42px);
+  }
+  :root[data-letter-sweep='daybreak'] .easel-paper-front {
+    background: linear-gradient(180deg, #e8e2d82b, #7db4db40 14px, transparent 42px);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  :root[data-letter-sweep]::view-transition-group(letter-paper) { mask-image: none; }
+  :root[data-letter-sweep]::view-transition-new(letter-paper) {
+    mask-image: none;
+    opacity: var(--letter-progress);
+  }
+  :root[data-letter-sweep] .easel-paper-front { display: none; }
+}

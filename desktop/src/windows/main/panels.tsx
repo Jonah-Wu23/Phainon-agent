@@ -1,9 +1,9 @@
 import { diffLines } from 'diff';
 import { useState } from 'react';
-import { AlertTriangle, BadgeCheck, ChevronRight, CircleDot, Cog, FileCode2, FileText, GitBranch, Terminal, Users } from 'lucide-react';
+import { AlertTriangle, BadgeCheck, ChevronRight, Cog, FileCode2, FileText, GitBranch, Terminal, Users, X } from 'lucide-react';
 import type { Approval, ApprovalOutcome, WorkspaceDiagnostic } from '../../shared/protocol';
 import { MessageMarkdown } from './markdown';
-import type { Conversation, Run, ToolRecord } from './state';
+import type { ApprovalRecord, Conversation, Run, ToolRecord } from './state';
 
 export function Crest({ size = 28 }: { size?: number }) {
   return <svg width={size} height={size} viewBox="0 0 48 48" fill="none" aria-hidden="true">
@@ -14,7 +14,7 @@ export function Crest({ size = 28 }: { size?: number }) {
 }
 
 const stateLabel: Record<Run['phase'], string> = {
-  queued: '待执行', running: '执行中', completed: '已完成', failed: '执行异常', cancelled: '已取消',
+  queued: '已排队', running: '执行中', completed: '已完成', failed: '执行异常', cancelled: '已取消', interrupted: '记录中断',
 };
 
 function renderDetail(value: unknown): string {
@@ -40,15 +40,21 @@ function fileDiff(value: unknown): value is FileDiff {
 
 function FileChanges({ value }: { value: unknown }) {
   if (!Array.isArray(value) || !value.every(fileDiff)) return <pre tabIndex={0}>{renderDetail(value)}</pre>;
-  return value.map(({ path, oldText, newText }, index) => <figure className="file-diff" key={`${path}:${index}`}>
+  return value.map(({ path, oldText, newText }, index) => {
+    let oldLine = 0, newLine = 0;
+    return <figure className="file-diff" key={`${path}:${index}`}>
     <figcaption><GitBranch size={12} /><code>{path}</code></figcaption>
     <pre tabIndex={0} aria-label={`${path} 的变更`}><code>{diffLines(oldText ?? '', newText).flatMap((part, partIndex) => {
       const kind = part.added ? 'added' : part.removed ? 'removed' : 'context';
       const mark = part.added ? '+' : part.removed ? '−' : ' ';
       return part.value.match(/[^\n]*\n|[^\n]+$/g)?.map((line, lineIndex) =>
-        <span className={`diff-line ${kind}`} key={`${partIndex}:${lineIndex}`}><span aria-hidden="true">{mark}</span>{line.replace(/\r?\n$/, '')}</span>);
+        <span className={`diff-line ${kind}`} key={`${partIndex}:${lineIndex}`}>
+          <span className="diff-number">{part.added ? '' : ++oldLine}</span><span className="diff-number">{part.removed ? '' : ++newLine}</span>
+          <span aria-hidden="true">{mark}</span>{line.replace(/\r?\n$/, '')}
+        </span>);
     })}</code></pre>
-  </figure>);
+    </figure>;
+  });
 }
 
 function ToolRow({ tool }: { tool: ToolRecord }) {
@@ -88,34 +94,69 @@ function ToolRow({ tool }: { tool: ToolRecord }) {
   </details>;
 }
 
-export function Workbench({ conversation }: { conversation?: Conversation }) {
-  const runs = Object.values(conversation?.runs ?? {});
-  const tools = Object.values(conversation?.tools ?? {});
-  const children = Object.values(conversation?.children ?? {});
-  return <aside className="workbench" aria-label="古代机械工作台">
+export function WorkLetter({ run, conversation, open }: { run: Run; conversation: Conversation; open: () => void }) {
+  const tools = Object.values(conversation.tools).filter(tool => tool.turnId === run.id);
+  const recent = tools.at(-1);
+  const failures = tools.filter(tool => tool.ok === false || (tool.exitCode != null && tool.exitCode !== 0));
+  const counts = ([['read', '读取'], ['write', '修改'], ['shell', '命令']] as const).flatMap(([category, label]) => {
+    const count = tools.filter(tool => tool.category === category).length;
+    return count ? [label + ' ' + count] : [];
+  });
+  return <article className="work-slip" data-phase={run.phase}>
+    <button type="button" className="button quiet work-letter" onClick={open}>
+      <Cog size={15} /><strong>{run.title}</strong><span className={`run-badge ${run.phase}`}>{stateLabel[run.phase]}</span>
+      <ChevronRight size={13} />
+    </button>
+    {run.phase === 'queued' && run.sourceTurnId ? <p>排在这一轮之后</p> : null}
+    {counts.length ? <p>{counts.join(' · ')}</p> : null}
+    {run.phase === 'running' && recent ? <p className="work-progress">{recent.summary || recent.name}</p> : null}
+    {failures.length ? <button type="button" className="work-failure-link" onClick={open}>
+      <AlertTriangle size={13} aria-hidden="true" /> {failures.length} 项工具异常 · {failures.at(-1)?.error ?? failures.at(-1)?.exitCode} · 查看详细记录
+    </button> : null}
+    {run.phase === 'failed' ? <button type="button" className="work-failure-link" onClick={open}>
+      <AlertTriangle size={13} aria-hidden="true" /> {run.error} · 查看原始异常
+    </button> : null}
+    {run.phase === 'completed' && run.changedFiles?.length ? <ul className="work-result-files">
+      {run.changedFiles.slice(0, 5).map(path => <li key={path}><button type="button" onClick={open}><GitBranch size={12} />{path}</button></li>)}
+      {run.changedFiles.length > 5 ? <li>另有 {run.changedFiles.length - 5} 个文件</li> : null}
+    </ul> : null}
+  </article>;
+}
+
+export function ApprovalReceipt({ record }: { record: ApprovalRecord }) {
+  const resolution = record.resolution;
+  if (!resolution) return null;
+  const label = { 'allowed-once': '已允许', rejected: '已拒绝', cancelled: '已取消' }[resolution.outcome];
+  const seconds = Math.max(0, Math.round((Date.parse(resolution.timestamp) - Date.parse(record.requestedAt)) / 1000));
+  return <div className="approval-receipt" role="status" data-outcome={resolution.outcome} data-stamp={resolution.live && resolution.outcome === 'allowed-once' || undefined}>
+    {resolution.outcome === 'allowed-once' ? <span className="approval-seal"><Crest size={19} /></span> : null}
+    <strong>{label}</strong><span>{record.command_or_path ?? record.summary}</span><time dateTime={resolution.timestamp}>{seconds} 秒</time>
+  </div>;
+}
+
+export function Workbench({ conversation, run, close }: { conversation: Conversation; run: Run; close?: () => void }) {
+  const tools = Object.values(conversation.tools).filter(tool => tool.turnId === run.id);
+  const children = Object.values(conversation.children).filter(child => child.turnId === run.id);
+  return <aside className="workbench" aria-label="细节纸 · 古代机械工作记录">
     <div className="workbench-heading">
       <span className="machine-mark"><Cog size={20} strokeWidth={1.5} /></span>
-      <div><h2>古代机械</h2><p>执行记录与工具结果</p></div>
+      <div><h2>细节纸</h2><p>古代机械 · 执行记录与工具结果</p></div>
+      {close ? <button className="icon-button workbench-close" aria-label="关闭工作记录" onClick={close}><X size={17} /></button> : null}
     </div>
-    {runs.length === 0 && tools.length === 0 ? <div className="workbench-empty">
-      <CircleDot size={22} strokeWidth={1.2} />
-      <h3>工作台待命</h3>
-      <p>白厄委派任务后，调用、终端输出和文件变更会出现在这里。</p>
-    </div> : <div className="workbench-scroll">
-      {runs.map(run => <article className="run" key={run.id}>
+    <div className="workbench-scroll">
+      <article className="run">
         <div className="run-title"><strong>{run.title}</strong><span className={`run-badge ${run.phase}`}>{stateLabel[run.phase]}</span></div>
         {run.error ? <div className="status-error"><code>{run.error}</code></div> : null}
-        {run.detail ? <details className="run-detail"><summary>查看原始异常</summary><pre>{renderDetail(run.detail)}</pre></details> : null}
+        {run.detail != null ? <details className="run-detail"><summary>查看原始异常</summary><pre>{renderDetail(run.detail)}</pre></details> : null}
         {run.assistant ? <div className="run-summary"><MessageMarkdown text={run.assistant} /></div> : null}
         {run.changedFiles?.length ? <ul className="changed-files">{run.changedFiles.map(path => <li key={path}><GitBranch size={12} /><code>{path}</code></li>)}</ul> : null}
-        <div className="tool-list">{tools.filter(tool => tool.turnId === run.id).map(tool => <ToolRow key={tool.id} tool={tool} />)}</div>
-      </article>)}
-      {tools.filter(tool => !conversation?.runs[tool.turnId]).map(tool => <ToolRow key={tool.id} tool={tool} />)}
+        <div className="tool-list">{tools.map(tool => <ToolRow key={tool.id} tool={tool} />)}</div>
+      </article>
       {children.length ? <section className="children-work" aria-label="子代理">
         <h3><Users size={14} /> 子代理</h3>
         {children.map(child => <p key={child.id}><span data-state={child.ok == null ? 'running' : child.ok ? 'ok' : 'error'} />{child.caption}</p>)}
       </section> : null}
-    </div>}
+    </div>
   </aside>;
 }
 
@@ -126,7 +167,8 @@ export function ApprovalStrip({ approval, busy, choose }: {
     <div className="approval-crest"><Crest size={23} /></div>
     <div className="approval-copy">
       <strong>等待你的裁决 <small>{approval.tool_name}</small></strong>
-      {approval.command_or_path ? <code>{approval.command_or_path}</code> : <p>{approval.summary}</p>}
+      {approval.summary ? <p>{approval.summary}</p> : null}
+      {approval.command_or_path ? <code>{approval.command_or_path}</code> : null}
       {approval.reason ? <p>{approval.reason}</p> : null}
     </div>
     <div className="approval-actions">

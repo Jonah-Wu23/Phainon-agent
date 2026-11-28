@@ -1,30 +1,39 @@
-import { useEffect, useReducer, useRef, useState } from 'react';
-import type { FormEvent, KeyboardEvent, ReactNode } from 'react';
+import { Fragment, useEffect, useLayoutEffect, useReducer, useRef, useState } from 'react';
+import type { CSSProperties, FormEvent, KeyboardEvent, ReactNode } from 'react';
 import { open } from '@tauri-apps/plugin-dialog';
-import { ArrowUpRight, BookOpen, CircleAlert, CircuitBoard, CornerDownRight, Folder, FolderOpen, MessageCircle, Plus, Send, Shield, Square, Swords, X } from 'lucide-react';
+import { ArrowUp, Check, ChevronDown, CircleAlert, CircuitBoard, Folder, FolderOpen, Plus, Settings2, Shield, Square, X } from 'lucide-react';
 import {
   errorText, onSidecarEvent, onSidecarStatus, request, sidecarStatus,
 } from '../../shared/protocol';
-import type { ApprovalOutcome, ConversationRef, Mode, ModelRoute, PermissionPreset, TimelineId, WorkspaceDiagnostic } from '../../shared/protocol';
-import { CharacterLibraryPanel, DshModelPicker } from './library';
+import type { ApprovalOutcome, ConversationRef, ModelRoute, PermissionPreset, PhainonTimeline, TimelineId, WorkspaceDiagnostic } from '../../shared/protocol';
+import { DshModelPicker } from './library';
+import { SettingsView } from './Settings';
+import type { SettingsPageId } from './Settings';
+import { useDesktopPreferences } from './settings-state';
+import type { CardSummary } from './library';
 import { MessageMarkdown } from './markdown';
-import { ApprovalStrip, Crest, DiagnosticCard, Workbench } from './panels';
+import { ApprovalReceipt, ApprovalStrip, DiagnosticCard, Workbench, WorkLetter } from './panels';
+import { Easel } from './Easel';
+import { useEaselPaper } from './EaselPaper';
+import { LetterDate, LetterSession, useLetterSignals } from './EaselLetters';
+import { CharacterAvatar, StageStatus, useStageAssets } from './stage';
 import { initialState, reducer } from './state';
 import { VoiceControls } from './voice';
 
-const TIMELINES: Record<TimelineId, { title: string; era: string }> = {
-  pre34: { title: '逐火少年', era: '3.4 前' },
-  v36_khaslana: { title: '负世破晓', era: '3.6' },
+const TIMELINES: Record<PhainonTimeline, { title: string; era: string }> = {
+  pre34: { title: '正午麦田', era: '3.4 前' },
+  v36_khaslana: { title: '重逢的黎明', era: '3.4 后' },
 };
 
 const PERMISSIONS: Record<PermissionPreset, string> = {
-  'read-only': '只读', 'workspace-write': '工作区可写', 'danger-full-access': '完全访问', auto: '自动审查 · EXP',
+  'read-only': '仅可查看', 'workspace-write': '工作区内修改', 'danger-full-access': '完全权限', auto: '自动审查',
 };
 
 const THEMES = { okhema_daylight: '圣城晴昼', dawncloud_night: '永夜逐火', khaslana_blaze: '炽阳破晓' } as const;
 type Theme = keyof typeof THEMES;
 type Confirmation = { kind: 'permission'; preset: 'auto' | 'danger-full-access' } | { kind: 'repair'; diagnostic: WorkspaceDiagnostic };
-type Inspector = 'library' | 'models';
+const INSPECTORS = { models: '执行模型目录' } as const;
+type Inspector = keyof typeof INSPECTORS;
 
 function projectName(path: string) {
   return path.split(/[/\\]/).filter(Boolean).at(-1) ?? path;
@@ -51,29 +60,67 @@ export function App() {
   const [recent, setRecent] = useState<ConversationRef[]>([]);
   const [inspector, setInspector] = useState<Inspector>();
   const [modelChoice, setModelChoice] = useState<ModelRoute | null>(null);
-  const [activeId, setActiveId] = useState<string>();
-  const [timeline, setTimeline] = useState<TimelineId>('pre34');
-  const [mode, setMode] = useState<Mode>('chat');
-  const [theme, setTheme] = useState<Theme>('okhema_daylight');
-  const [draft, setDraft] = useState('');
+  const [preferencesPage, setPreferencesPage] = useState<SettingsPageId>();
+  const [assetsRevision, setAssetsRevision] = useState(0);
+  const [sideMenu, setSideMenu] = useState<'timeline' | 'sessions'>();
+  const [cardNames, setCardNames] = useState<Record<string, string>>({});
+  const [detailRun, setDetailRun] = useState<{ conversationId: string; turnId: string }>();
+  const [mechanicalRecipient, setMechanicalRecipient] = useState<string>();
+  const [directReceipt, setDirectReceipt] = useState<{ turnId: string; text: string }>();
   const [busy, setBusy] = useState<Set<string>>(() => new Set());
   const [repaired, setRepaired] = useState<Set<string>>(() => new Set());
   const [confirmation, setConfirmation] = useState<Confirmation>();
   const [error, setError] = useState<string>();
   const chat = useRef<HTMLDivElement>(null);
   const followChat = useRef(true);
+  const paper = useEaselPaper(() => { followChat.current = true; });
+  const { id: activeId, timeline: activeTimeline } = paper.shown;
+  const { draft, setDraft } = paper;
   const conversation = activeId ? state.conversations[activeId] : undefined;
-  const activeTimeline = conversation?.timeline_id ?? timeline;
+  const characterId = conversation?.character_id ?? 'phainon';
+  const characterName = nameOf(conversation);
+  const activeEra = activeTimeline === 'default' ? characterName
+    : `${TIMELINES[activeTimeline].title} · ${TIMELINES[activeTimeline].era}`;
+  const conversationTitle = conversation?.messages.find(message => message.role === 'user' && message.text.trim())?.text.trim().split(/\r?\n/, 1)[0]
+    ?? (conversation ? '新会话' : '会话');
+  const activeProjectName = conversation ? projectName(conversation.project_path) : undefined;
+  const hasDraft = draft.trim().length > 0;
   const runs = Object.values(conversation?.runs ?? {});
   const activeRun = runs.find(run => run.phase === 'running');
+  const openRun = detailRun?.conversationId === activeId && detailRun ? conversation?.runs[detailRun.turnId] : undefined;
+  const shownRun = openRun;
+  const directRun = activeRun && mechanicalRecipient === activeRun.id ? activeRun : undefined;
+  const hasQueuedFollowup = !!activeRun && runs.some(run => run.phase === 'queued' && run.sourceTurnId === activeRun.id);
   const approvals = Object.values(conversation?.approvals ?? {});
+  const firstApprovalId = approvals[0]?.approval_id;
   const diagnostics = Object.values(conversation?.diagnostics ?? {});
   const isConnected = state.status?.connected === true;
+  const desktop = useDesktopPreferences(isConnected);
+  const theme = desktop.settings?.theme || undefined;
+  const preStage = useStageAssets('phainon', 'pre34', isConnected, assetsRevision);
+  const postStage = useStageAssets('phainon', 'v36_khaslana', isConnected, assetsRevision);
+  const customStage = useStageAssets(characterId, 'default', isConnected && activeTimeline === 'default', assetsRevision);
+  const stage = activeTimeline === 'pre34' ? preStage : activeTimeline === 'v36_khaslana' ? postStage : customStage;
+  const stageTheme = stage?.assets?.theme_id;
+  const resolvedTheme = theme ?? (stageTheme && Object.hasOwn(THEMES, stageTheme) ? stageTheme as Theme : 'okhema_daylight');
+  const characterTheme = characterId === 'phainon' || theme ? undefined : stage?.assets?.theme;
+  const colors = characterTheme ? { '--custom-accent': characterTheme.accent, '--custom-gold': characterTheme.accent_2,
+    '--custom-shade': characterTheme.shade } as CSSProperties : undefined;
+  const paperDark = theme ? theme !== 'okhema_daylight' : characterTheme?.base === 'dark' || activeTimeline === 'v36_khaslana';
+  const signals = useLetterSignals(activeId, approvals);
+  const latestCharacter = conversation?.messages.filter(message => message.role === 'character').at(-1)?.message_id;
+  const stream = conversation?.characterStream;
+  const streamingMessage = isConnected && stream?.streamId === conversation?.event_stream_id ? stream?.messageId : undefined;
+
+  function nameOf(row?: ConversationRef) {
+    const id = row?.character_id ?? 'phainon';
+    return id === 'phainon' ? '白厄' : row?.character_name ?? cardNames[id] ?? `导入角色 #${id.slice(0, 6)}`;
+  }
 
   useEffect(() => {
     let disposed = false;
     const subscriptions = [
-      onSidecarEvent(frame => { if (!disposed) dispatch({ type: 'event', frame }); }),
+      onSidecarEvent(frame => { if (!disposed) { dispatch({ type: 'event', frame }); signals.capture(frame); } }),
       onSidecarStatus(status => { if (!disposed) dispatch({ type: 'status', status }); }),
     ];
     void Promise.all(subscriptions).then(() => sidecarStatus()).then(status => {
@@ -92,9 +139,18 @@ export function App() {
   }, []);
 
   useEffect(() => {
+    if (!isConnected) return;
+    let disposed = false;
+    void request('library.cards.list', {}).then(cards => {
+      if (!disposed) setCardNames(previous => ({ ...previous, ...Object.fromEntries(cards.map(card => [card.card_id, card.name])) }));
+    }, cause => { if (!disposed) setError(errorText(cause)); });
+    return () => { disposed = true; };
+  }, [isConnected]);
+
+  useLayoutEffect(() => {
     const viewport = chat.current;
     if (followChat.current && viewport) viewport.scrollTop = viewport.scrollHeight;
-  }, [conversation?.messages]);
+  }, [conversation?.messages, conversation?.runs, conversation?.approvals]);
 
   async function act(key: string, action: () => Promise<void>) {
     setBusy(old => new Set(old).add(key));
@@ -106,76 +162,85 @@ export function App() {
     }
   }
 
-  async function openProject(path: string, nextTimeline: TimelineId, resume?: string) {
+  async function loadHistory(conversationId: string) {
+    dispatch({ type: 'history-start', conversationId });
+    try {
+      const frames = await request('events.list', { conversation_id: conversationId });
+      dispatch({ type: 'history', conversationId, frames });
+    } catch (cause) {
+      dispatch({ type: 'history', conversationId, error: errorText(cause) });
+    }
+  }
+
+  async function openProject(path: string, nextTimeline: TimelineId, nextCharacter: string, resume?: string) {
     const result = await request('conversation.open', {
-      project_path: path, timeline_id: nextTimeline, conversation_id: resume,
+      project_path: path, timeline_id: nextTimeline, character_id: nextCharacter, conversation_id: resume,
       model_override: resume ? undefined : modelChoice ?? undefined,
     });
-    const chosen = { conversation_id: result.conversation_id, project_path: result.project_path, timeline_id: result.timeline_id };
+    const { messages: _messages, ...chosen } = result;
     dispatch({ type: 'open', conversation: result });
-    setActiveId(result.conversation_id);
-    setTimeline(result.timeline_id);
-    setDraft('');
-    followChat.current = true;
+    paper.select({ id: result.conversation_id, timeline: result.timeline_id });
+    setSideMenu(undefined);
+    setDetailRun(undefined);
     setRecent(entries => [chosen, ...entries.filter(row => row.conversation_id !== chosen.conversation_id)]);
+    await loadHistory(result.conversation_id);
+  }
+
+  async function pickProject() {
+    const path = await open({ directory: true, multiple: false, title: '选择 Phainon 工作区' });
+    return typeof path === 'string' ? path : undefined;
   }
 
   function chooseProject() {
     void act('project', async () => {
-      const selected = await open({ directory: true, multiple: false, title: '选择 Phainon 工作区' });
-      if (typeof selected === 'string') {
-        const saved = recent.find(row => row.project_path === selected && row.timeline_id === activeTimeline);
-        await openProject(selected, activeTimeline, saved?.conversation_id);
+      const selected = await pickProject();
+      if (selected) {
+        const saved = recent.find(row => row.project_path === selected && row.timeline_id === activeTimeline
+          && (row.character_id ?? 'phainon') === characterId);
+        await openProject(selected, activeTimeline, characterId, saved?.conversation_id);
       }
     });
   }
 
   function newConversation() {
-    if (conversation) void act('project', () => openProject(conversation.project_path, activeTimeline));
+    if (conversation) void act('project', () => openProject(conversation.project_path, activeTimeline, characterId));
     else chooseProject();
   }
 
-  function switchTimeline(next: TimelineId) {
+  function switchTimeline(next: PhainonTimeline) {
     if (next === activeTimeline) return;
-    if (!conversation) { setTimeline(next); return; }
-    const saved = recent.find(row => row.project_path === conversation.project_path && row.timeline_id === next);
-    void act('project', () => openProject(conversation.project_path, next, saved?.conversation_id));
+    if (!conversation) { paper.select({ timeline: next }); return; }
+    const saved = recent.find(row => row.project_path === conversation.project_path && row.timeline_id === next
+      && (row.character_id ?? 'phainon') === 'phainon');
+    void act('project', () => openProject(conversation.project_path, next, 'phainon', saved?.conversation_id));
   }
 
   function reopen(row: ConversationRef) {
-    if (row.conversation_id !== activeId) void act('project', () => openProject(row.project_path, row.timeline_id, row.conversation_id));
+    if (row.conversation_id !== activeId) void act('project', () =>
+      openProject(row.project_path, row.timeline_id, row.character_id ?? 'phainon', row.conversation_id));
+  }
+
+  function startCard(card: CardSummary) {
+    void act('project', async () => {
+      const path = conversation?.project_path ?? await pickProject();
+      if (!path) return;
+      setCardNames(names => ({ ...names, [card.card_id]: card.name }));
+      setInspector(undefined);
+      closePreferences();
+      await openProject(path, 'default', card.card_id);
+    });
   }
 
   function send() {
     const text = draft.trim();
-    if (!activeId || !text || !isConnected || activeRun || conversation?.followup || busy.has('send') || busy.has('run-input')) return;
-    void act('send', async () => {
-      const response = await request('conversation.send', { conversation_id: activeId, text, mode });
-      if (!response.accepted) throw new Error('Sidecar 未接收这条消息。');
-      setDraft(current => current === draft ? '' : current);
-    });
-  }
-
-  function sendDuringRun(action: 'steer' | 'followup') {
-    const text = draft.trim();
-    if (!activeId || !activeRun || !text || !isConnected || busy.has('run-input')) return;
-    if (action === 'followup' && conversation?.followup) return;
-    const turnId = activeRun.id;
-    const params = { conversation_id: activeId, turn_id: turnId, text };
-    const setFollowup = (state: 'sending' | 'queued' | 'failed') =>
-      dispatch({ type: 'followup', conversationId: activeId, turnId, state });
-    void act('run-input', async () => {
-      if (action === 'steer') await request('execution.steer', params);
-      else {
-        setFollowup('sending');
-        try {
-          const response = await request('execution.followup', params);
-          if (!response.accepted) throw new Error('Sidecar 未接收这条追发消息。');
-          setFollowup('queued');
-        } catch (cause) {
-          setFollowup('failed');
-          throw cause;
-        }
+    if (!activeId || !text || !isConnected || busy.has('send') || busy.has('run-input')) return;
+    void act(directRun ? 'run-input' : 'send', async () => {
+      if (directRun) {
+        await request('execution.steer', { conversation_id: activeId, turn_id: directRun.id, text });
+        setDirectReceipt({ turnId: directRun.id, text });
+      } else {
+        const response = await request('conversation.send', { conversation_id: activeId, text });
+        if (!response.accepted) throw new Error('Sidecar 未接收这条消息。');
       }
       setDraft(current => current === draft ? '' : current);
     });
@@ -201,8 +266,11 @@ export function App() {
   }
 
   function resolveApproval(approvalId: string, outcome: ApprovalOutcome) {
-    if (activeId) void act(approvalId, async () => {
+    if (!activeId) return;
+    const receipt = signals.approvalReceipt(approvalId);
+    void act(approvalId, async () => {
       await request('approval.resolve', { conversation_id: activeId, approval_id: approvalId, outcome });
+      if (outcome === 'allowed-once') receipt();
     });
   }
 
@@ -224,85 +292,125 @@ export function App() {
   }
 
   const boundModel = conversation?.engine_session?.model ?? conversation?.model_override;
-  return <div className={`shell mode-${mode}${inspector ? ' has-inspector' : ''}`} data-theme={theme}>
-    <header className="topbar">
-      <div className="brand"><Crest size={33} /><span><strong>白厄</strong><small>PHAINON</small></span></div>
-      <div className="mode-tabs" aria-label="交互模式">
-        <button aria-pressed={mode === 'chat'} onClick={() => setMode('chat')}><MessageCircle size={15} />陪伴聊天</button>
-        <button aria-pressed={mode === 'collab'} onClick={() => setMode('collab')}><Swords size={15} />并肩协作</button>
-      </div>
-      <div className="top-actions">
-        <span className={`connection ${isConnected ? 'connected' : ''}`}><i />{state.status === null ? '正在连接' : isConnected ? '已连接' : '未连接'}</span>
-        <select aria-label="界面主题" value={theme} onChange={event => setTheme(event.target.value as Theme)}>
-          {Object.entries(THEMES).map(([id, title]) => <option key={id} value={id}>{title}</option>)}
-        </select>
-      </div>
-    </header>
-
-    <div className="layout">
-      <nav className="sidebar" aria-label="会话与时间线">
-        <div className="sidebar-block">
-          <p className="eyebrow">时间线</p>
-          <div className="timeline-list">{(Object.keys(TIMELINES) as TimelineId[]).map(id => <button key={id}
-            aria-pressed={id === activeTimeline} disabled={busy.has('project')}
-            onClick={() => switchTimeline(id)}>
-            <span className="timeline-dot" /><span><strong>{TIMELINES[id].title}</strong><small>{TIMELINES[id].era}</small></span>
-          </button>)}</div>
+  function openFailure() {
+    const failed = runs.filter(run => run.phase === 'failed').at(-1);
+    if (failed && activeId) { setInspector(undefined); setDetailRun({ conversationId: activeId, turnId: failed.id }); }
+    else {
+      const target = chat.current?.querySelectorAll<HTMLDetailsElement>('.letter-failure').item((conversation?.letterFailures.length ?? 0) - 1);
+      if (target) { target.open = true; target.querySelector('summary')?.focus(); }
+      else document.getElementById('letter-error')?.focus();
+    }
+  }
+  function focusApproval(id: string) {
+    const target = document.getElementById('letter-approval-' + id);
+    target?.scrollIntoView({ block: 'nearest' });
+    target?.querySelector<HTMLButtonElement>('button:not(:disabled)')?.focus({ preventScroll: true });
+  }
+  useEffect(() => {
+    const onShortcut = (event: globalThis.KeyboardEvent) => {
+      if (event.key === 'Escape') { setSideMenu(undefined); setInspector(undefined); setDetailRun(undefined); }
+      if (event.ctrlKey && event.key.toLowerCase() === 'k') { event.preventDefault(); setSideMenu('sessions'); }
+    };
+    window.addEventListener('keydown', onShortcut);
+    return () => window.removeEventListener('keydown', onShortcut);
+  }, []);
+  function workLetters(messageId?: string) {
+    if (!conversation) return null;
+    const matching = runs.filter(run => run.sourceMessageId === messageId
+      || (!messageId && !conversation.messages.some(message => message.message_id === run.sourceMessageId)));
+    return matching.length ? <section className="work-letters" aria-label="会话工作笺">
+      {matching.map(run => <Fragment key={run.id}>
+        <WorkLetter run={run} conversation={conversation} open={() => {
+          setInspector(undefined);
+          setDetailRun({ conversationId: conversation.conversation_id, turnId: run.id });
+        }} />
+        {directReceipt?.turnId === run.id ? <p className="steer-receipt" role="status">已补充给古代机械 · {directReceipt.text}</p> : null}
+        {Object.values(conversation.approvalRecords).filter(record => record.turn_id === run.id).map(record => {
+          const id = record.approval_id;
+          return record.resolution ? <ApprovalReceipt key={id} record={record} />
+            : conversation.approvals[id] ? <div key={id} id={'letter-approval-' + id}><ApprovalStrip approval={record}
+              busy={!isConnected || busy.has(id)} choose={outcome => resolveApproval(id, outcome)} /></div> : null;
+        })}
+      </Fragment>)}
+    </section> : null;
+  }
+  function failureLetters(messageId?: string) {
+    return conversation?.letterFailures.filter(failure => failure.sourceId === messageId).map(failure =>
+      <details className="letter-failure" key={failure.cursor}>
+        <summary><CircleAlert size={14} />{failure.code ?? '对话异常'}<small>查看诊断</small></summary>
+        <pre tabIndex={0}>{failure.message}</pre>
+      </details>);
+  }
+  const recentRows = recent.map(row => {
+    const preview = state.conversations[row.conversation_id]?.messages.find(message => message.role === 'user' && message.text.trim())?.text.trim().slice(0, 24);
+    const name = row.timeline_id === 'default' ? nameOf(row) : TIMELINES[row.timeline_id].title;
+    return <button key={row.conversation_id} aria-current={row.conversation_id === activeId ? 'page' : undefined}
+      title={[row.project_path, name, preview].filter(Boolean).join(' · ')} disabled={!isConnected || busy.has('project')} onClick={() => reopen(row)}>
+      <Folder size={14} /><span>{projectName(row.project_path)}<small>{name}{preview ? ' · ' + preview : ''}</small></span>
+    </button>;
+  });
+  const settingsTrigger = useRef<HTMLButtonElement>(null);
+  function openPreferences(page: SettingsPageId = 'studio') {
+    setSideMenu(undefined);
+    setPreferencesPage(page);
+  }
+  function closePreferences() {
+    setPreferencesPage(undefined);
+    requestAnimationFrame(() => settingsTrigger.current?.focus());
+  }
+  const toggleMenu = (menu: typeof sideMenu) => setSideMenu(current => current === menu ? undefined : menu);
+  const connectionError = state.status?.error?.message;
+  return <div className="shell easel-shell" data-timeline={activeTimeline} data-theme={resolvedTheme} data-paper={paperDark ? 'dark' : 'light'}
+    data-character-custom={characterTheme ? 'true' : undefined} data-motion={desktop.settings?.motion} style={colors}>
+    <div className="letter-paper">
+      <div className="easel-paper-base" aria-hidden="true" />
+      <div className="easel-paper-front" aria-hidden="true" />
+      <header className="topbar letter-topbar">
+        <div className="letter-identity">{activeTimeline !== 'default' ? <button className="letter-name" aria-expanded={sideMenu === 'timeline'}
+          onClick={() => toggleMenu('timeline')}>{activeEra}<ChevronDown size={13} /></button> : <span className="letter-name">{characterName}</span>}
+          {sideMenu === 'timeline' && activeTimeline !== 'default' ? <div className="letter-menu timeline-menu">
+            {(Object.keys(TIMELINES) as PhainonTimeline[]).map(id => <button key={id} aria-pressed={id === activeTimeline} disabled={busy.has('project')}
+              onClick={() => { setSideMenu(undefined); switchTimeline(id); }}>{TIMELINES[id].title} · {TIMELINES[id].era}{id === activeTimeline ? <Check size={14} /> : null}</button>)}
+            {approvals.length ? <p>当前对话还有 {approvals.length} 项待批准</p> : null}
+          </div> : null}
         </div>
-        <div className="sidebar-block recent-block">
-          <div className="sidebar-heading"><p className="eyebrow">本地会话</p><button className="icon-button" aria-label="新建会话" onClick={newConversation} disabled={!isConnected || busy.has('project')}><Plus size={18} /></button></div>
-          {recent.length ? <div className="recent-list">{recent.map(row => {
-            const preview = state.conversations[row.conversation_id]?.messages
-              .find(message => message.role === 'user' && message.text.trim())?.text.trim().replace(/\s+/g, ' ').slice(0, 120);
-            const duplicate = !preview && recent.some(other => other.conversation_id !== row.conversation_id
-              && other.project_path === row.project_path && other.timeline_id === row.timeline_id);
-            const timelineLabel = `${TIMELINES[row.timeline_id].title}${duplicate ? ` · #${row.conversation_id.slice(0, 6)}` : ''}`;
-            return <button key={row.conversation_id} aria-current={row.conversation_id === activeId ? 'page' : undefined}
-              title={[row.project_path, timelineLabel, preview].filter(Boolean).join('\n')}
-              disabled={!isConnected || busy.has('project')} onClick={() => reopen(row)}>
-              <Folder size={15} /><span>{projectName(row.project_path)}<small>{timelineLabel}</small>
-                {preview ? <small className="recent-preview">{preview}</small> : null}</span>
-            </button>;
-          })}</div> : <p className="sidebar-empty">打开项目后，会话会保留在这里。</p>}
+        <LetterSession project={activeProjectName} title={conversationTitle} expanded={sideMenu === 'sessions'}
+          onClick={() => toggleMenu('sessions')} />
+        <div className="top-actions">
+          <span className={'connection ' + (isConnected ? ' connected' : '')} title={connectionError} aria-label={state.status === null ? '正在连接' : isConnected ? '已连接' : '未连接'}><i /><span>{state.status === null ? '正在连接' : isConnected ? '已连接' : '未连接'}</span></span>
+          <button className="icon-button letter-models" aria-label="模型目录" aria-pressed={inspector === 'models'} onClick={() => setInspector(inspector === 'models' ? undefined : 'models')}><CircuitBoard size={16} /></button>
+          <button ref={settingsTrigger} className="icon-button" aria-label="设置" aria-haspopup="dialog" onClick={() => openPreferences()}><Settings2 size={17} /></button>
         </div>
-        <div className="sidebar-tools" aria-label="桌面资料">
-          <button aria-pressed={inspector === 'library'} onClick={() => setInspector(inspector === 'library' ? undefined : 'library')}><BookOpen size={15} />角色库</button>
-          <button aria-pressed={inspector === 'models'} onClick={() => setInspector(inspector === 'models' ? undefined : 'models')}><CircuitBoard size={15} />模型目录</button>
-        </div>
-        <div className="sidebar-foot"><Crest size={16} /><span>奥赫玛 · 工作台</span></div>
-      </nav>
-
+      </header>
       <main className="conversation" aria-label="对话区">
-        <div className="conversation-heading">
-          <div className="conversation-context">
-            <button className="project-button" title={conversation?.project_path} onClick={chooseProject} disabled={!isConnected || busy.has('project')}>
-              <FolderOpen size={16} /><span>{conversation ? projectName(conversation.project_path) : '选择项目'}</span><ArrowUpRight size={12} />
-            </button>
-            <span className="context-era">{TIMELINES[activeTimeline].title} · {TIMELINES[activeTimeline].era}</span>
-          </div>
-          {mode === 'collab' && conversation ? <label className="permission-picker"><Shield size={14} />
-            <select aria-label="执行权限" value={conversation.permission_preset} disabled={!isConnected || !!activeRun || busy.has('permission')}
-              onChange={event => changePermission(event.target.value as PermissionPreset)}>
-              {Object.entries(PERMISSIONS).map(([id, label]) => <option key={id} value={id}>{label}</option>)}
-            </select></label> : null}
-        </div>
-
-        {state.status?.error ? <div className="connection-error" role="alert"><CircleAlert size={16} />{state.status.error.message}</div> : null}
+        {connectionError ? <div className="connection-error" role="alert"><CircleAlert size={16} />{connectionError}</div> : null}
         <div className="chat-scroll" ref={chat} onScroll={event => { const view = event.currentTarget; followChat.current = view.scrollHeight - view.scrollTop - view.clientHeight < 96; }}>
-          {conversation?.messages.length ? <div className="transcript" aria-label="会话记录">{conversation.messages.map(message => <article className={`message ${message.role}`} key={message.message_id}>
-            <div className="message-byline">{message.role === 'character' ? <><Crest size={16} />白厄</> : '你'}</div>
-            <MessageMarkdown text={message.text} />
-          </article>)}</div> : <section className="welcome">
-            <div className="welcome-crest"><span /><Crest size={102} /><span /></div>
-            <p className="welcome-era">{TIMELINES[activeTimeline].title}　/　{TIMELINES[activeTimeline].era}</p>
-            <h1>{conversation ? '很高兴见到你。' : '奥赫玛的一隅'}</h1>
-            <p>{conversation ? (mode === 'chat' ? '想聊些什么？' : '把想做的事告诉白厄。') : '选定一个项目，与白厄聊天或并肩完成任务。'}</p>
-            {conversation ? null : <button className="button primary welcome-action" disabled={!isConnected || busy.has('project')} onClick={chooseProject}><FolderOpen size={16} />打开项目</button>}
-          </section>}
+          {conversation && (conversation.messages.length > 0 || runs.length > 0) ? <div className="transcript" aria-label="会话记录">
+            {conversation.messages.map((message, index) => {
+              const streaming = !message.timestamp && message.message_id === streamingMessage;
+              return <Fragment key={message.message_id}>
+                <LetterDate at={message.timestamp} previous={conversation.messages[index - 1]?.timestamp} />
+                <article className={`message ${message.role}`} aria-label={message.role === 'character' ? characterName : '你'} data-streaming={streaming || undefined}>
+                  {message.role === 'character' ? <CharacterAvatar assets={stage?.assets} embodiment={message.embodiment}
+                    messageId={message.message_id} streaming={streaming} latest={message.message_id === latestCharacter}
+                    speaking={signals.speaking === message.message_id} /> : null}
+                  <MessageMarkdown text={message.text} />
+                </article>
+                {workLetters(message.message_id)}
+                {failureLetters(message.message_id)}
+              </Fragment>;
+            })}
+            {workLetters()}
+            {failureLetters()}
+          </div> : !conversation ? <section className="letter-start">
+            {recent.length ? <><h2>最近会话</h2><div className="recent-list">{recentRows}</div></> : null}
+            <button className="button quiet" disabled={!isConnected || busy.has('project')} onClick={chooseProject}><FolderOpen size={16} />打开项目</button>
+          </section> : null}
         </div>
 
         <div className="composer-area">
-          {approvals.map(approval => <ApprovalStrip key={approval.approval_id} approval={approval} busy={!isConnected || busy.has(approval.approval_id)} choose={outcome => resolveApproval(approval.approval_id, outcome)} />)}
+          {stage?.error ? <div className="inline-error" role="alert">舞台素材：{stage.error}</div> : null}
+          {signals.fontErrors.map(failure => <div className="inline-error" role="alert" key={failure.family + failure.weight}>字体加载失败：{failure.family} · {failure.weight}</div>)}
           {diagnostics.map(diagnostic => {
             const phase = conversation?.runs[diagnostic.turn_id]?.phase;
             const eligible = isConnected && conversation?.permission_preset === 'workspace-write'
@@ -311,38 +419,76 @@ export function App() {
               repaired={repaired.has(diagnostic.diagnostic_id)} busy={busy.has(diagnostic.diagnostic_id)} eligible={eligible}
               confirm={() => setConfirmation({ kind: 'repair', diagnostic })} />;
           })}
-          {error || conversation?.error ? <div className="inline-error" role="alert"><CircleAlert size={15} />{error || conversation?.error}</div> : null}
+          {error ? <div className="inline-error" role="alert" id="letter-error" tabIndex={-1}><CircleAlert size={15} />{error}</div> : null}
+          {conversation?.historyError ? <div className="inline-error" role="alert">
+            <span>工作记录读取失败：{conversation.historyError}</span>
+            <button type="button" className="button quiet" disabled={!isConnected || !!conversation.pendingHistory}
+              onClick={() => void loadHistory(conversation.conversation_id)}>重试</button>
+          </div> : null}
           {conversation?.followupError ? <div className="inline-error" role="alert"><CircleAlert size={15} />追发失败：{conversation.followupError}</div> : null}
-          <form className="composer" onSubmit={onSubmit}>
-            <textarea aria-label="输入消息" placeholder={conversation ? (mode === 'collab' ? '告诉白厄，这次一起做什么…' : '和白厄聊聊…') : '打开项目后开始对话'}
-              value={draft} disabled={!conversation || !isConnected} onChange={event => setDraft(event.target.value)} onKeyDown={onKey} rows={2} />
+          {conversation ? <StageStatus key={conversation.conversation_id} conversation={conversation} connected={isConnected} assets={stage?.assets}
+            pendingApprovalId={approvals.at(0)?.approval_id} approvalAccepted={signals.accepted} onFocusApproval={focusApproval}
+            unresolvedPermissionDiagnostic={diagnostics.some(item => !repaired.has(item.diagnostic_id))}
+            onOpenError={openFailure} connectionError={connectionError} /> : null}
+          <form className="composer" data-running={!!activeRun || undefined} data-has-draft={hasDraft || undefined} onSubmit={onSubmit}>
+            {conversation ? <label className="permission-picker"><Shield size={13} aria-hidden="true" />
+              <span aria-hidden="true">{PERMISSIONS[conversation.permission_preset]}</span><ChevronDown size={12} aria-hidden="true" />
+              <select aria-label="执行权限" value={conversation.permission_preset}
+              disabled={!isConnected || !!activeRun || busy.has('permission')} onChange={event => changePermission(event.target.value as PermissionPreset)}>
+              {Object.entries(PERMISSIONS).map(([id, label]) => <option key={id} value={id}>{id === 'auto' ? `${label} · EXP` : label}</option>)}
+            </select></label> : null}
+            {activeRun ? <fieldset className="work-recipient" aria-label="补充对象">
+              <label><input type="radio" name="work-recipient" checked={!directRun} onChange={() => setMechanicalRecipient(undefined)} />说给{characterName}</label>
+              <label><input type="radio" name="work-recipient" checked={!!directRun} onChange={() => setMechanicalRecipient(activeRun.id)} />直接补充给古代机械</label>
+            </fieldset> : null}
+            <textarea aria-label="输入消息" placeholder={directRun ? '补充给古代机械' : conversation ? `和${characterName}说点什么` : '打开项目后开始对话'}
+              value={draft} disabled={!conversation || !isConnected} onChange={event => setDraft(event.target.value)} onKeyDown={onKey} rows={1} />
             <div className="composer-bottom">
-              <small role="status">{conversation?.followup?.state === 'queued' ? '追发已排队，当前回合结束后执行'
+              <small role="status">{conversation?.followup?.state === 'queued' || hasQueuedFollowup ? '追发已排队，当前回合结束后执行'
                 : activeRun ? '古代机械正在执行' : 'Enter 发送 · Shift + Enter 换行'}</small>
               <div className="composer-actions">
-                {activeId ? <VoiceControls key={`${activeId}:${mode}`} conversationId={activeId} mode={mode}
-                  enabled={isConnected && !activeRun && !conversation?.followup && !busy.has('send')} /> : null}
-                {activeRun ? <>
-                  <button type="button" className="button quiet" onClick={() => sendDuringRun('steer')} disabled={!draft.trim() || !isConnected || busy.has('run-input')}><CornerDownRight size={14} />中途纠偏</button>
-                  <button type="button" className="button quiet cancel" disabled={!isConnected || busy.has('cancel')} onClick={cancel}><Square size={13} />停止</button>
-                  <button type="button" className="button primary" onClick={() => sendDuringRun('followup')} disabled={!draft.trim() || !isConnected || !!conversation?.followup || busy.has('run-input')}><Send size={15} />追发</button>
-                </> : <button className="button primary" disabled={!draft.trim() || !conversation || !isConnected || !!conversation.followup || busy.has('send') || busy.has('run-input')} type="submit"><Send size={15} />发送</button>}
+                {activeId ? <VoiceControls key={activeId} conversationId={activeId}
+                  shortcut={desktop.settings?.ptt_key} enabled={isConnected && !busy.has('send') && !preferencesPage} /> : null}
+                {activeRun ? <button type="button" className="button quiet cancel" disabled={!isConnected || busy.has('cancel')} onClick={cancel}><Square size={13} />停止</button> : null}<button className="button primary letter-send" aria-label="发送" title="发送" disabled={!hasDraft || !conversation || !isConnected || busy.has('send') || busy.has('run-input')} type="submit"><ArrowUp size={18} /></button>
               </div>
             </div>
           </form>
         </div>
       </main>
-      {inspector ? <aside className="inspector" aria-label={inspector === 'library' ? '角色库' : '执行模型目录'}>
-        <div className="inspector-heading"><strong>{inspector === 'library' ? '角色库' : '执行模型目录'}</strong>
+    </div>
+    <Easel timeline={paper.target.timeline} assets={stage?.assets} onBrush={paper.sweep} onPaperTimeline={paper.settle}
+      galleryKey={desktop.galleryKey} motion={desktop.settings?.motion} settingsOpen={!!preferencesPage} onOpenSettings={() => openPreferences('studio')}
+      workshop={{ session: activeId, project: activeProjectName, pixel: conversation?.pixel, connected: isConnected, speaking: signals.speaking,
+        approval: firstApprovalId ? () => focusApproval(firstApprovalId) : undefined }}
+      workshopHidden={!!(shownRun || inspector || preferencesPage || desktop.settings?.power_saver)}
+      paused={!!(draft || activeRun || approvals.length || shownRun || inspector || preferencesPage || desktop.settings?.power_saver)} />
+    {sideMenu === 'sessions' ? <>
+      <button className="session-backdrop" tabIndex={-1} aria-label="关闭会话抽屉" onClick={() => setSideMenu(undefined)} />
+      <nav className="sidebar session-drawer" aria-label="本地会话">
+        <div className="sidebar-heading"><strong>本地会话</strong><button className="icon-button" aria-label="关闭会话抽屉" autoFocus onClick={() => setSideMenu(undefined)}><X size={18} /></button></div>
+        <div className="recent-list">{recentRows}</div>
+        <div className="sidebar-tools">
+          <button onClick={newConversation} disabled={!isConnected || busy.has('project')}><Plus size={16} />新建会话</button>
+          <button onClick={chooseProject} disabled={!isConnected || busy.has('project')}><FolderOpen size={16} />打开项目</button>
+        </div>
+      </nav>
+    </> : null}
+    <div className="easel-details">
+      {inspector ? <aside className="inspector" aria-label={INSPECTORS[inspector]}>
+        <div className="inspector-heading"><strong>{INSPECTORS[inspector]}</strong>
           <button className="icon-button" aria-label="关闭资料面板" onClick={() => setInspector(undefined)}><X size={17} /></button></div>
-        <div className="inspector-content">{inspector === 'library'
-          ? <CharacterLibraryPanel request={request} onError={setError} />
-          : <>{boundModel ? <p className="bound-model">当前会话：{boundModel.provider} / {boundModel.model}</p> : null}
+        <div className="inspector-content">{conversation ? <p className="model-scope">会话累计用量：{conversation.sessionTokens.toLocaleString()} Token</p> : null}
+            {boundModel ? <p className="bound-model">当前会话：{boundModel.provider} / {boundModel.model}</p> : null}
             <p className="model-scope">用于下次新建会话。</p>
-            <DshModelPicker request={request} value={modelChoice} onChange={setModelChoice} locked={false} onError={setError} /></>}</div>
-      </aside> : mode === 'collab' ? <Workbench conversation={conversation} /> : null}
+            <DshModelPicker request={request} value={modelChoice} onChange={setModelChoice} locked={false} onError={setError} /></div>
+      </aside> : shownRun && conversation ? <Workbench key={shownRun.id} conversation={conversation} run={shownRun}
+        close={openRun ? () => setDetailRun(undefined) : undefined} /> : null}
     </div>
 
+    {preferencesPage ? <SettingsView firstPage={preferencesPage} timeline={activeTimeline} characterId={characterId}
+      connected={isConnected} connectionError={connectionError} desktop={desktop} close={closePreferences}
+      canStart={isConnected && !busy.has('project')} onCard={startCard} onTimeline={timeline => { closePreferences(); switchTimeline(timeline); }}
+      onAssets={() => setAssetsRevision(revision => revision + 1)} onConnections={() => setModelChoice(null)} /> : null}
     {confirmation ? <ConfirmDialog title={confirmation.kind === 'repair' ? '修复工作区权限' : PERMISSIONS[confirmation.preset]}
       close={() => setConfirmation(undefined)} confirm={acceptConfirmation}>
       {confirmation.kind === 'repair' ? <><p>确认后，当前 Windows 账户将获得下列目录及其继承权限的文件和子目录的完全控制权。随后仅重试此前失败的那一次工具调用。</p><code>{confirmation.diagnostic.project_path}</code></>

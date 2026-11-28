@@ -46,3 +46,26 @@ async def test_real_character_model_saves_and_recalls_across_sqlite_restart(tmp_
     with SQLiteStore(database) as store:
         entries = store.list_memories(MemoryContext('phainon', 'pre34', tmp_path), 'project')
         assert any(entry['source_conversation_id'] == 'original' for entry in entries)
+
+
+async def test_two_quick_messages_recall_previous_reply(tmp_path: Path) -> None:
+    import asyncio
+
+    from phainon_agent.backend.sidecar import Sidecar
+
+    with SQLiteStore(tmp_path / 'messages.sqlite3') as store:
+        app = Sidecar(store, lambda _: None, tmp_path / 'library')
+        app.connections.save_settings({'dialogue': {'channel': 'dsh_subscription',
+                                       'provider': 'codex-chatgpt', 'model': 'gpt-6.2-sol'}})
+        ctx_id = app.open({'project_path': str(tmp_path)})['conversation_id']
+        ctx = app.contexts[ctx_id]
+        marker = uuid4().hex[:12]
+        try:
+            await app.enqueue(ctx, f'这是口头传话游戏。请原样说出暗号 {marker}，然后等我下一句话。')
+            await app.enqueue(ctx, '请重复你上一句话里的暗号。')
+            await asyncio.wait_for(asyncio.gather(*app.tasks[ctx_id].values()), 200)
+            messages = store.list_messages(ctx_id)
+            assert [m['role'] for m in messages] == ['user', 'character', 'user', 'character']
+            assert all(marker in m['text'] for m in messages if m['role'] == 'character')
+        finally:
+            await app.connections.aclose()

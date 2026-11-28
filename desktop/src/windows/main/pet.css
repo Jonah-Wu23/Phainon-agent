@@ -1,0 +1,46 @@
+.stage-status:has(.composer-pet) {
+  --pet-height: 72px;
+  --pet-shadow: color-mix(in srgb, var(--shade, var(--muted)) 25%, transparent);
+  position: relative;
+  min-block-size: var(--pet-height);
+  padding-inline-end: calc(22px + 1.02 * var(--pet-height));
+}
+.stage-status[data-pet-era='v36_khaslana'] { --pet-shadow: color-mix(in srgb, var(--accent-2, var(--gold-text)) 20%, transparent); }
+.composer-pet {
+  position: absolute;
+  inset-block-end: 0;
+  inset-inline-end: 20px;
+  block-size: var(--pet-height);
+  padding: 0;
+  background: transparent;
+  border: 0;
+  cursor: pointer;
+  color: inherit;
+}
+.composer-pet::before {
+  content: '';
+  position: absolute;
+  inset-inline: 18%;
+  inset-block-end: 0;
+  block-size: 6px;
+  border-radius: 50%;
+  background: var(--pet-shadow);
+  pointer-events: none;
+}
+.composer-pet:focus-visible { outline: 1px solid var(--accent-2, var(--gold-text)); outline-offset: 2px; }
+.pet-frame { position: relative; display: block; block-size: 100%; inline-size: auto; }
+.pet-notice {
+  position: absolute;
+  z-index: 2;
+  inset-inline-end: 20px;
+  inset-block-end: calc(var(--pet-height) + 2px);
+  max-inline-size: min(32ch, 100%);
+  padding: 7px 9px;
+  border: 1px solid var(--line, var(--separator));
+  color: var(--ink, var(--text-primary));
+  background: var(--paper, var(--bg-card));
+  font-family: var(--font-source-han-sans-sc, sans-serif);
+  overflow-wrap: anywhere;
+}
+.pet-error { color: var(--error); overflow-wrap: anywhere; }
+@media (max-width: 1060px) { .stage-status:has(.composer-pet) { --pet-height: 56px; } }

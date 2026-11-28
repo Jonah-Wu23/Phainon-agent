@@ -12,8 +12,9 @@ from aiohttp import web
 
 from phainon_agent.core.execution import EngineSessionRef, ModelSelection, ProjectRef
 from phainon_agent.core.orchestrator import ConversationContext, Orchestrator
-from phainon_agent.drivers.dialogue.openai_compatible import OpenAICompatibleDialogueModel
-from phainon_agent.drivers.execution.dsh_sdk import DshSdkDriver
+from phainon_agent.backend.connections import ConnectionService
+from phainon_agent.backend.desktop_preferences import DesktopPreferenceStore
+from phainon_agent.drivers.execution.dsh_sdk import DshProcessError
 from phainon_agent.storage.sqlite import SQLiteStore
 
 
@@ -24,46 +25,70 @@ def encode(message):
 class Sidecar:
     def __init__(self, store, output, library_path):
         self.library_path = library_path
-        self.library = None
+        from .library import CharacterLibrary
+        self.library = CharacterLibrary(library_path.parent / 'characters', legacy_root=library_path)
         self.store = store
         self.output = output
         self.stream = uuid4().hex
         self.sequence = 0
         self.contexts = {}
         self.tasks = {}
+        self.completed_replies = {}
         self.diagnostics = {}
         self.tickets = set()
         self.listeners = set()
         self.runner = None
         self.port = None
+        self.connections = ConnectionService(store)
+        self.desktop_preferences = DesktopPreferenceStore(store)
+        self.engines = {}
+        self.route_pending = False
+        self.route_lock = asyncio.Lock()
+        self.repairing = set()
         self.engine = None
         self.voice = None
 
-    def orchestrator(self):
-        if self.engine is None:
-            route = os.environ.get('PHAINON_EXECUTION_PROVIDER')
-            model = os.environ.get('PHAINON_EXECUTION_MODEL')
-            if bool(route) != bool(model):
-                raise ValueError('请同时配置执行模型的 provider 和 model')
-            execution = DshSdkDriver(default_model=ModelSelection(route, model)) if route else DshSdkDriver()
-            from phainon_agent.drivers.dialogue.dsh_bridge import dialogue_settings
-            backend = dialogue_settings()['BACKEND'] or 'standard_api'
-            if backend == 'standard_api':
-                dialogue = OpenAICompatibleDialogueModel.from_env()
-            elif backend == 'dsh_subscription':
-                from phainon_agent.drivers.dialogue.dsh_bridge import DshBridgeDialogueModel
-                dialogue = DshBridgeDialogueModel.from_env()
-            else:
-                raise ValueError('未知角色对话线路，请选择 standard_api 或 dsh_subscription')
-            self.engine = Orchestrator(dialogue, execution, memory_store=self.store)
-        return self.engine
+    async def refresh_route(self):
+        async with self.route_lock:
+            if self.route_pending and not self.tasks and not self.repairing:
+                previous = self.connections.current_pair
+                if previous is not None and self.connections.drivers() is not previous:
+                    await self.connections.release(previous)
+                self.route_pending = False
+
+    def orchestrator(self, ctx):
+        if self.engine is not None:
+            return self.engine
+        cid = ctx.conversation_id
+        previous = self.engines.get(cid)
+        if previous and self.tasks.get(cid):
+            return previous
+        if self.route_pending:
+            raise ValueError('连接设置正在切换，请在当前回合结束后重试')
+        pair = self.connections.drivers()
+        route_id = self.connections.execution_route_id()
+        if (previous and ctx.execution_route_id == route_id and previous.execution is pair.execution
+                and previous.dialogue is pair.dialogue):
+            return previous
+        if ((previous and previous.execution is not pair.execution)
+                or (ctx.engine_session and ctx.execution_route_id != route_id)):
+            ctx.engine_session = None
+            ctx._engine_ready = False
+            ctx.model_override = None
+            self.save(ctx)
+        ctx.execution_route_id = route_id
+        engine = Orchestrator(pair.dialogue, pair.execution, memory_store=self.store,
+                              save_dialogue_reply=self.completed_replies.__setitem__)
+        self.engines[cid] = engine
+        return engine
 
     def save(self, ctx):
         ref = ctx.engine_session
         self.store.save_conversation(ctx.conversation_id, {
             'conversation_id': ctx.conversation_id, 'project_path': str(ctx.project.cwd),
-            'timeline_id': ctx.timeline_id, 'permission_preset': ctx.permission_preset,
+            'character_id': ctx.character_id, 'timeline_id': ctx.timeline_id, 'permission_preset': ctx.permission_preset,
             'model_override': asdict(ctx.model_override) if ctx.model_override else None,
+            'execution_route_id': ctx.execution_route_id,
             'engine_session': {'driver_id': ref.driver_id, 'session_id': ref.session_id,
                                'model': asdict(ref.model)} if ref else None,
         })
@@ -76,32 +101,50 @@ class Sidecar:
             path = Path(source['project_path']).absolute()
             if not path.is_dir():
                 raise ValueError('请选择现有项目目录')
-            timeline = source.get('timeline_id', 'pre34')
-            if timeline not in ('pre34', 'v36_khaslana'):
-                raise ValueError('未知时间线')
+            character_id = source.get('character_id', 'phainon')
+            profile = self.library.resolve_character(character_id, source.get('timeline_id'))
+            timeline = profile.timeline_id
             stored = source.get('engine_session') if saved else None
             ref = EngineSessionRef(stored['driver_id'], stored['session_id'], path,
                                    ModelSelection(**stored['model'])) if stored else None
             ctx = ConversationContext(cid, ProjectRef(path), timeline,
                                       source.get('permission_preset','workspace-write') if saved else 'workspace-write', ref)
+            ctx.execution_route_id = source.get('execution_route_id')
+            ctx.character_id = character_id
+            ctx.profile = profile
+            ctx.read_history = lambda: self.history(ctx)
             if selection := source.get('model_override'):
                 ctx.model_override = ModelSelection(**selection)
             self.contexts[cid] = ctx
             self.save(ctx)
-        return {**self.store.get_conversation(cid), 'messages': self.store.list_messages(cid)}
+        return {**self.store.get_conversation(cid), 'event_stream_id': self.stream,
+                'messages': self.store.list_messages(cid)}
 
     async def emit(self, ctx, event, payload):
         cid = ctx.conversation_id
         payload = {**payload, 'conversation_id': cid}
+        if event in ('execution.followup.failed', 'conversation.failed') and 'message' in payload:
+            payload['message'] = self.connections.redact_error(payload['message'])
         self.sequence += 1
         channel = ('visual' if event.startswith('visual.') else 'voice' if event.startswith('voice.')
                    else 'conversation' if event.startswith(('character.', 'user.', 'conversation.')) else 'execution')
         msg = {'kind':'event', 'stream_id':self.stream, 'sequence':self.sequence, 'channel':channel,
                'event':event, 'timestamp':datetime.now(UTC).isoformat(), 'payload':payload}
-        msg['storage_cursor'] = self.store.append_event(cid, msg)
+        if event == 'usage.updated':
+            msg = self.store.append_usage_event(cid, msg)
+            if msg is None:
+                return
+        else:
+            msg['storage_cursor'] = self.store.append_event(cid, msg)
         if event in ('user.message','character.completed'):
-            self.store.append_message(cid, {'message_id':payload['message_id'], 'role':
-                                      'user' if event == 'user.message' else 'character', 'text':payload['text']})
+            message = {'message_id': payload['message_id'], 'text': payload['text'],
+                       'role': 'user' if event == 'user.message' else 'character',
+                       'timestamp': msg['timestamp']}
+            if event == 'character.completed':
+                message['embodiment'] = payload['embodiment']
+                if (reply := self.completed_replies.pop(payload['message_id'], None)) is not None:
+                    message['dialogue_json'] = reply.model_dump_json(exclude_unset=True)
+            self.store.append_message(cid, message)
         if payload.get('task_id'):
             self.store.save_task(cid, payload['task_id'], {'event':event, **payload})
         if event in ('delegation.dispatched', 'permission.changed'):
@@ -116,15 +159,15 @@ class Sidecar:
                 and diagnostic.get('code') == 'workspace_permission_required'
                 and payload.get('engine_session_id') == ctx.engine_session.session_id):
             did = uuid4().hex
-            self.diagnostics[did] = (cid, payload['turn_id'], payload['tool_call_id'])
+            self.diagnostics[did] = (cid, payload['turn_id'], payload['tool_call_id'],
+                                     self.engine or self.engines[cid], ctx.engine_session)
             await self.emit(ctx, 'workspace.permission.required', {**diagnostic, 'diagnostic_id':did,
                             'turn_id':payload['turn_id'], 'tool_call_id':payload['tool_call_id'],
                             'project_path':str(ctx.project.cwd), 'summary':'Windows 沙箱需要项目目录权限',
                             'detail':'确认后为当前账户补充此项目目录的完全控制权限。'})
 
     def history(self, ctx):
-        return [('assistant' if m['role'] == 'character' else m['role'], m['text'])
-                for m in self.store.list_messages(ctx.conversation_id)]
+        return self.store.dialogue_history(ctx.conversation_id)
 
     def start_task(self, ctx, slot, operation, *args, **kwargs):
         cid = ctx.conversation_id
@@ -137,8 +180,10 @@ class Sidecar:
             try:
                 await operation(ctx, *args, emit=emit, **kwargs)
             except Exception as exc:
-                error = {'code':type(exc).__name__, 'message':str(exc)}
-                if slot is None:
+                error = {'code':type(exc).__name__, 'message':self.connections.redact_error(str(exc))}
+                if turn_id := getattr(exc, 'phainon_turn_id', None):
+                    error['turn_id'] = turn_id
+                if not isinstance(slot, str):
                     await emit('conversation.failed', error)
                 else:
                     await emit('execution.followup.failed', {**error, 'source_turn_id':slot})
@@ -146,25 +191,65 @@ class Sidecar:
                 del tasks[slot]
                 if not tasks:
                     del self.tasks[cid]
+                    await self.refresh_route()
 
         tasks[slot] = asyncio.create_task(run())
 
-    async def enqueue(self, ctx, text, mode):
+    async def enqueue(self, ctx, text):
         cid = ctx.conversation_id
-        if cid in self.tasks:
-            raise ValueError('当前对话仍在执行，可使用中途纠偏')
-        self.start_task(ctx, None, self.orchestrator().send, text, mode=mode, history=self.history(ctx))
+        if cid in self.repairing:
+            raise ValueError('正在为原工具调用修复权限')
+        await self.refresh_route()
+        slot = ('message', uuid4().hex) if cid in self.tasks else None
+        self.start_task(ctx, slot, self.orchestrator(ctx).send, text, history=lambda: self.history(ctx))
         return {'accepted':True}
 
     async def dispatch(self, method, p):
         if method == 'conversation.open':
             return self.open(p)
         if method == 'library.models.list':
-            from .library import list_dsh_models
-            return await list_dsh_models(self.orchestrator().execution)
-        if method.startswith('library.cards.') and self.library is None:
-            from .library import CharacterLibrary
-            self.library = CharacterLibrary(self.library_path)
+            return await self.connections.list_models({'channel': 'dsh_subscription'})
+        if method == 'settings.desktop.get':
+            return self.desktop_preferences.read().public()
+        if method == 'settings.desktop.save':
+            return self.desktop_preferences.save(p).public()
+        if method in ('settings.voice.bind', 'settings.voice.preview'):
+            character = self.library.resolve_character(p['character_id'], p.get('timeline_id'))
+            character_id, timeline = p['character_id'], character.timeline_id
+            if method == 'settings.voice.bind':
+                return self.desktop_preferences.set_voice(character_id, timeline, p['voice']).public()
+            await self.voice_session().preview(character_id, timeline)
+            return {'played': True}
+        if method == 'settings.connections.get':
+            return self.connections.get_settings()
+        if method == 'settings.connections.save':
+            saved = self.connections.save_settings(p)
+            self.route_pending = True
+            await self.refresh_route()
+            return {**saved, 'effective_after_active_turn': self.route_pending}
+        if method == 'settings.connections.models':
+            return await self.connections.list_models(p)
+        if method == 'settings.connections.test':
+            return await self.connections.test_connection(p)
+        if method == 'settings.connections.probe':
+            return self.connections.probe_dsh(p)
+        if method == 'settings.connections.open_destination':
+            from .connection_destinations import open_connection_destination
+            configured = p.get('dsh_exe', '').strip()
+            open_connection_destination(p['destination'], configured)
+            return {'opened': True}
+        if method == 'library.outfits.import':
+            return self.library.import_outfit(p['character_id'], Path(p['path']), p.get('outfit_id'))
+        if method == 'library.outfits.select':
+            return self.library.select_outfit(p['character_id'], p['outfit_id'], p.get('timeline_id'))
+        if method == 'library.pixel.bind':
+            return self.library.bind_pixel(p['character_id'], Path(p['path']))
+        if method == 'library.pet.bind':
+            return self.library.bind_pet(p['character_id'], Path(p['path']))
+        if method == 'library.avatar.bind':
+            return self.library.bind_avatar(p['character_id'], p['emotion'], Path(p['path']), crop=p.get('crop'))
+        if method == 'library.stage.assets':
+            return self.library.stage_assets(p.get('character_id', 'phainon'), p.get('timeline_id'))
         if method == 'library.cards.list':
             return self.library.list_cards()
         if method == 'library.cards.import':
@@ -179,15 +264,26 @@ class Sidecar:
             return {'url':f'ws://127.0.0.1:{self.port}/events', 'ticket':token}
         cid = p['conversation_id']
         ctx = self.contexts[cid]
+        if cid in self.repairing and method != 'events.list':
+            raise ValueError('正在为原工具调用修复权限')
         if method == 'events.list':
             return self.store.list_events(cid,after=p.get('after',0))
         if method == 'conversation.send':
-            return await self.enqueue(ctx,p['text'],p.get('mode','chat'))
+            return await self.enqueue(ctx,p['text'])
         if method.startswith('voice.'):
-            if self.voice is None:
-                from .voice_session import VoiceSession
-                self.voice = VoiceSession(emit=self.emit, send=self.enqueue)
-            return await self.voice.dispatch(ctx,method,p)
+            return await self.voice_session().dispatch(ctx, method, p)
+        await self.refresh_route()
+        async with self.route_lock:
+            return await self.control(ctx, method, p)
+
+    def voice_session(self):
+        if self.voice is None:
+            from .voice_session import VoiceSession
+            self.voice = VoiceSession(emit=self.emit, send=self.enqueue, preferences=self.desktop_preferences.read)
+        return self.voice
+
+    async def control(self, ctx, method, p):
+        cid = ctx.conversation_id
         if method == 'workspace.permission.repair':
             from .workspace_permission import repair_workspace
             did = p['diagnostic_id']
@@ -196,19 +292,33 @@ class Sidecar:
                 raise ValueError('需要确认当前项目的目录授权请求')
             if cid in self.tasks or ctx.permission_preset != 'workspace-write':
                 raise ValueError('请在原回合结束后使用 workspace-write 重试')
-            if not self.orchestrator().has_workspace_retry(ctx, *record[1:]):
+            _, failed_turn, call_id, owner, native_ref = record
+            current = self.orchestrator(ctx)
+            if current.execution is not owner.execution or native_ref != ctx.engine_session:
+                raise ValueError('原执行会话已切换，无法重放该调用，目录权限未更改')
+            if not owner.has_workspace_retry(ctx, failed_turn, call_id):
                 raise ValueError('原工具调用已无待重试记录，目录权限未更改')
-            await repair_workspace(ctx.project.cwd)
-            del self.diagnostics[did]
-            self.start_task(ctx, None, self.orchestrator().retry_workspace_tool, *record[1:])
+            self.repairing.add(cid)
+            try:
+                await repair_workspace(ctx.project.cwd)
+                del self.diagnostics[did]
+                self.start_task(ctx, None, owner.retry_workspace_tool, failed_turn, call_id)
+            finally:
+                self.repairing.remove(cid)
             return {'status':'repaired'}
-        engine = self.orchestrator()
+        engine = self.orchestrator(ctx)
         if method == 'execution.followup':
             turn_id, text = p['turn_id'], p['text']
             if not turn_id or turn_id != ctx.active_turn_id or cid not in self.tasks:
                 raise ValueError('请选择正在执行的回合排队追发')
-            if not text.strip() or turn_id in self.tasks[cid]:
-                raise ValueError('追发需要非空消息，每个回合只可排队一条')
+            if not text.strip():
+                raise ValueError('追发需要非空消息')
+            if turn_id in self.tasks[cid] or ctx._queued_source == turn_id:
+                message = '每个执行回合只可排队一条追发'
+                await self.emit(ctx, 'execution.followup.failed', {
+                    'source_turn_id': turn_id, 'code': 'FollowupAlreadyQueued', 'message': message,
+                })
+                raise ValueError(message)
             self.start_task(ctx, turn_id, engine.followup, turn_id, text, history=self.history(ctx))
         elif method == 'execution.steer':
             await engine.steer(ctx,p['turn_id'],p['text'])
@@ -267,7 +377,10 @@ class Sidecar:
                     result = await self.dispatch(r['method'],r.get('params',{}))
                     self.output({'id':rid,'result':result})
                 except Exception as exc:
-                    self.output({'id':rid,'error':{'code':type(exc).__name__,'message':str(exc)}})
+                    message = str(exc)
+                    if isinstance(exc, DshProcessError):
+                        message = '\n'.join((message, f'returncode={exc.returncode}', *exc.stderr))
+                    self.output({'id':rid,'error':{'code':type(exc).__name__,'message':self.connections.redact_error(message)}})
         finally:
             if self.voice:
                 await self.voice.aclose()
@@ -277,6 +390,7 @@ class Sidecar:
             await asyncio.gather(*tasks,return_exceptions=True)
             if self.engine:
                 await self.engine.aclose()
+            await self.connections.aclose()
             await self.runner.cleanup()
             self.store.close()
 

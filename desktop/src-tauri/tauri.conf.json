@@ -13,6 +13,7 @@
     "windows": [
       {
         "label": "main",
+        "create": false,
         "title": "白厄 · Phainon",
         "width": 1400,
         "height": 880,
@@ -21,8 +22,12 @@
       }
     ],
     "security": {
-      "csp": "default-src 'self'; connect-src 'self' ipc: http://ipc.localhost; img-src 'self' data:; style-src 'self' 'unsafe-inline'"
+      "csp": "default-src 'self'; connect-src 'self' ipc: http://ipc.localhost http://phainon-asset.localhost; img-src 'self' data: http://phainon-asset.localhost; style-src 'self' 'unsafe-inline'"
     }
   },
-  "bundle": { "active": false, "icon": ["icons/icon.ico", "icons/icon.png"] }
+  "bundle": {
+    "active": false,
+    "icon": ["icons/icon.ico", "icons/icon.png"],
+    "resources": { "../../assets/characters/phainon/pixel/": "assets/characters/phainon/pixel/" }
+  }
 }

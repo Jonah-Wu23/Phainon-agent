@@ -12,7 +12,8 @@ AmendSource = Literal["user", "character"]
 EngineEventType = Literal[
     "turn.started", "assistant.thinking", "assistant.delta", "tool.started", "tool.output",
     "tool.completed", "subagent.spawned", "subagent.completed", "approval.requested",
-    "approval.resolved", "permission.changed", "turn.completed", "turn.failed", "turn.cancelled",
+    "approval.resolved", "permission.changed", "usage.updated", "turn.completed",
+    "turn.failed", "turn.cancelled",
 ]
 
 

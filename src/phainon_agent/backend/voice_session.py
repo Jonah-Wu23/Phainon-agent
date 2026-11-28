@@ -7,14 +7,18 @@ from phainon_agent.voice import VoiceEvent, VoicePolicy, VoiceRuntime
 from phainon_agent.voice.runtime import cancel_task
 
 if TYPE_CHECKING:
+    from phainon_agent.backend.desktop_preferences import DesktopPreferences
     from phainon_agent.core.orchestrator import ConversationContext
 
 Emit = Callable[['ConversationContext', str, dict[str, Any]], Awaitable[None]]
-Send = Callable[['ConversationContext', str, str], Awaitable[Any]]
+Send = Callable[['ConversationContext', str], Awaitable[Any]]
 
 
 class VoiceSession:
-    def __init__(self, *, emit: Emit, send: Send) -> None:
+    def __init__(
+        self, *, emit: Emit, send: Send, preferences: Callable[[], 'DesktopPreferences'] | None = None,
+    ) -> None:
+        self._preferences = preferences
         self._emit = emit
         self._send = send
         self._runtime: VoiceRuntime | None = None
@@ -45,14 +49,15 @@ class VoiceSession:
             'phase': phase, 'code': type(error).__name__, 'message': str(error),
         })
 
-    async def _listen(self, ctx: 'ConversationContext', mode: str) -> None:
+    async def _listen(self, ctx: 'ConversationContext') -> None:
         try:
-            async with aclosing(self._voice().listen_vad()) as events:
+            threshold = self._preferences().vad_threshold if self._preferences else 0.45
+            async with aclosing(self._voice().listen_vad(threshold)) as events:
                 async for event in events:
                     await self._event(ctx, event)
                     if event.type == 'final':
                         try:
-                            await self._send(ctx, event.text, mode)
+                            await self._send(ctx, event.text)
                         except Exception as error:
                             await self._failed(ctx, 'submit', error)
         except Exception as error:
@@ -99,7 +104,8 @@ class VoiceSession:
                 runtime = self._voice()
                 runtime.set_playback_active(True)
                 await playback_state('synthesizing')
-                await Speaker().play(runtime.speak(speech), lambda: playback_state('playing'))
+                voice_id = self._voice_id(ctx.character_id, ctx.timeline_id)
+                await Speaker().play(runtime.speak(speech, voice_id=voice_id), lambda: playback_state('playing'))
             except Exception as error:
                 await self._failed(ctx, 'playback', error)
             finally:
@@ -110,12 +116,28 @@ class VoiceSession:
 
         self._play_task = asyncio.create_task(play(), name='voice:playback')
 
-    @staticmethod
-    def _mode(params: dict) -> str:
-        mode = params.get('mode', 'chat')
-        if mode not in ('chat', 'collab'):
-            raise ValueError('语音输入需要 chat 或 collab 模式')
-        return mode
+    def _voice_id(self, character_id: str, timeline_id: str) -> str | None:
+        return self._preferences().voice_for(character_id, timeline_id) if self._preferences else None
+
+    async def preview(self, character_id: str, timeline_id: str) -> None:
+        from phainon_agent.voice.contracts import CharacterSpeech
+        from phainon_agent.voice.devices import Speaker
+
+        async with self._play_lock:
+            if self._ptt_owner or self._vad_owner or self._play_owner:
+                raise ValueError('正在录音、聆听或朗读，结束后可试听。')
+            played = False
+
+            async def started() -> None:
+                nonlocal played
+                played = True
+
+            async with asyncio.timeout(30):
+                await Speaker().play(self._voice().speak(
+                    CharacterSpeech('这是一段音色试听。'), voice_id=self._voice_id(character_id, timeline_id),
+                ), started)
+            if not played:
+                raise RuntimeError('语音服务没有返回试听音频。')
 
     async def dispatch(self, ctx: 'ConversationContext', method: str, params: dict) -> dict:
         cid = ctx.conversation_id
@@ -125,7 +147,7 @@ class VoiceSession:
                 raise ValueError('enabled 需要布尔值')
             async with self._play_lock:
                 if enabled:
-                    self._voice().require_voice_id()
+                    self._voice().require_voice_id(self._voice_id(ctx.character_id, ctx.timeline_id))
                     self._tts.add(cid)
                 else:
                     self._tts.discard(cid)
@@ -138,12 +160,11 @@ class VoiceSession:
                     await self._stop_playback()
             return {'state': 'idle'}
         if method == 'voice.vad.start':
-            mode = self._mode(params)
             if self._ptt_owner or self._vad_owner:
                 raise RuntimeError('麦克风已用于其他语音输入')
             self._voice()
             self._vad_owner = cid
-            self._vad_task = asyncio.create_task(self._listen(ctx, mode), name='voice:listen')
+            self._vad_task = asyncio.create_task(self._listen(ctx), name='voice:listen')
             return {'accepted': True}
         if method == 'voice.vad.stop':
             if self._vad_owner == cid:
@@ -172,14 +193,13 @@ class VoiceSession:
                     await self._input(ctx, 'idle')
             return {'state': 'idle'}
         if method == 'voice.ptt.stop':
-            mode = self._mode(params)
             if self._ptt_owner != cid:
                 raise RuntimeError('当前会话没有按键录音')
             try:
                 await self._input(ctx, 'transcribing')
                 text = await self._voice().stop_ptt()
                 if text:
-                    await self._send(ctx, text, mode)
+                    await self._send(ctx, text)
                 return {'text': text, 'submitted': bool(text)}
             finally:
                 self._ptt_owner = None

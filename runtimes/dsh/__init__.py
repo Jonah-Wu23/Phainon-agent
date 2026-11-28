@@ -1,5 +1,6 @@
 import os
 import shutil
+import subprocess
 from collections.abc import Iterable
 from pathlib import Path
 
@@ -17,22 +18,33 @@ _SETTING_KEYS = (
 _STARTUP_PRESETS = {"read-only", "workspace-write", "danger-full-access"}
 
 
+def _desktop_candidates(env: dict[str, str]) -> Iterable[str | None]:
+    yield env.get("DSH_NODE_EXECUTABLE")
+    yield shutil.which(_EXECUTABLE, path=env.get("PATH"))
+    for key in ("LOCALAPPDATA", "PROGRAMFILES", "PROGRAMFILES(X86)"):
+        if root := env.get(key):
+            yield str(Path(root) / "DeepSeek Harness" / _EXECUTABLE)
+            yield str(Path(root) / "Programs" / "DeepSeek Harness" / _EXECUTABLE)
+    if os.name == "nt" and (root := env.get("SYSTEMROOT")):
+        powershell = Path(root) / "System32/WindowsPowerShell/v1.0/powershell.exe"
+        output = subprocess.check_output(
+            [str(powershell), "-NoProfile", "-NonInteractive", "-Command",
+             "[Console]::OutputEncoding = [Text.UTF8Encoding]::new($false); "
+             "Get-Process -Name 'DeepSeek Harness' -ErrorAction SilentlyContinue | ForEach-Object Path; exit 0"],
+            encoding="utf-8", creationflags=subprocess.CREATE_NO_WINDOW, timeout=5,
+        )
+        yield from output.splitlines()
+
+
 def _desktop_executable(env: dict[str, str]) -> Path:
     if override := env.get("PHAINON_DSH_EXE"):
         return Path(override).resolve(strict=True)
 
-    candidates = [env.get("DSH_NODE_EXECUTABLE"), shutil.which(_EXECUTABLE)]
-    for key in ("LOCALAPPDATA", "ProgramFiles", "ProgramFiles(x86)"):
-        if root := env.get(key):
-            candidates.extend([
-                str(Path(root) / "DeepSeek Harness" / _EXECUTABLE),
-                str(Path(root) / "Programs" / "DeepSeek Harness" / _EXECUTABLE),
-            ])
-    for candidate in filter(None, candidates):
+    for candidate in filter(None, _desktop_candidates(env)):
         executable = Path(candidate).resolve()
         if executable.is_file() and (executable.parent / "resources" / "app.asar").is_file():
             return executable
-    raise FileNotFoundError("未发现桌面版 DeepSeek Harness；请设置 PHAINON_DSH_EXE。")
+    raise FileNotFoundError("未发现桌面版 DeepSeek Harness；请打开已安装的 DSH，或在设置中选择 EXE。")
 
 
 def desktop_sdk_launch(
@@ -40,6 +52,7 @@ def desktop_sdk_launch(
     patch_files: Iterable[Path | str] = (),
     list_models: bool = False,
     dialogue: bool = False,
+    executable: Path | str | None = None,
     dotenv_path: Path | str | None = None,
 ) -> tuple[list[str], dict[str, str]]:
     if list_models and dialogue:
@@ -53,7 +66,9 @@ def desktop_sdk_launch(
     preset = env.get("PHAINON_DEFAULT_PERMISSION_PRESET") or "workspace-write"
     if preset not in _STARTUP_PRESETS:
         raise ValueError("启动预设须为 read-only、workspace-write 或 danger-full-access；auto 按会话切换。")
-    executable = _desktop_executable(env)
+    executable = Path(executable).resolve(strict=True) if executable is not None else _desktop_executable(env)
+    if not executable.is_file():
+        raise ValueError("请选择桌面版 DSH 可执行文件")
     archive = executable.parent / "resources" / "app.asar"
     if not archive.is_file():
         raise FileNotFoundError(f"桌面运行时缺少安装归档：{archive}")

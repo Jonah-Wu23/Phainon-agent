@@ -123,7 +123,7 @@ class VoiceRuntime:
     def set_playback_active(self, active: bool) -> None:
         self._playback_active = active
 
-    async def listen_vad(self) -> AsyncIterator[VoiceEvent]:
+    async def listen_vad(self, threshold: float = 0.45) -> AsyncIterator[VoiceEvent]:
         from .vad import SileroVad
 
         vad = SileroVad(self._vad_path)
@@ -146,7 +146,7 @@ class VoiceRuntime:
                         speech_frames = silence_frames = 0
                         pre_roll.clear()
                         continue
-                    voiced = confidence >= 0.45
+                    voiced = confidence >= threshold
                     if active is None:
                         pre_roll.append(pcm)
                         speech_frames = speech_frames + 1 if voiced else 0
@@ -187,12 +187,16 @@ class VoiceRuntime:
                 self._capture = None
                 await capture.stop()
 
-    def require_voice_id(self) -> str:
+    def require_voice_id(self, override: str | None = None) -> str:
+        if override:
+            return override
         if not self._voice_id:
             raise ValueError('请设置白厄音色 PHAINON_VOICE_ID')
         return self._voice_id
 
-    async def speak(self, turn: CharacterTurn | CharacterSpeech) -> AsyncIterator[AudioChunk]:
+    async def speak(
+        self, turn: CharacterTurn | CharacterSpeech, *, voice_id: str | None = None,
+    ) -> AsyncIterator[AudioChunk]:
         if isinstance(turn, CharacterTurn):
             text = turn.speech
         elif isinstance(turn, CharacterSpeech):
@@ -201,7 +205,7 @@ class VoiceRuntime:
             raise TypeError('播放需要角色对白')
         if not VoicePolicy.audible(text):
             return
-        async with aclosing(self._speech.synthesize(text, self.require_voice_id())) as chunks:
+        async with aclosing(self._speech.synthesize(text, self.require_voice_id(voice_id))) as chunks:
             async for chunk in chunks:
                 yield chunk
 

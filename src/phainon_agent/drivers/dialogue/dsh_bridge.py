@@ -7,8 +7,9 @@ from typing import Any
 
 from dotenv import dotenv_values
 
-from phainon_agent.core.dialogue import CharacterTurn, DialogueMessage
+from phainon_agent.core.dialogue import CharacterTurn, DialogueMessage, SystemTail
 from phainon_agent.core.execution import ModelSelection
+from phainon_agent.drivers.dialogue.deepseek_messages import project_deepseek_messages
 from phainon_agent.drivers.dialogue.structured import CharacterTurnStream
 from runtimes.dsh import desktop_sdk_launch
 
@@ -24,8 +25,27 @@ def dialogue_settings() -> dict[str, str]:
             for name in names}
 
 
+def subscription_messages(
+    provider: str, messages: Sequence[DialogueMessage],
+) -> list[dict[str, str]]:
+    if provider == 'deepseek-account':
+        messages = project_deepseek_messages(messages)
+    # 标准 API 保留中插 system；Codex 的 llm.stream 会过滤它们，须折叠到末帧 PHI 之前。
+    if provider == 'codex-chatgpt' and len(messages) > 2 and messages[-1][0] == 'system':
+        middle = messages[1:-1]
+        entries = [text for role, text in middle if role == 'system']
+        if entries:
+            tail = messages[-1][1]
+            if not isinstance(tail, SystemTail):
+                raise ValueError('折叠世界书需要现场指令与角色后置指令的分界。')
+            folded = '\n\n'.join((tail.instruction, *entries, tail.phi))
+            messages = [messages[0], *(frame for frame in middle if frame[0] != 'system'), ('system', folded)]
+    return [{'role': role, 'content': text} for role, text in messages]
+
+
 class DshBridgeDialogueModel:
-    def __init__(self, selection: ModelSelection | None = None) -> None:
+    def __init__(self, selection: ModelSelection | None = None, *, launch=desktop_sdk_launch) -> None:
+        self._launch = launch
         self._selection = selection
         self._process: asyncio.subprocess.Process | None = None
         self._stderr: asyncio.Task[None] | None = None
@@ -58,7 +78,7 @@ class DshBridgeDialogueModel:
     async def _connect(self) -> asyncio.subprocess.Process:
         if self._process is not None:
             return self._process
-        argv, env = desktop_sdk_launch(dialogue=True)
+        argv, env = self._launch(dialogue=True)
         self._boot_code = None
         process = self._process = await asyncio.create_subprocess_exec(
             *argv, env=env, stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE,
@@ -103,7 +123,7 @@ class DshBridgeDialogueModel:
                 assert process.stdin is not None
                 payload = {
                     'provider': route.provider, 'model': route.model,
-                    'messages': [{'role': role, 'content': text} for role, text in messages],
+                    'messages': subscription_messages(route.provider, messages),
                 }
                 if route.reasoning_effort is not None:
                     payload['reasoningEffort'] = route.reasoning_effort

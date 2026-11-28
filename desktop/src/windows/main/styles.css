@@ -1,3 +1,5 @@
+@import './easel.css';
+
 :root {
   font-family: "Microsoft YaHei UI", "Segoe UI", "PingFang SC", sans-serif;
   font-synthesis: none;
@@ -85,7 +87,7 @@ p, h1, h2, h3 { margin: 0; }
 .children-work p > span[data-state='error'] { background: var(--error); }
 
 .layout { display: grid; grid-template-columns: 214px minmax(0, 1fr); flex: 1; min-height: 0; }
-.mode-collab .layout { grid-template-columns: 204px minmax(0, 1fr) clamp(268px, 29vw, 420px); }
+.has-workbench .layout { grid-template-columns: 204px minmax(0, 1fr) clamp(268px, 29vw, 420px); }
 .sidebar { display: flex; flex-direction: column; min-width: 0; min-height: 0; padding: 24px 15px 15px; background: var(--bg-nav); border-right: 1px solid var(--separator); }
 .sidebar-block { padding-inline: 4px; }
 .recent-block { margin-block-start: 31px; overflow: auto; }
@@ -247,7 +249,30 @@ p, h1, h2, h3 { margin: 0; }
 .dialog-copy { color: var(--text-secondary); line-height: 1.55; overflow-wrap: anywhere; }
 .dialog-copy code { display: inline-block; margin-top: 7px; }
 .dialog-actions { justify-content: flex-end; margin-top: 14px; }
+.work-letters { display: grid; gap: 7px; }
+.work-letter.button { justify-content: start; gap: 9px; background: var(--bg-card); white-space: normal; text-align: start; }
+.work-letter strong { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.work-letter svg { color: var(--gold-text); flex: none; }
+.workbench-close { margin-inline-start: auto; }
+.character-avatar { min-width: 29px; min-height: 29px; border-radius: 15px; display: inline-grid; place-items: center; overflow: hidden; background: var(--gold-soft); }
+.character-avatar img { width: 29px; height: 29px; object-fit: cover; }
+.character-avatar[data-gaze='desk'] img, .character-avatar[data-gaze='assistant'] img { transform: translate(4%, 4%) scale(1.1); }
+.character-avatar[data-gaze='away'] img { transform: translateX(-4%) scale(1.1); filter: saturate(.85); }
+.stage-status { min-height: 24px; display: flex; flex-wrap: wrap; align-items: center; gap: 7px; color: var(--muted); font-size: 11px; }
+.stage-status[data-pixel='WAITING_APPROVAL'] { color: var(--gold-text); }
+.stage-status[data-pixel='ERROR_ALERT'], .asset-error { color: var(--error); }
+.stage-pet { width: 32px; height: 28px; object-fit: contain; }
+.asset-error { font-size: 11px; padding-inline: 4px; }
+.usage-celebration { color: var(--gold-text); animation: celebrate-use 1.6s ease-in-out 2; }
+@keyframes celebrate-use { 50% { color: var(--success); } }
+.connection-settings, .connection-settings fieldset { display: grid; gap: 8px; min-width: 0; }
+.connection-settings fieldset { margin: 0; padding: 8px; border: 1px solid var(--separator); border-radius: 6px; }
+.connection-settings legend { padding-inline: 5px; font-weight: 650; }
+.connection-settings label { display: grid; gap: 3px; }
+.connection-settings :is(input:not([type='checkbox']), select) { width: 100%; padding: 5px; border: 1px solid var(--separator); border-radius: 4px; color: var(--text-primary); background: var(--bg-panel); }
+.connection-settings .settings-check { display: flex; align-items: center; }
+.settings-actions { display: flex; flex-wrap: wrap; gap: 5px; }
 @keyframes reveal { from { opacity: 0; transform: translateY(5px); } to { opacity: 1; transform: translateY(0); } }
-@media (max-width: 1060px) { .layout { grid-template-columns: 175px minmax(0, 1fr); } .mode-collab .layout { grid-template-columns: 152px minmax(0, 1fr) 260px; } .sidebar { padding-inline: 8px; } .approval-strip { grid-template-columns: auto 1fr; } .approval-actions { grid-column: 2; } }
-@media (max-width: 880px) { .mode-collab .layout { grid-template-columns: 128px minmax(0, 1fr) 230px; } .context-era { display: none; } }
+@media (max-width: 1060px) { .layout { grid-template-columns: 175px minmax(0, 1fr); } .has-workbench .layout { grid-template-columns: 152px minmax(0, 1fr) 260px; } .sidebar { padding-inline: 8px; } .approval-strip { grid-template-columns: auto 1fr; } .approval-actions { grid-column: 2; } }
+@media (max-width: 880px) { .has-workbench .layout { grid-template-columns: 128px minmax(0, 1fr) 230px; } .context-era { display: none; } }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; } }

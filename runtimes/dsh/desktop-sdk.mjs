@@ -1,5 +1,5 @@
 import { existsSync, readFileSync } from 'node:fs';
-import { createRequire } from 'node:module';
+import { createRequire, registerHooks } from 'node:module';
 import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
@@ -76,6 +76,15 @@ try {
     ? loadOverlayPatches(DSH_PROFILE, desktopPatch).filter(patch => providerIds.has(patch.id) && !patch.insert)
     : [];
   const subscriptionEntry = pathToFileURL(fromDesktop.resolve(subscription)).href;
+  // 桌面订阅插件与所选 EXE 共用 schema；外部插件目录也可能解析到全局 CLI 的旧版。
+  registerHooks({
+    resolve(specifier, context, nextResolve) {
+      if (context.parentURL === subscriptionEntry && specifier === '@deepseek-ai/schemastery') {
+        return nextResolve(specifier, { ...context, parentURL: pathToFileURL(installAnchor).href });
+      }
+      return nextResolve(specifier, context);
+    },
+  });
   profile.patches.push({ insert: [{
     id: subscriptionId,
     name: subscriptionEntry,
@@ -136,6 +145,10 @@ try {
     }
   }
 } catch (error) {
+  if (['EACCES', 'EPERM'].includes(error?.code) && error.syscall === 'open') {
+    diagnostic.ioError = error.code;
+    diagnostic.operation = error.syscall;
+  }
   process.stderr.write(`PHAINON_DSH_DIAGNOSTIC ${JSON.stringify(diagnostic)}\n`);
   throw error;
 }

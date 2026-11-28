@@ -15,7 +15,7 @@ class ControlledOperations:
         self.finish_followup = asyncio.Event()
         self.followups = []
 
-    async def send(self, ctx, text, *, emit, mode, history):
+    async def send(self, ctx, text, *, emit, history):
         ctx.active_turn_id = "source-turn"
         self.original_started.set()
         await self.finish_original.wait()
@@ -42,7 +42,7 @@ async def test_followup_and_original_release_only_their_own_slots(
         sidecar.engine = operations
         opened = await sidecar.dispatch("conversation.open", {"project_path": str(tmp_path)})
         cid = opened["conversation_id"]
-        send = {"conversation_id": cid, "text": "检查项目", "mode": "collab"}
+        send = {"conversation_id": cid, "text": "检查项目"}
         followup = {"conversation_id": cid, "turn_id": "source-turn", "text": "继续检查"}
         try:
             async with asyncio.timeout(5):
@@ -69,18 +69,20 @@ async def test_followup_and_original_release_only_their_own_slots(
                     await queued
                     assert sidecar.tasks[cid] == {None: original}
 
-                with pytest.raises(ValueError, match="仍在执行"):
-                    await sidecar.dispatch("conversation.send", send)
+                assert await sidecar.dispatch("conversation.send", send) == {"accepted": True}
+                concurrent = next(task for key, task in sidecar.tasks[cid].items() if isinstance(key, tuple))
+                running.append(concurrent)
                 operations.finish_original.set()
                 operations.finish_followup.set()
-                await asyncio.gather(original, queued)
+                await asyncio.gather(original, queued, concurrent)
                 assert cid not in sidecar.tasks
                 assert operations.followups == [("source-turn", "继续检查")]
 
                 events = await sidecar.dispatch("events.list", {"conversation_id": cid})
                 assert events == output
-                assert [event["event"] for event in events] == ["execution.followup.failed"]
-                assert events[0]["payload"] == {
+                assert [event["event"] for event in events] == ["execution.followup.failed"] * 2
+                assert events[0]["payload"]["code"] == "FollowupAlreadyQueued"
+                assert events[1]["payload"] == {
                     "conversation_id": cid,
                     "source_turn_id": "source-turn",
                     "code": "RuntimeError",

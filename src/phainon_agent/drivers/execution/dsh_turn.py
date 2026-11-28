@@ -105,6 +105,7 @@ class _Turn:
     logged_message_id: str | None = None
     native_turn: int | None = None
     end_reason: JsonObject | None = None
+    usage_by_message: dict[tuple[str, str], tuple[int, int]] = field(default_factory=dict)
     summary: str = ""
     replay_call_id: str | None = None
     replay_result_seen: bool = False
@@ -145,8 +146,11 @@ class _Turn:
             if data["source"]["kind"] == "user" and self.logged_message_id is None:
                 self.logged_message_id = _str(data, "id")
                 self.message_claimed.set()
-        elif root and kind == "assistant/message" and data["turn"] == self.native_turn:
-            self.summary = _text(data["message"]["content"])
+        elif kind == "assistant/message" and (not root or data["turn"] == self.native_turn):
+            message = _object(data["message"], "assistant/message.message")
+            if root:
+                self.summary = _text(message["content"])
+            self._record_usage(source, message, data.get("usage"))
         elif root and kind == "turn/end" and data["turn"] == self.native_turn:
             self.end_reason = _object(data["reason"], "turn/end.reason")
         elif kind == "tool/call" and (not root or data["turn"] == self.native_turn):
@@ -158,6 +162,19 @@ class _Turn:
             self.asked.setdefault(key, deque()).append(_str(data, "id"))
         elif kind == "approval/decided":
             self._approval_decided(source, data)
+
+    def _record_usage(self, source: str, message: JsonObject, raw: Any) -> None:
+        if raw is None:
+            return
+        usage = _object(raw, "assistant/message.usage")
+        input_tokens, output_tokens = usage.get("inputTokens"), usage.get("outputTokens")
+        if input_tokens is None or output_tokens is None:
+            return
+        if (type(input_tokens) is not int or input_tokens < 0
+                or type(output_tokens) is not int or output_tokens < 0):
+            raise DshProtocolError("DSH assistant/message.usage 的 token 数量无效")
+        key = (source, _str(message, "id"))
+        self.usage_by_message[key] = (input_tokens, output_tokens)
 
     def _feed_replay(self, kind: str, data: JsonObject, request: WorkspaceToolReplay) -> None:
         if (self.native_turn is None or data.get("turn") != self.native_turn
@@ -265,9 +282,14 @@ class _Turn:
             self.logged_message_id is not None or kind == "completed"
         ):
             raise DshProtocolError("DSH 回合记录与 prompt 回执的消息 ID 不一致")
+        if (kind == "completed" and isinstance(self.request, WorkspaceToolReplay)
+                and not self.replay_result_seen):
+            raise DshProtocolError("精准重放回合缺少原生工具结算记录")
+        if self.usage_by_message:
+            self.emit("usage.updated",
+                      input_tokens=sum(usage[0] for usage in self.usage_by_message.values()),
+                      output_tokens=sum(usage[1] for usage in self.usage_by_message.values()))
         if kind == "completed":
-            if isinstance(self.request, WorkspaceToolReplay) and not self.replay_result_seen:
-                raise DshProtocolError("精准重放回合缺少原生工具结算记录")
             self.emit("turn.completed", task_id=task_id, summary=self.summary,
                       changed_files=list(self.changed_files))
         elif kind == "aborted" and _str(_object(self.end_reason.get("reason"), "abort"), "kind") == "user":

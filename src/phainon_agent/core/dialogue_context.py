@@ -3,14 +3,12 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
-from typing import Literal, Protocol, TypedDict
+from typing import Protocol, TypedDict
 
-from phainon_agent.characters.phainon_loader import PhainonProfile
+from phainon_agent.characters.phainon_loader import PhainonProfile, WorldbookEntry
+from phainon_agent.characters.worldbook_keys import entry_matches
 from phainon_agent.core.dialogue import DialogueMessage, MemoryDraft, MemoryScope
 from phainon_agent.core.execution import PermissionPreset
-
-Mode = Literal['chat', 'collab']
-
 
 @dataclass(frozen=True, slots=True)
 class MemoryContext:
@@ -64,6 +62,16 @@ def _worldbook(profile: PhainonProfile, recent: Sequence[DialogueMessage]) -> li
     return result
 
 
+def card_worldbook(profile: PhainonProfile, history: Sequence[DialogueMessage]) -> list[WorldbookEntry]:
+    texts = [content for role, content in history if role in ('user', 'assistant')]
+    selected = []
+    for book in profile.worldbooks:
+        depth = 7 if book.scan_depth is None else max(0, book.scan_depth)
+        text = '\n'.join(texts[-depth:]) if depth else ''
+        selected.extend(entry for entry in book.entries if entry_matches(entry, text))
+    return sorted(selected, key=lambda entry: entry.insertion_order)
+
+
 def _memory_records(store: MemoryStore | None, context: MemoryContext) -> list[dict[str, str]]:
     if store is None:
         return []
@@ -80,7 +88,7 @@ def _memory_records(store: MemoryStore | None, context: MemoryContext) -> list[d
 
 def context_message(
     profile: PhainonProfile, history: Sequence[DialogueMessage], memory_context: MemoryContext,
-    mode: Mode, preset: PermissionPreset, store: MemoryStore | None,
+    preset: PermissionPreset, store: MemoryStore | None,
 ) -> str:
     project = memory_context.project.resolve()
     context = {
@@ -88,10 +96,9 @@ def context_message(
             'project_name': project.name or project.anchor,
             'workspace': str(project),
             'local_datetime': datetime.now().astimezone().isoformat(timespec='seconds'),
-            'mode': mode,
             'permission_preset': preset,
         },
-        'worldbook': _worldbook(profile, history),
+        'worldbook': _worldbook(profile, history) if profile.character_id == 'phainon' else [],
         'memory': _memory_records(store, memory_context),
     }
     return ('此刻的工作区、相关见闻和你记得的事：\n'

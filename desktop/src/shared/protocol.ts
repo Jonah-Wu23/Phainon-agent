@@ -2,8 +2,8 @@ import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import type { LibraryMethods } from '../windows/main/library';
 
-export type TimelineId = 'pre34' | 'v36_khaslana';
-export type Mode = 'chat' | 'collab';
+export type PhainonTimeline = 'pre34' | 'v36_khaslana';
+export type TimelineId = PhainonTimeline | 'default';
 export type PermissionPreset = 'read-only' | 'workspace-write' | 'danger-full-access' | 'auto';
 export type ApprovalOutcome = 'allowed-once' | 'rejected' | 'cancelled';
 export type Role = 'user' | 'character';
@@ -13,10 +13,49 @@ type VoiceSession = { conversation_id: string };
 
 export interface RpcError { code: string | number; message: string }
 export interface SidecarStatus { connected: boolean; error: RpcError | null }
-export interface Message { message_id: string; role: Role; text: string }
-export interface ConversationRef { conversation_id: string; project_path: string; timeline_id: TimelineId }
+export interface Embodiment {
+  emotion: 'neutral' | 'happy' | 'gentle' | 'focused' | 'surprised' | 'sad' | 'worried';
+  motion_tag: string | null;
+  gaze_target: 'user' | 'desk' | 'assistant' | 'away';
+}
+export type PixelState = 'IDLE' | 'DISCUSSING' | 'DELEGATING' | 'READING' | 'CODING' | 'RUNNING_CMD'
+  | 'WAITING_APPROVAL' | 'CELEBRATE' | 'ERROR_ALERT' | 'VERDICT_SPEAKING';
+export interface PixelCue {
+  pixel_state: PixelState;
+  active_subagents: string[];
+  approval: { approval_id: string; tool_name: string; summary: string } | null;
+}
+export interface Message { message_id: string; role: Role; text: string; timestamp?: string; embodiment?: Embodiment }
+export type ConnectionChannel = 'standard_api' | 'dsh_subscription';
+export interface ConnectionProfile extends ModelRoute { channel: ConnectionChannel; base_url: string; api_key_set: boolean; reasoning_effort?: string | null }
+export interface ConnectionSettings { dsh_exe: string; share_dialogue: boolean; dialogue: ConnectionProfile; execution: ConnectionProfile }
+export type ProfilePatch = Partial<Omit<ConnectionProfile, 'api_key_set'>> & { api_key?: string };
+export type ConnectionTarget = 'dialogue' | 'execution';
+type Probe = { target?: ConnectionTarget; channel?: ConnectionChannel; dsh_exe?: string; profile?: ProfilePatch };
+export interface DesktopPreferences {
+  gallery_dir: string; backdrops: Partial<Record<PhainonTimeline, string>>;
+  power_saver: boolean; theme: '' | 'okhema_daylight' | 'dawncloud_night' | 'khaslana_blaze';
+  motion: 'system' | 'reduce' | 'full'; ptt_key: 'off' | 'F8' | 'F9' | 'F10'; vad_threshold: number;
+  voices_set: string[]; voice_provider: string; voice_available: boolean; voice_key_set: boolean; default_voice_set: boolean;
+}
+export type PreferencePatch = Partial<Pick<DesktopPreferences,
+  'gallery_dir' | 'backdrops' | 'power_saver' | 'theme' | 'motion' | 'ptt_key' | 'vad_threshold'>>;
+type StageRequest = { character_id: string; timeline_id?: TimelineId };
+type ScopedAssetUrl = `phainon-asset://localhost/${'characters' | 'bundled' | 'backdrops'}/${string}`;
+interface StageOutfit { outfit_id: string; pmx_url: ScopedAssetUrl; rig_url: ScopedAssetUrl; preview_url: ScopedAssetUrl | null }
+interface AvatarAsset { url: ScopedAssetUrl; preview_44_url?: ScopedAssetUrl; preview_96_url?: ScopedAssetUrl }
+export interface StageAssets extends StageRequest {
+  theme_id: string; theme: Record<string, string> | null; pmx_url: ScopedAssetUrl | null;
+  rig_url: ScopedAssetUrl | null; motion_manifest_url: ScopedAssetUrl | null; outfit_id: string | null;
+  outfits: StageOutfit[]; rig: unknown;
+  pixel: { manifest_url: ScopedAssetUrl; sheet_url: ScopedAssetUrl } | null;
+  composer_pet: { manifest_url: ScopedAssetUrl; states: Record<string, ScopedAssetUrl[]> } | null;
+  avatar: { static_url: ScopedAssetUrl | null; emotions: Partial<Record<Embodiment['emotion'], AvatarAsset>> };
+}
+export interface ConversationRef { conversation_id: string; project_path: string; timeline_id: TimelineId; character_id?: string; character_name?: string }
 export interface ModelRoute { provider: string; model: string }
 export interface OpenConversation extends ConversationRef {
+  event_stream_id: string;
   permission_preset: PermissionPreset;
   messages: Message[];
   engine_session?: { model: ModelRoute } | null;
@@ -44,9 +83,12 @@ export interface WorkspaceDiagnostic {
 export type ToolCategory = 'read' | 'write' | 'shell' | 'search' | 'web' | 'mcp' | 'other';
 
 interface Payloads {
+  'usage.updated': { turn_id: string; input_tokens: number; output_tokens: number; session_total_tokens: number; new_milestones: number[] };
   'user.message': { message_id: string; text: string };
   'character.delta': { message_id: string; delta: string };
-  'character.completed': { message_id: string; text: string };
+  'character.completed': { message_id: string; text: string; embodiment?: Embodiment };
+  'visual.3d.embodiment': Embodiment & { message_id: string; turn_id?: string };
+  'visual.pixel.state_changed': PixelCue;
   'character.verdict.started': { turn_id: string };
   'character.verdict.completed': { turn_id: string; text: string };
   'conversation.failed': { code?: string; message: string };
@@ -56,7 +98,7 @@ interface Payloads {
   'tool.started': { turn_id: string; tool_call_id: string; tool_name: string; category: ToolCategory; summary: string; args: unknown };
   'tool.output': { turn_id: string; tool_call_id: string; stream: 'stdout' | 'stderr'; chunk: string };
   'tool.completed': { turn_id: string; tool_call_id: string; ok: boolean; error_code?: string; exit_code?: number; diff_summary?: unknown; result?: unknown; raw_error?: unknown };
-  'execution.followup.failed': { source_turn_id: string; code: string; message: string };
+  'execution.followup.failed': { source_turn_id: string; turn_id?: string; code: string; message: string };
   'subagent.spawned': { turn_id: string; subagent_id: string; role?: string; task_summary?: string };
   'subagent.completed': { turn_id: string; subagent_id: string; ok: boolean; summary?: string };
   'approval.requested': Approval & { turn_id: string };
@@ -73,7 +115,7 @@ interface Payloads {
   'voice.failed': { phase: string; code: string; message: string };
 }
 
-type Envelope = { kind: 'event'; stream_id: string; sequence: number; channel: string; timestamp: string };
+type Envelope = { kind: 'event'; stream_id: string; sequence: number; channel: string; timestamp: string; storage_cursor: number };
 export type SidecarEvent = { [K in keyof Payloads]: Envelope & {
   event: K;
   payload: Payloads[K] & { conversation_id: string };
@@ -82,9 +124,26 @@ export type SidecarEvent = { [K in keyof Payloads]: Envelope & {
 type ExecutionInput = { conversation_id: string; turn_id: string; text: string };
 
 interface Methods extends LibraryMethods {
+  'settings.desktop.get': [Record<string, never>, DesktopPreferences];
+  'settings.desktop.save': [PreferencePatch, DesktopPreferences];
+  'settings.voice.bind': [Required<StageRequest> & { voice: string }, DesktopPreferences];
+  'settings.voice.preview': [Required<StageRequest>, { played: true }];
+  'settings.connections.get': [Record<string, never>, ConnectionSettings];
+  'settings.connections.save': [{ dsh_exe?: string; share_dialogue?: boolean; dialogue?: ProfilePatch; execution?: ProfilePatch }, ConnectionSettings & { effective_after_active_turn: boolean }];
+  'settings.connections.models': [Probe, ModelRoute[]];
+  'settings.connections.test': [Probe, ModelRoute & { ok: true }];
+  'settings.connections.probe': [{ dsh_exe?: string }, { found: boolean; path: string; error?: RpcError }];
+  'settings.connections.open_destination': [{ destination: 'download' | 'desktop'; dsh_exe?: string }, { opened: true }];
+  'library.stage.assets': [StageRequest, StageAssets];
+  'library.outfits.import': [{ character_id: string; path: string; outfit_id?: string }, string];
+  'library.outfits.select': [StageRequest & { outfit_id: string }, StageAssets];
+  'library.avatar.bind': [{ character_id: string; path: string; emotion: string; crop?: [number, number, number, number] }, StageAssets];
+  'library.pixel.bind': [{ character_id: string; path: string }, StageAssets];
+  'library.pet.bind': [{ character_id: string; path: string }, StageAssets];
   'conversation.list': [Record<string, never>, ConversationRef[]];
-  'conversation.open': [{ project_path: string; timeline_id: TimelineId; conversation_id?: string; model_override?: ModelRoute }, OpenConversation];
-  'conversation.send': [{ conversation_id: string; text: string; mode: Mode }, { accepted: boolean }];
+  'conversation.open': [{ project_path: string; timeline_id: TimelineId; character_id: string; conversation_id?: string; model_override?: ModelRoute }, OpenConversation];
+  'events.list': [{ conversation_id: string; after?: number }, SidecarEvent[]];
+  'conversation.send': [{ conversation_id: string; text: string }, { accepted: boolean }];
   'execution.steer': [ExecutionInput, unknown];
   'execution.followup': [ExecutionInput, { accepted: boolean }];
   'execution.cancel': [{ conversation_id: string; turn_id: string }, unknown];
@@ -92,9 +151,9 @@ interface Methods extends LibraryMethods {
   'approval.resolve': [{ conversation_id: string; approval_id: string; outcome: ApprovalOutcome }, unknown];
   'workspace.permission.repair': [{ conversation_id: string; diagnostic_id: string; confirmed: true }, { status: 'repaired' }];
   'voice.ptt.start': [VoiceSession, { state: 'recording' }];
-  'voice.ptt.stop': [VoiceSession & { mode: Mode }, { text: string; submitted: boolean }];
+  'voice.ptt.stop': [VoiceSession, { text: string; submitted: boolean }];
   'voice.ptt.cancel': [VoiceSession, { state: 'idle' }];
-  'voice.vad.start': [VoiceSession & { mode: Mode }, { accepted: boolean }];
+  'voice.vad.start': [VoiceSession, { accepted: boolean }];
   'voice.vad.stop': [VoiceSession, { state: 'idle' }];
   'voice.tts.set': [VoiceSession & { enabled: boolean }, { enabled: boolean }];
   'voice.playback.stop': [VoiceSession, { state: 'idle' }];

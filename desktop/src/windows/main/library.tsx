@@ -1,5 +1,4 @@
-import { open, save } from '@tauri-apps/plugin-dialog';
-import { Download, LibraryBig, Plus, RefreshCw } from 'lucide-react';
+import { RefreshCw } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { errorText } from '../../shared/protocol';
 import './library.css';
@@ -18,86 +17,6 @@ type LibraryRequest = <K extends keyof LibraryMethods>(
 ) => Promise<LibraryMethods[K][1]>;
 
 type LibraryProps = { request: LibraryRequest; onError: (message: string) => void };
-
-export function CharacterLibraryPanel({ request, onError }: LibraryProps) {
-  const [cards, setCards] = useState<CardSummary[] | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [message, setMessage] = useState('');
-  useEffect(() => {
-    let active = true;
-    void request('library.cards.list', {}).then(items => {
-      if (active) setCards(items);
-    }, error => {
-      if (active) setMessage(errorText(error));
-    });
-    return () => { active = false; };
-  }, [request]);
-
-  async function act(action: () => Promise<void>) {
-    setBusy(true);
-    setMessage('');
-    try { await action(); }
-    catch (error) {
-      const detail = errorText(error);
-      setMessage(detail);
-      onError(detail);
-    } finally { setBusy(false); }
-  }
-
-  function importCard() {
-    return act(async () => {
-      const path = await open({ title: '导入角色卡', multiple: false, directory: false,
-        filters: [{ name: 'SillyTavern 角色卡', extensions: ['json', 'png'] }] });
-      if (!path) return;
-      const card = await request('library.cards.import', { path });
-      setCards(await request('library.cards.list', {}));
-      setMessage(`已导入「${card.name}」`);
-    });
-  }
-
-  function exportCard(card: CardSummary, format: 'png' | 'json') {
-    return act(async () => {
-      const safeName = card.name.replace(/[<>:"/\\|?*\u0000-\u001f]/g, '_').slice(0, 80);
-      const path = await save({ title: `导出 ${format.toUpperCase()} 角色卡`,
-        defaultPath: `角色卡-${safeName}.${format}`,
-        filters: [{ name: `${format.toUpperCase()} 角色卡`, extensions: [format] }] });
-      if (!path) return;
-      if (!path.toLowerCase().endsWith(`.${format}`)) {
-        throw new Error(`请选择以 .${format} 结尾的导出路径`);
-      }
-      await request('library.cards.export', { card_id: card.card_id, path });
-      setMessage(`已导出「${card.name}」`);
-    });
-  }
-
-  return <section className="ph-library" aria-label="角色卡档案">
-    <header className="ph-library__header">
-      <div><span className="ph-library__index">奥赫玛 · 角色档案</span><h2>角色卡</h2></div>
-      <button type="button" className="ph-library__action" disabled={busy || cards === null && !message}
-        onClick={importCard}><Plus size={16} aria-hidden="true" /> 导入</button>
-    </header>
-    <p className="ph-library__notice">支持 SillyTavern v2/v3 的 JSON 和 PNG 角色卡。</p>
-    {cards === null && !message && <p role="status">正在读取档案…</p>}
-    {cards?.length === 0 && <div className="ph-library__empty">
-      <LibraryBig size={22} aria-hidden="true" /><p>档案还是空的。导入一张角色卡开始。</p>
-    </div>}
-    {!!cards?.length && <ul className="ph-library__cards">
-      {cards.map(card => <li key={card.card_id}>
-        <div className="ph-library__card-name"><strong>{card.name}</strong>
-          <small>{card.spec === 'chara_card_v3' ? 'V3' : 'V2'} · {card.has_png ? 'PNG' : 'JSON'}</small></div>
-        <div className="ph-library__actions">
-          {card.has_png && <button type="button" className="ph-library__action" disabled={busy}
-            aria-label={`导出 ${card.name} 的 PNG`} onClick={() => exportCard(card, 'png')}>
-            <Download size={14} aria-hidden="true" /> PNG</button>}
-          <button type="button" className="ph-library__action" disabled={busy}
-            aria-label={`导出 ${card.name} 的 JSON`} onClick={() => exportCard(card, 'json')}>
-            <Download size={14} aria-hidden="true" /> JSON</button>
-        </div>
-      </li>)}
-    </ul>}
-    {message && <p role="status" className="ph-library__notice">{message}</p>}
-  </section>;
-}
 
 function modelKey(value: DshModel | null): string {
   return value ? JSON.stringify([value.provider, value.model]) : '';
