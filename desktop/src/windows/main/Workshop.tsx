@@ -1,4 +1,6 @@
+// Phase 2 过渡占位。Phase 4 使用 PixiJS 工坊整块替换。
 import { useEffect, useState } from 'react';
+import { Shield } from 'lucide-react';
 import type { PixelCue, PixelState } from '../../shared/protocol';
 import './workshop.css';
 
@@ -17,7 +19,6 @@ const STATE_LABELS = {
 
 export interface WorkshopStatus {
   session?: string;
-  project?: string;
   pixel?: PixelCue;
   connected: boolean;
   speaking?: string;
@@ -151,7 +152,6 @@ export function Workshop({ state, resting, status }: NonNullable<ReturnType<type
   const scene = resting ? 'IDLE' : state;
   const label = resting ? '工作记录已收起' : STATE_LABELS[state];
   const approval = scene === 'WAITING_APPROVAL' ? status.pixel?.approval : undefined;
-  const helpers = !resting ? status.pixel?.active_subagents.length ?? 0 : 0;
   return <section className="workshop-stage" aria-label="画架工作场景" data-workshop-state={scene}>
     <svg className="workshop-scene" aria-hidden="true" viewBox="0 0 256 300" preserveAspectRatio="xMidYMid slice" shapeRendering="crispEdges">
       <WorkshopRoom />
@@ -159,12 +159,11 @@ export function Workshop({ state, resting, status }: NonNullable<ReturnType<type
       <Attendants state={scene} />
       <WorkshopAction state={scene} />
     </svg>
-    <div className="workshop-panel">
-      <div className="workshop-heading"><span>古代机械的工作台</span>{status.project ? <small>{status.project}</small> : null}</div>
-      <div className="workshop-cue" role="status"><strong>{label}</strong></div>
-      {approval ? <button className="workshop-approval" type="button" onClick={status.approval}>
-        {approval.tool_name} · 查看授权笺
-      </button> : helpers > 0 ? <span className="workshop-note">{helpers} 位子代理正在工作</span> : null}
-    </div>
+    <span className="workshop-status" role="status">{label}</span>
+    {approval && status.approval ? (
+      <button className="workshop-approval" type="button" onClick={status.approval} title="查看授权笺" aria-label="查看授权笺">
+        <Shield size={18} aria-hidden="true" />
+      </button>
+    ) : null}
   </section>;
 }

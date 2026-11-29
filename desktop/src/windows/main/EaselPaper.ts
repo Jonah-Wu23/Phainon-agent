@@ -1,7 +1,7 @@
 import { useRef, useState } from 'react';
 import type { SetStateAction } from 'react';
 import { flushSync } from 'react-dom';
-import type { TimelineId } from '../../shared/protocol';
+import type { LightPreference, TimelineId } from '../../shared/protocol';
 import type { Direction } from './EaselBrush.worker';
 import './easel-transition.css';
 
@@ -9,9 +9,14 @@ interface Selection { id?: string; timeline: TimelineId }
 const initial: Selection = { timeline: 'pre34' };
 export const LETTER_SWEEP_CLOCK = 'letter-sweep-clock';
 
-export function useEaselPaper(onConversationChange: () => void) {
+function lightFor(timeline: TimelineId, preference: LightPreference): TimelineId {
+  return timeline === 'default' || preference === 'timeline' ? timeline : preference;
+}
+
+export function useEaselPaper(onConversationChange: () => void, preference: LightPreference) {
   const [target, setTarget] = useState(initial);
   const [shown, setShown] = useState(initial);
+  const [light, setLight] = useState(initial.timeline);
   const [drafts, setDrafts] = useState<Record<string, string>>({});
   const view = useRef<ViewTransition>(null);
   const latest = useRef(initial);
@@ -23,21 +28,28 @@ export function useEaselPaper(onConversationChange: () => void) {
     latest.current = next;
     view.current?.skipTransition();
     setTarget(next);
-    if (next.timeline === shown.timeline || next.timeline === 'default' || shown.timeline === 'default') commit(next);
+    const nextLight = lightFor(next.timeline, preference);
+    if (nextLight === light || next.timeline === 'default' || shown.timeline === 'default') {
+      setLight(nextLight);
+      commit(next);
+    }
   }
   function settle(timeline: TimelineId) {
     const next = latest.current;
-    if (timeline === next.timeline && next !== shown) commit(next);
+    if (timeline !== lightFor(next.timeline, preference)) return;
+    setLight(timeline);
+    if (next !== shown) commit(next);
   }
   function sweep(direction: Direction, duration: number) {
     const next = latest.current;
-    if (direction === 'painting' || shown.timeline === next.timeline || next.timeline !== (direction === 'ember' ? 'v36_khaslana' : 'pre34')) return;
-    if (!document.startViewTransition) { commit(next); return; }
+    const nextLight = lightFor(next.timeline, preference);
+    if (direction === 'painting' || light === nextLight || nextLight !== (direction === 'ember' ? 'v36_khaslana' : 'pre34')) return;
+    if (!document.startViewTransition) { settle(nextLight); return; }
     const root = document.documentElement;
     root.dataset.letterSweep = direction;
     root.style.setProperty('--letter-sweep-time', duration + 'ms');
     const transition = document.startViewTransition(() => {
-      if (view.current === transition && latest.current === next) flushSync(() => commit(next));
+      if (view.current === transition && latest.current === next) flushSync(() => settle(nextLight));
     });
     view.current = transition;
     const clear = () => {
@@ -56,5 +68,14 @@ export function useEaselPaper(onConversationChange: () => void) {
     const id = shown.id;
     if (id) setDrafts(values => ({ ...values, [id]: typeof action === 'function' ? action(values[id] ?? '') : action }));
   }
-  return { target, shown, select, settle, sweep, draft: shown.id ? drafts[shown.id] ?? '' : '', setDraft };
+  return {
+    targetLight: lightFor(target.timeline, preference),
+    light,
+    shown,
+    select,
+    settle,
+    sweep,
+    draft: shown.id ? drafts[shown.id] ?? '' : '',
+    setDraft,
+  };
 }

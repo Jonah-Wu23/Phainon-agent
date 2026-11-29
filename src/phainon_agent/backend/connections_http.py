@@ -6,9 +6,8 @@ from httpx_sse import aconnect_sse
 
 from phainon_agent.backend.library import DshModel
 from phainon_agent.backend.settings import ConnectionProfile
-from phainon_agent.core.dialogue import CharacterTurn, DialogueMessage, DialogueModel
+from phainon_agent.core.dialogue import DialogueMessage, DialogueModel
 from phainon_agent.drivers.dialogue.openai_compatible import OpenAICompatibleDialogueModel
-from phainon_agent.drivers.dialogue.structured import CharacterTurnStream
 
 
 def _client(profile: ConnectionProfile) -> httpx.AsyncClient:
@@ -75,13 +74,14 @@ class AnthropicDialogueModel:
         self._profile = profile
         self._client: httpx.AsyncClient | None = None
 
-    async def stream_reply(self, messages: Sequence[DialogueMessage]) -> AsyncIterator[str | CharacterTurn]:
+    async def stream_reply(
+        self, messages: Sequence[DialogueMessage], *, structured: bool = False,
+    ) -> AsyncIterator[str]:
         if self._client is None:
             self._client = _client(self._profile)
         system, history = _anthropic_messages(messages)
         request = {'model': self._profile.model, 'messages': history, 'system': system,
                    'max_tokens': 4096, 'stream': True}
-        turn = CharacterTurnStream()
         stop_reason = None
         stopped = False
         async with aconnect_sse(self._client, 'POST', 'messages', json=request) as source:
@@ -91,8 +91,7 @@ class AnthropicDialogueModel:
                 match body['type']:
                     case 'content_block_delta':
                         if body['delta']['type'] == 'text_delta':
-                            if delta := turn.feed(body['delta']['text']):
-                                yield delta
+                            yield body['delta']['text']
                     case 'message_delta':
                         stop_reason = body['delta'].get('stop_reason')
                     case 'message_stop':
@@ -102,7 +101,6 @@ class AnthropicDialogueModel:
                         raise RuntimeError(f'Anthropic 对话流错误：{body["error"]["type"]}')
         if not stopped or stop_reason != 'end_turn':
             raise RuntimeError(f'Anthropic 对话未正常结束：stop_reason={stop_reason!r}')
-        yield turn.finish()
 
     async def aclose(self) -> None:
         if self._client is not None:

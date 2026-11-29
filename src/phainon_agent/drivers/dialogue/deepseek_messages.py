@@ -11,6 +11,6 @@ def project_deepseek_messages(messages: Sequence[DialogueMessage]) -> list[Dialo
     # DeepSeek 需要在用户回合后更新完整系统快照；角色上次回话仍留在历史中。
     last_role = next((role for role, _ in reversed(history) if role != 'system'), None)
     if last_role == 'assistant':
-        history.append(('user', '请按约定的 JSON 对象格式接着回复。'))
+        history.append(('user', '接着说吧。'))
     snapshot = '\n\n'.join((head[1], tail[1]))
     return [head, *history, ('system', snapshot)]

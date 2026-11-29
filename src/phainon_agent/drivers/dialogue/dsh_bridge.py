@@ -7,10 +7,9 @@ from typing import Any
 
 from dotenv import dotenv_values
 
-from phainon_agent.core.dialogue import CharacterTurn, DialogueMessage, SystemTail
+from phainon_agent.core.dialogue import DialogueMessage, SystemTail
 from phainon_agent.core.execution import ModelSelection
 from phainon_agent.drivers.dialogue.deepseek_messages import project_deepseek_messages
-from phainon_agent.drivers.dialogue.structured import CharacterTurnStream
 from runtimes.dsh import desktop_sdk_launch
 
 _BOOT_DIAGNOSTIC = b'PHAINON_DSH_DIAGNOSTIC '
@@ -105,7 +104,10 @@ class DshBridgeDialogueModel:
         if stderr is not None:
             await stderr
 
-    async def stream_reply(self, messages: Sequence[DialogueMessage]) -> AsyncIterator[str | CharacterTurn]:
+    async def stream_reply(
+        self, messages: Sequence[DialogueMessage], *, structured: bool = False,
+    ) -> AsyncIterator[str]:
+        # 订阅线路由消息内容指定输出格式，桥接协议没有 response_format。
         async with self._wire_lock:
             if self._closed:
                 raise RuntimeError('DSH 对话桥已关闭')
@@ -116,7 +118,6 @@ class DshBridgeDialogueModel:
                 self._selection = ModelSelection(config['DSH_PROVIDER'], config['DSH_MODEL'],
                                                  config['DSH_REASONING_EFFORT'] or None)
             route = self._selection
-            turn = CharacterTurnStream()
             received_terminal = False
             try:
                 process = await self._connect()
@@ -132,23 +133,20 @@ class DshBridgeDialogueModel:
                 while True:
                     frame = await self._frame(process)
                     if frame['type'] == 'delta':
-                        if delta := turn.feed(frame['text']):
-                            yield delta
+                        yield frame['text']
                         continue
                     if frame['type'] not in ('finish', 'error'):
                         raise ValueError('DSH 对话桥返回了未知事件类型')
                     received_terminal = True
-                    if frame.get('reason') != 'stop':
+                    if frame['type'] == 'error' or frame.get('reason') != 'stop':
                         code = frame.get('code') or frame.get('reason')
                         status = frame.get('status')
                         detail = f'{code}（HTTP {status}）' if status is not None else code
                         raise RuntimeError(f'DSH 订阅对话失败：{detail}')
-                    result = turn.finish()
-                    break
+                    return
             finally:
                 if not received_terminal:
                     await self._stop()
-        yield result
 
     async def aclose(self) -> None:
         async with self._wire_lock:

@@ -1,12 +1,11 @@
 import asyncio
-import json
 from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 from uuid import uuid4
 
 from phainon_agent.characters.phainon_loader import PhainonProfile, load_phainon
-from phainon_agent.core.dialogue import AssistantReply, CharacterTurn, DialogueMessage, DialogueModel, SystemTail
+from phainon_agent.core.dialogue import CharacterTurn, DialogueMessage, DialogueModel, SystemTail
 from phainon_agent.core.dialogue_context import MemoryContext, MemoryStore, card_worldbook, context_message
 from phainon_agent.core.evidence import ExecutionEvidence
 from phainon_agent.core.execution import (
@@ -23,18 +22,21 @@ from phainon_agent.core.execution import (
     WorkspaceToolReplay,
 )
 from phainon_agent.core.visual_state_machine import VisualStateMachine
+from phainon_agent.drivers.dialogue.structured import parse_controls, spoken_chunks
 
 Emit = Callable[[str, dict[str, Any]], Awaitable[None]]
-_SCHEMA = (
-    '输出一个 JSON 对象，字段依次为 speech、embodiment、delegation，可选 memories。'
-    'speech 只写角色实际说出的非空口语台词。神态与动作写入 embodiment 对象：'
-    'emotion 取 neutral、happy、gentle、focused、surprised、sad、worried 之一；'
-    'motion_tag 为动作名或 null，gaze_target 取 user、desk、assistant、away 之一。'
-    'delegation 为 null，或包含非空字符串 summary 的对象（summary 写成一句 10–25 字的简短任务标题，只用于工作台展示，不必展开操作步骤）。'
-    'memories 可省略，最多 8 条；是否写入或更新由你决定。只记值得跨会话保留的用户信息，请勿保存密码、令牌、密钥。'
-    '每条包含 scope、key 和 content：scope 选 character（当前角色）、project（当前工作区）、'
-    'global（同时间线通用）。key 是稳定主题名，不超过 80 字；content 不超过 500 字。'
-    '更新旧记忆时保留它原先的 scope 和 key。'
+_SPOKEN_ONLY = (
+    '搭档请你在项目里做事时，可以请古代机械去办。需要放行时，工作笺会请搭档确认。'
+    '等有实际结果再说办到了哪一步。只说要对搭档说的话，神态和动作不用说出口。'
+)
+_CONTROL_PROMPT = (
+    '根据这段对话记录角色的神态、委派和记忆。只返回 JSON 对象。'
+    'embodiment 的 emotion 选 neutral、happy、gentle、focused、surprised、sad、worried，'
+    'gaze_target 选 user、desk、assistant、away，motion_tag 可省略。'
+    '搭档要求读写文件、修改代码、查看项目或运行命令，而且角色已经应承时，'
+    '必须返回 delegation 对象，summary 写一句简短的任务标题。闲聊或仅讨论设想时 delegation 为 null。'
+    'memories 只记录值得跨会话记住的用户信息，最多八条，不保存凭据。'
+    '每条含 scope（character、project 或 global）、稳定的 key 与简短的 content。'
 )
 
 
@@ -71,12 +73,10 @@ class ConversationContext:
 class Orchestrator:
     def __init__(
         self, dialogue: DialogueModel, execution: ExecutionDriver, *, memory_store: MemoryStore | None = None,
-        save_dialogue_reply: Callable[[str, CharacterTurn], None] | None = None,
     ) -> None:
         self.dialogue = dialogue
         self.execution = execution
         self.memory_store = memory_store
-        self.save_dialogue_reply = save_dialogue_reply
 
     async def _visual(self, context: ConversationContext, state: VisualStateMachine, emit: Emit) -> None:
         if state != context.visual:
@@ -99,13 +99,12 @@ class Orchestrator:
     def _dialogue_messages(
         self, context: ConversationContext, profile: PhainonProfile,
         history: Sequence[DialogueMessage], instruction: str,
-        *, execution_result: dict[str, Any] | None = None,
+        *, execution_facts: str | None = None,
     ) -> list[DialogueMessage]:
-        scene = context_message(profile, history, self._memory_context(context),
-                                context.permission_preset, self.memory_store)
-        if execution_result is not None:
-            record = '古代机械刚带回的工作记录：\n' + json.dumps(execution_result, ensure_ascii=False)
-            instruction = '\n\n'.join((record, instruction))
+        scene = context_message(profile, history, self._memory_context(context), self.memory_store,
+                                conversation_id=context.conversation_id)
+        if execution_facts is not None:
+            instruction = f'执行事实：\n{execution_facts}\n\n{instruction}'
         opening = [profile.persona_prompt]
         history_frames: list[DialogueMessage] = []
         at_depth: dict[int, list[DialogueMessage]] = {}
@@ -122,15 +121,15 @@ class Orchestrator:
             opening[:0] = before
         for i, (role, text) in enumerate(history):
             history_frames.extend(at_depth.get(i, ()))
-            history_frames.append((role, text.dialogue_json if isinstance(text, AssistantReply) else text))
+            history_frames.append((role, text))
         history_frames.extend(at_depth.get(len(history), ()))
-        opening.extend((_SCHEMA, scene))
+        opening.extend((scene, _SPOKEN_ONLY))
         tail = SystemTail(instruction, profile.post_history_instructions)
         return [('system', '\n\n'.join(opening)), *history_frames, ('system', tail)]
 
     async def _speak(
         self, context: ConversationContext, messages: Sequence[DialogueMessage], emit: Emit,
-        *, allow_delegation: bool = False, turn_id: str | None = None, attempt_id: str | None = None,
+        *, request_text: str | None = None, turn_id: str | None = None, attempt_id: str | None = None,
     ) -> CharacterTurn:
         message_id = attempt_id or uuid4().hex
         ids = {'message_id': message_id}
@@ -138,30 +137,32 @@ class Orchestrator:
             ids['turn_id'] = turn_id
         if attempt_id is not None:
             ids['attempt_id'] = attempt_id
-        rendered = ''
-        async for value in self.dialogue.stream_reply(messages):
-            if isinstance(value, str):
-                rendered += value
-                await emit('character.delta', {**ids, 'delta': value})
-                continue
-            if not allow_delegation and value.delegation is not None:
-                raise ValueError('当前角色回合不允许委派')
-            if value.speech != rendered:
-                await emit('character.delta', {**ids, 'delta': value.speech[len(rendered):]})
-            if self.save_dialogue_reply is not None:
-                self.save_dialogue_reply(message_id, value)
-            await emit('character.completed', {**ids, 'text': value.speech,
-                                               'embodiment': value.embodiment.model_dump()})
-            await emit('visual.3d.embodiment', {**ids, **value.embodiment.model_dump()})
-            if self.memory_store is not None and value.memories:
-                entries = self.memory_store.save_memories(
-                    self._memory_context(context), value.memories,
-                    conversation_id=context.conversation_id, message_id=message_id,
-                )
-                for entry in entries:
-                    await emit('memory.saved', {**entry, **({'turn_id': turn_id} if turn_id else {})})
-            return value
-        raise RuntimeError('角色对话流未返回完整回合')
+
+        chunks = []
+        async for delta in spoken_chunks(self.dialogue.stream_reply(messages)):
+            chunks.append(delta)
+            await emit('character.delta', {**ids, 'delta': delta})
+        speech = ''.join(chunks)
+        if not speech.strip():
+            raise ValueError('对话模型没有返回台词')
+        await emit('character.completed', {**ids, 'text': speech})
+        instruction = _CONTROL_PROMPT if request_text is not None else _CONTROL_PROMPT + '本轮是执行结果转述，禁止委派。'
+        control_messages = [
+            ('system', instruction),
+            ('user', f'搭档最新一句：\n{request_text or "（本轮没有新请求）"}\n\n角色刚才的回应：\n{speech}'),
+        ]
+        raw = ''.join([part async for part in self.dialogue.stream_reply(control_messages, structured=True)])
+        controls = parse_controls(raw)
+        value = CharacterTurn(speech=speech, **controls.model_dump())
+        await emit('visual.3d.embodiment', {**ids, **value.embodiment.model_dump()})
+        if self.memory_store is not None and value.memories:
+            entries = self.memory_store.save_memories(
+                self._memory_context(context), value.memories,
+                conversation_id=context.conversation_id, message_id=message_id,
+            )
+            for entry in entries:
+                await emit('memory.saved', {**entry, **({'turn_id': turn_id} if turn_id else {})})
+        return value
 
     async def send(
         self, context: ConversationContext, text: str, emit: Emit, *,
@@ -175,13 +176,10 @@ class Orchestrator:
             await self._visual(context, context.visual.on_conversation('user.message'), emit)
             profile = context.character_profile()
             recent = [*history, ('user', text)]
-            instructions = (
-                '和搭档聊着办事。需要古代机械动手时，照你平时说话的样子爽快应一两句，在 delegation.summary 填一句简短的任务标题即可。'
-                '不用它动手时就接着聊，delegation 为 null。'
-            )
+            instructions = '接着和搭档聊。需要古代机械动手时，照你平时说话的样子应一声。'
             reply = await self._speak(
                 context, self._dialogue_messages(context, profile, recent, instructions), emit,
-                allow_delegation=True,
+                request_text=text,
             )
             if reply.delegation is None:
                 await self._visual(context, context.visual.on_conversation('character.turn.completed'), emit)
@@ -200,9 +198,8 @@ class Orchestrator:
             else:
                 context.active_turn_id = request.turn_id
                 events = self.execution.run_turn(ref, request)
-        assistant = AssistantReply(reply.speech, reply.model_dump_json(exclude_unset=True))
         await self._run(context, request, reply.delegation.summary, emit, events, profile,
-                        [*recent, ('assistant', assistant)], source_turn_id=source)
+                        [*recent, ('assistant', reply.speech)], source_turn_id=source)
 
     async def _run(
         self, context: ConversationContext, request: TaskRequest | WorkspaceToolReplay,
@@ -240,7 +237,10 @@ class Orchestrator:
                             pending_retries[request.turn_id, key[1]] = (tool_name, native_turn)
                 if event.event_type in ('turn.completed', 'turn.failed', 'turn.cancelled'):
                     terminal = event
-                await emit(event.event_type, {**event.payload, 'turn_id': event.turn_id})
+                payload = {**event.payload, 'turn_id': event.turn_id}
+                if event is terminal:
+                    payload['work_result'] = evidence.work_result()
+                await emit(event.event_type, payload)
                 if context.active_turn_id == request.turn_id:
                     await self._visual(context, context.visual.on_execution(event), emit)
             if terminal is None:
@@ -271,13 +271,14 @@ class Orchestrator:
         await emit('character.verdict.started', verdict_event)
         if context.active_turn_id == turn_id:
             await self._visual(context, context.visual.on_conversation('character.verdict.started'), emit)
-        instruction = ('接着刚才的话，亲口告诉搭档他关心的事：查到了什么，哪处改好了；'
-                       '碰了壁就直说卡在哪里，已经做到哪一步。说眼前的事，不念字段、回执或退出码，也不加核验声明。'
-                       '本轮 delegation 为 null。')
+        instruction = (
+            '接着刚才的话，用自己的话告诉搭档结果。出了问题，就说清卡在哪一步。'
+            '文件名、英文状态值和执行细节留在工作笺，搭档问到时再说。说完就停，不必接着问。'
+        )
         try:
             async with context._speech_lock:
                 messages = self._dialogue_messages(context, profile, history(), instruction,
-                                                   execution_result=evidence.as_dict())
+                                                   execution_facts=evidence.dialogue_facts())
                 verdict = await self._speak(context, messages, emit, turn_id=turn_id, attempt_id=attempt_id)
         except Exception as exc:
             await emit('character.verdict.failed', {**verdict_event, 'code': type(exc).__name__, 'message': str(exc)})

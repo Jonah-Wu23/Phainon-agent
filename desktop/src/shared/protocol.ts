@@ -32,9 +32,10 @@ export interface ConnectionSettings { dsh_exe: string; share_dialogue: boolean; 
 export type ProfilePatch = Partial<Omit<ConnectionProfile, 'api_key_set'>> & { api_key?: string };
 export type ConnectionTarget = 'dialogue' | 'execution';
 type Probe = { target?: ConnectionTarget; channel?: ConnectionChannel; dsh_exe?: string; profile?: ProfilePatch };
+export type LightPreference = 'timeline' | PhainonTimeline;
 export interface DesktopPreferences {
   gallery_dir: string; backdrops: Partial<Record<PhainonTimeline, string>>;
-  power_saver: boolean; theme: '' | 'okhema_daylight' | 'dawncloud_night' | 'khaslana_blaze';
+  power_saver: boolean; theme: LightPreference;
   motion: 'system' | 'reduce' | 'full'; ptt_key: 'off' | 'F8' | 'F9' | 'F10'; vad_threshold: number;
   voices_set: string[]; voice_provider: string; voice_available: boolean; voice_key_set: boolean; default_voice_set: boolean;
 }
@@ -139,7 +140,8 @@ interface Methods extends LibraryMethods {
   'library.theme.set': [{ character_id: string; theme: Record<string, string> | null }, StageAssets];
   'library.outfits.import': [{ character_id: string; path: string; outfit_id?: string }, string];
   'library.outfits.select': [StageRequest & { outfit_id: string }, StageAssets];
-  'library.avatar.bind': [{ character_id: string; path: string; emotion: string; crop?: [number, number, number, number] }, StageAssets];
+  'library.avatar.bind': [{ character_id: string; emotion: string; crop?: [number, number, number, number] } &
+    ({ path: string; image?: never } | { image: { name: string; base64: string }; path?: never }), StageAssets];
   'library.pixel.bind': [{ character_id: string; path: string }, StageAssets];
   'library.pet.bind': [{ character_id: string; path: string }, StageAssets];
   'conversation.list': [Record<string, never>, ConversationRef[]];

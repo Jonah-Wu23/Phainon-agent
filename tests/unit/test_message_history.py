@@ -3,7 +3,6 @@ from pathlib import Path
 import pytest
 
 from phainon_agent.backend.sidecar import Sidecar
-from phainon_agent.core.dialogue import AssistantReply, CharacterTurn
 from phainon_agent.storage.sqlite import SQLiteStore
 
 
@@ -17,12 +16,12 @@ async def test_reopen_preserves_expression_and_leaves_old_messages_unchanged(tmp
         app = Sidecar(store, events.append, tmp_path)
         opened = await app.dispatch('conversation.open', {'project_path': str(tmp_path)})
         cid = opened['conversation_id']
-        store.append_message(cid, legacy)
-        reply = CharacterTurn.model_validate({'speech': '路上小心。', 'embodiment': cue, 'delegation': None})
-        app.completed_replies['new'] = reply
+        store.append_message(cid, {**legacy, 'dialogue_json': '{"speech":"过期的结构化台词"}'})
         await app.emit(app.contexts[cid], 'character.completed', {
-            'message_id': 'new', 'text': '路上小心。', 'embodiment': cue,
+            'message_id': 'new', 'text': '路上小心。',
         })
+        assert 'embodiment' not in store.list_messages(cid)[-1]
+        await app.emit(app.contexts[cid], 'visual.3d.embodiment', {'message_id': 'new', **cue})
     with SQLiteStore(database) as store:
         reopened = await Sidecar(store, events.append, tmp_path).dispatch(
             'conversation.open', {'conversation_id': cid},
@@ -30,8 +29,7 @@ async def test_reopen_preserves_expression_and_leaves_old_messages_unchanged(tmp
         old, new = reopened['messages']
         history = store.dialogue_history(cid)
         assert history == [('assistant', old['text']), ('assistant', new['text'])]
-        assert isinstance(history[-1][1], AssistantReply)
-        assert CharacterTurn.model_validate_json(history[-1][1].dialogue_json) == reply
+        assert all(type(text) is str for _, text in history)
         assert 'dialogue_json' not in new and 'dialogue_json' not in events[0]['payload']
         assert old == legacy
         assert new['embodiment'] == cue

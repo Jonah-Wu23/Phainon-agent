@@ -2,7 +2,7 @@
   --paper: #f4efe3; --paper-deep: #eae2d0; --ink: #22303c; --ink-2: #55626e; --ink-3: #6e7781;
   --line: #d8cdb6; --blue: #3f7fb5; --link: #2f6492; --gold: #d4a12e; --gold-ink: #7a5a12;
   --paper-shade: #7b78b5; --ok: #466f39; --bad: #9c3b2f;
-  --bg-window: var(--paper); --bg-rail: var(--paper-deep); --bg-nav: var(--paper); --bg-panel: var(--paper); --bg-card: var(--paper-deep);
+  --bg-window: var(--paper); --bg-panel: var(--paper); --bg-card: var(--paper-deep);
   --text-primary: var(--ink); --text-secondary: var(--ink-2); --muted: var(--ink-2);
   --accent: var(--custom-accent, var(--blue)); --accent-soft: color-mix(in srgb, var(--accent) 12%, var(--paper)); --accent-ink: white;
   --gold-dawn: var(--custom-gold, var(--gold)); --gold-text: var(--gold-ink); --gold-soft: var(--paper-deep);
@@ -20,16 +20,14 @@
   --paper-shade: #9c88e0; --ok: #a9b86a; --bad: #ee7a62; --accent-ink: #282b3a;
   --send: var(--gold); --send-ink: #282b3a; color-scheme: dark;
 }
-.shell.easel-shell[data-timeline='pre34'] { --send: #2f6492; --send-ink: white; }
-.shell.easel-shell[data-timeline='v36_khaslana'] { --send: #e1c28a; --send-ink: #282b3a; }
 .shell.easel-shell[data-character-custom] { --send: var(--custom-accent, var(--link)); }
 
 .letter-paper { grid-area: paper; display: flex; flex-direction: column; min-width: 0; min-height: 0; position: relative; }
-.easel-shell .letter-topbar {
-  flex: none; min-height: 48px; padding: 0 var(--letter-right) 0 18px; gap: 19px; grid-template-columns: max-content minmax(0, 1fr) max-content;
-  z-index: 3; background: transparent;
+.letter-topbar {
+  display: grid; grid-template-columns: max-content minmax(0, 1fr) max-content; align-items: center;
+  position: relative; z-index: 3; flex: none; min-height: 48px; gap: 19px;
+  padding: 0 var(--letter-right) 0 18px; border-bottom: 1px solid var(--line);
 }
-.easel-shell .letter-topbar::after { display: none; }
 .letter-identity, .letter-topbar .top-actions { position: relative; min-width: 0; }
 .letter-topbar .top-actions { gap: 9px; }
 .letter-topbar .icon-button { padding: 4px; }
@@ -44,19 +42,15 @@
 .letter-project :is(.letter-project-name, .letter-conversation-title) { text-overflow: ellipsis; overflow: hidden; }
 .letter-project-name { min-width: 0; }
 .letter-conversation-title { flex: 1 1 0; min-width: 1em; }
-.letter-menu > .letter-narrow-sessions { display: none; }
 .letter-project-divider { flex: none; color: var(--ink-3); }
 .letter-name svg, .letter-project svg { flex: none; stroke-width: 1.4px; }
 .letter-topbar .connection { color: var(--ink-2); }
-.letter-topbar .connection i { width: 8px; height: 8px; border: 1px solid currentColor; background: transparent; }
+.letter-topbar .connection i { width: 8px; height: 8px; border: 1px solid currentColor; border-radius: 50%; flex: none; background: transparent; }
 .letter-topbar .connection.connected i { color: var(--ok); background: var(--ok); }
 .letter-menu { position: absolute; top: calc(100% + 13px); padding: 6px; min-width: 180px; z-index: 5; background: var(--paper); border: 1px solid var(--line); box-shadow: 0 8px 16px #14203219; }
 .letter-menu > button { display: flex; align-items: center; gap: 8px; width: 100%; border: 0; min-height: 34px; padding: 5px 8px; background: transparent; color: var(--ink); text-align: start; white-space: nowrap; }
 .letter-menu > button:hover { background: var(--paper-deep); }
 .letter-menu > p { padding: 7px 8px 1px; margin-top: 3px; border-top: 1px solid var(--line); color: var(--ink-2); font-size: 12px; }
-.letter-menu label { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 7px 8px 1px; margin-top: 3px; border-top: 1px solid var(--line); white-space: nowrap; }
-.letter-menu select { background: var(--paper-deep); color: inherit; padding: 3px; border: 1px solid var(--line); }
-.settings-menu { right: 0; }
 
 .easel-shell .conversation { position: relative; flex: 1; background: transparent; }
 .easel-shell .chat-scroll { scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
@@ -83,7 +77,7 @@
 .letter-date { position: relative; display: flex; align-items: center; gap: 8px; color: var(--ink-2); font-size: 12px; font-variant-numeric: tabular-nums; }
 .letter-date > span { position: relative; z-index: 1; background: var(--paper); }
 .letter-date::before { order: 1; width: 24px; height: 1px; content: ''; background: var(--line); }
-.easel-shell .message { position: relative; isolation: isolate; content-visibility: visible; contain-intrinsic-size: none; }
+.easel-shell .message { position: relative; isolation: isolate; }
 .transcript > .message::after { z-index: -1; }
 .easel-shell .message.character { display: grid; grid-template-columns: 44px minmax(0, 1fr); gap: 15px; align-items: start; }
 .easel-shell .message > .message-markdown { display: inline-block; width: fit-content; min-width: 0; max-width: min(100%, 545px); padding: 8px 13px; border-radius: 2px; }
@@ -177,8 +171,8 @@
   background: radial-gradient(ellipse at 80% 17%, #f8e6ac 0%, #e3c08000 55%), linear-gradient(169deg, #bbcad1 18%, #e8d4a4 58%, #a29368 75%, #c9af6e 100%);
   mask-image: linear-gradient(90deg, transparent, black var(--easel-fade));
 }
-.easel-shell[data-timeline='v36_khaslana'] .easel-empty { background: radial-gradient(ellipse at 75% 47%, #df9a56 0%, #ad603b00 55%), linear-gradient(168deg, #45415a 0%, #5c5064 46%, #795047 72%, #312e41 91%); }
-.easel-shell[data-timeline='default'] .easel-empty { background: radial-gradient(ellipse at 83% 15%, #fff6d343, transparent 54%), linear-gradient(146deg, var(--paper-deep) 10%, color-mix(in srgb, var(--paper) 84%, var(--shade)) 58%, color-mix(in srgb, var(--paper-deep) 86%, var(--accent))); }
+.easel-shell[data-paper='dark'] .easel[data-artwork-timeline='v36_khaslana'] .easel-empty { background: radial-gradient(ellipse at 75% 47%, #df9a56 0%, #ad603b00 55%), linear-gradient(168deg, #45415a 0%, #5c5064 46%, #795047 72%, #312e41 91%); }
+.easel[data-artwork-timeline='default'] .easel-empty { background: radial-gradient(ellipse at 83% 15%, #fff6d343, transparent 54%), linear-gradient(146deg, var(--paper-deep) 10%, color-mix(in srgb, var(--paper) 84%, var(--shade)) 58%, color-mix(in srgb, var(--paper-deep) 86%, var(--accent))); }
 .easel-label { position: absolute; right: 20px; bottom: 20px; z-index: 3; display: flex; align-items: center; gap: 7px; opacity: 0;
   max-width: min(450px, calc(100% - 56px)); background: color-mix(in srgb, var(--paper) 95%, transparent); color: var(--ink); padding: 5px 8px 5px 12px;
   border-radius: 2px; font: 600 14px/1.45 var(--font-source-han-serif-sc, serif); transition: opacity 150ms 1.2s; }
@@ -201,7 +195,10 @@
 @keyframes sweep-paper { from { transform: translateX(0); } to { transform: translateX(-100%); } }
 
 .session-backdrop { position: absolute; z-index: 5; inset: 0; border: 0; background: #1420323d; }
-.easel-shell .session-drawer { position: absolute; z-index: 6; inset: 0 auto 0 0; width: min(320px, 90vw); padding: 17px; animation: open-drawer .23s ease both; }
+.easel-shell .session-drawer {
+  position: absolute; z-index: 6; inset: 0 auto 0 0; width: min(320px, 90vw); padding: 17px;
+  background: var(--paper); border-inline-end: 1px solid var(--line); animation: open-drawer .23s ease both;
+}
 .session-drawer .recent-list { min-height: 0; overflow: auto; }
 .easel-shell .recent-list button { border: 0; border-bottom: 1px solid var(--line); border-radius: 0; }
 @keyframes open-drawer { from { transform: translateX(-100%); } to { transform: translateX(0); } }
@@ -216,7 +213,6 @@
     --letter-width: 100%; --letter-left: 16px; --letter-right: 16px; --easel-fade: 26px; --easel-bleed: 12px; }
   .easel-shell .letter-topbar { padding: 25px 15px 0; min-height: 74px; gap: 12px; }
   .letter-topbar :is(.letter-project-icon, .letter-project-name, .letter-project-divider, .letter-models, .connection > span) { display: none; }
-  .letter-menu > .letter-narrow-sessions { display: flex; }
   .easel-art { clip-path: inset(0 0 var(--easel-fade)); }
   .easel-edge { top: calc(100% + var(--easel-bleed)); left: 0; height: 100vw; transform: rotate(-90deg); transform-origin: top left; }
   .easel-empty { mask-image: linear-gradient(0deg, transparent, black var(--easel-fade)); }

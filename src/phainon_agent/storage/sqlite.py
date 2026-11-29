@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import Any, cast
 from uuid import uuid4
 
-from phainon_agent.core.dialogue import AssistantReply, MemoryDraft, MemoryScope
+from phainon_agent.core.dialogue import MemoryDraft, MemoryScope
 from phainon_agent.core.dialogue_context import MemoryContext, StoredMemory
 
 Document = dict[str, Any]
@@ -202,20 +202,33 @@ class SQLiteStore:
     def append_message(self, conversation_id: str, data: Document) -> int:
         return self._append("messages", conversation_id, data)
 
+    def set_message_embodiment(self, conversation_id: str, message_id: str, cue: Document) -> None:
+        with self._db:
+            self._db.execute(
+                "UPDATE messages SET data = json_set(data, '$.embodiment', json(?)) "
+                "WHERE conversation_id = ? AND json_extract(data, '$.message_id') = ?",
+                (_encode(cue), conversation_id, message_id),
+            )
+
     def list_messages(self, conversation_id: str) -> list[Document]:
         rows = self._message_rows(conversation_id)
         for row in rows:
             row.pop('dialogue_json', None)
         return rows
 
+    def recent_work_results(self, conversation_id: str) -> list[str]:
+        rows = self._db.execute(
+            "SELECT json_extract(data, '$.payload.work_result') FROM events "
+            "WHERE conversation_id = ? AND json_type(data, '$.payload.work_result') = 'text' "
+            "ORDER BY cursor DESC LIMIT 2", (conversation_id,),
+        ).fetchall()
+        return [row[0] for row in reversed(rows)]
+
     def dialogue_history(self, conversation_id: str) -> list[tuple[str, str]]:
-        history = []
-        for row in self._message_rows(conversation_id):
-            text = row['text']
-            if row['role'] == 'character' and 'dialogue_json' in row:
-                text = AssistantReply(text, row['dialogue_json'])
-            history.append(('assistant' if row['role'] == 'character' else row['role'], text))
-        return history
+        return [
+            ('assistant' if row['role'] == 'character' else row['role'], row['text'])
+            for row in self._message_rows(conversation_id)
+        ]
 
     def _message_rows(self, conversation_id: str) -> list[Document]:
         return self._list(

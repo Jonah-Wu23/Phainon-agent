@@ -6,14 +6,12 @@ from phainon_agent.backend.connections_dsh import DshLaunch, execution_driver, e
 from phainon_agent.backend.connections_http import list_standard_models, standard_dialogue
 from phainon_agent.backend.library import DshModel, list_dsh_models
 from phainon_agent.backend.settings import ApplicationSettings, ConnectionProfile
-from phainon_agent.core.dialogue import CharacterTurn, DialogueMessage, DialogueModel
+from phainon_agent.core.dialogue import DialogueMessage, DialogueModel
 from phainon_agent.drivers.dialogue.dsh_bridge import DshBridgeDialogueModel
 from phainon_agent.drivers.execution.dsh_sdk import DshSdkDriver
 from phainon_agent.storage.sqlite import SQLiteStore
 
 _PROBE_MESSAGES: tuple[DialogueMessage, ...] = (
-    ('system', 'Return one JSON object with speech as a short text, embodiment as '
-     '{"emotion":"neutral"}, delegation as null and memories as an empty array.'),
     ('user', 'Reply with OK.'),
 )
 
@@ -194,6 +192,6 @@ async def _test_reply(dialogue: DialogueModel) -> None:
         got_reply = False
         async with aclosing(dialogue.stream_reply(_PROBE_MESSAGES)) as stream:
             async for chunk in stream:
-                got_reply = isinstance(chunk, CharacterTurn) or got_reply
+                got_reply = bool(chunk.strip()) or got_reply
         if not got_reply:
-            raise RuntimeError('检测请求未收到完整结构化回复')
+            raise RuntimeError('检测请求没有收到文字回复')

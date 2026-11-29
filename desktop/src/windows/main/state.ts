@@ -17,6 +17,9 @@ export interface ToolRecord {
   detail?: unknown;
   exitCode?: number;
   ok?: boolean;
+  startedAt?: number;
+  completedAt?: number;
+  sandboxInterception?: { result?: unknown; detail?: unknown; exitCode?: number };
 }
 
 export interface Run {
@@ -37,7 +40,7 @@ export interface ChildWork { id: string; turnId: string; caption: string; ok?: b
 export interface ApprovalRecord extends Approval {
   turn_id: string;
   requestedAt: string;
-  resolution?: { outcome: ApprovalOutcome; timestamp: string; live: boolean };
+  resolution?: { outcome: ApprovalOutcome; timestamp: string; cursor: number; live: boolean };
 }
 export interface ConversationFailure { cursor: number; code?: string; message: string; sourceId?: string }
 export interface Conversation extends OpenConversation {
@@ -196,8 +199,11 @@ function updateConversation(current: Conversation, frame: SidecarEvent, historic
       return setRun(frame.payload.turn_id, { phase: 'cancelled' });
     case 'tool.started': {
       const { tool_call_id, turn_id, tool_name, category, summary, args } = frame.payload;
+      const previous = current.tools[tool_call_id];
       return { ...current, tools: { ...current.tools, [tool_call_id]: {
-        id: tool_call_id, turnId: turn_id, name: tool_name, category, summary, args, output: [],
+        id: tool_call_id, turnId: turn_id, name: tool_name, category, summary, args,
+        output: previous?.output ?? [], startedAt: frame.storage_cursor,
+        sandboxInterception: previous?.sandboxInterception,
       } } };
     }
     case 'tool.output': {
@@ -213,8 +219,12 @@ function updateConversation(current: Conversation, frame: SidecarEvent, historic
     case 'tool.completed': {
       const { tool_call_id, turn_id, ok, error_code, exit_code, result, diff_summary, raw_error } = frame.payload;
       const tool = current.tools[tool_call_id] ?? { id: tool_call_id, turnId: turn_id, name: '工具', summary: '工具结果', category: 'other', output: [] };
+      const sandboxInterception = !ok && !exit_code && error_code === 'FS_SANDBOX_DENIED'
+        ? { result, detail: raw_error, exitCode: exit_code }
+        : tool.sandboxInterception;
       return { ...current, tools: { ...current.tools, [tool_call_id]: {
         ...tool, ok, error: error_code, exitCode: exit_code, result, diff: diff_summary, detail: raw_error,
+        completedAt: frame.storage_cursor, sandboxInterception,
       } } };
     }
     case 'subagent.spawned': {
@@ -240,7 +250,7 @@ function updateConversation(current: Conversation, frame: SidecarEvent, historic
       const { [approval_id]: _, ...approvals } = current.approvals;
       const record = current.approvalRecords[approval_id];
       const approvalRecords = record ? { ...current.approvalRecords,
-        [approval_id]: { ...record, resolution: { outcome, timestamp: frame.timestamp, live: !historical } } }
+        [approval_id]: { ...record, resolution: { outcome, timestamp: frame.timestamp, cursor: frame.storage_cursor, live: !historical } } }
         : current.approvalRecords;
       return { ...current, approvals, approvalRecords };
     }

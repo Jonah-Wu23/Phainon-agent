@@ -14,7 +14,7 @@ export function Crest({ size = 28 }: { size?: number }) {
 }
 
 const stateLabel: Record<Run['phase'], string> = {
-  queued: '已排队', running: '执行中', completed: '已完成', failed: '执行异常', cancelled: '已取消', interrupted: '记录中断',
+  queued: '已排队', running: '执行中', completed: '已完成', failed: '执行失败', cancelled: '已取消', interrupted: '记录中断',
 };
 
 function renderDetail(value: unknown): string {
@@ -57,7 +57,72 @@ function FileChanges({ value }: { value: unknown }) {
   });
 }
 
-function ToolRow({ tool }: { tool: ToolRecord }) {
+function operationKey(tool: ToolRecord) {
+  const { args } = tool;
+  if (!args || typeof args !== 'object' || Array.isArray(args)) return;
+  // 原生提权重试额外携带授权方式和理由，其余参数必须一致。
+  const operation = Object.entries(args)
+    .filter(([key]) => key !== 'sandbox_permissions' && key !== 'justification')
+    .sort(([left], [right]) => left.localeCompare(right));
+  return JSON.stringify([tool.name, operation]);
+}
+
+function recoveredTools(tools: ToolRecord[], records: ApprovalRecord[]) {
+  const recovered = new Set<string>();
+  for (const { call_id, resolution } of records) {
+    if (resolution?.outcome !== 'allowed-once') continue;
+    const retry = tools.find(tool => tool.id === call_id);
+    if (!retry || !retry.ok || (retry.exitCode ?? 0) !== 0 || (retry.completedAt ?? 0) <= resolution.cursor) continue;
+    if (retry.sandboxInterception) {
+      recovered.add(retry.id);
+      continue;
+    }
+    const key = operationKey(retry);
+    const startedAt = retry.startedAt;
+    if (!key || startedAt === undefined) continue;
+    const denied = tools.filter(tool => !recovered.has(tool.id) && tool.ok === false && !tool.exitCode
+      && tool.error === 'FS_SANDBOX_DENIED' && (tool.completedAt ?? Infinity) < startedAt
+      && operationKey(tool) === key).at(-1);
+    if (denied) {
+      recovered.add(denied.id);
+      recovered.add(retry.id);
+    }
+  }
+  return recovered;
+}
+
+function pendingApprovalTools(tools: ToolRecord[], approvals: Approval[]) {
+  const pending = new Set<string>();
+  for (const { call_id } of approvals) {
+    const retry = tools.find(tool => tool.id === call_id);
+    if (!retry) continue;
+    const intercepted = retry.ok === false && !retry.exitCode && retry.error === 'FS_SANDBOX_DENIED';
+    if (intercepted) pending.add(retry.id);
+    if (retry.completedAt !== undefined || retry.startedAt === undefined) continue;
+    pending.add(retry.id);
+    const args = retry.args;
+    if (!args || typeof args !== 'object' || !('sandbox_permissions' in args)
+      || (args.sandbox_permissions !== 'workspace-write' && args.sandbox_permissions !== 'danger-full-access')) continue;
+    const key = operationKey(retry);
+    const startedAt = retry.startedAt;
+    if (!key) continue;
+    // 原生审批关联重试调用；重试前最近一次同操作必须确实被文件沙箱拦截。
+    const previous = tools.filter(tool => (tool.startedAt ?? Infinity) < startedAt && operationKey(tool) === key).at(-1);
+    if (previous?.ok === false && !previous.exitCode && previous.error === 'FS_SANDBOX_DENIED'
+      && (previous.completedAt ?? Infinity) < startedAt) pending.add(previous.id);
+  }
+  return pending;
+}
+
+function toolPresentation(conversation: Conversation, run: Run) {
+  const tools = Object.values(conversation.tools).filter(tool => tool.turnId === run.id);
+  const records = Object.values(conversation.approvalRecords).filter(record => record.turn_id === run.id);
+  const recovered = recoveredTools(tools, records);
+  const pending = pendingApprovalTools(tools, Object.values(conversation.approvals).filter(approval => approval.turn_id === run.id));
+  return { tools, recovered, pending };
+}
+
+function ToolRow({ tool, recovered, pending }: { tool: ToolRecord; recovered: boolean; pending: boolean }) {
   const [expanded, setExpanded] = useState(false);
   const Icon = tool.category === 'read' ? FileText : tool.category === 'write' ? FileCode2
     : tool.category === 'shell' ? Terminal : Cog;
@@ -69,12 +134,12 @@ function ToolRow({ tool }: { tool: ToolRecord }) {
       <span className={`tool-icon tone-${tool.category}`}><Icon size={14} /></span>
       <span className="tool-row-title"><strong>{tool.name}</strong><small>{tool.summary}</small></span>
       <span className="tool-indicators">
-        <span className={tool.ok === false ? 'status-error' : 'tool-state'}>
-          {tool.ok === false ? `DSH 调用异常${tool.error ? ` · ${tool.error}` : ''}` : tool.ok === true ? 'DSH 调用已返回' : 'DSH 调用进行中'}
-        </span>
-        {exitCode != null ? <span className={exitCode === 0 ? 'tool-state' : 'status-error'}>
-          {exitCode === 0 ? '命令成功' : `命令失败 · ${exitLabel}`}
-        </span> : null}
+        {recovered ? <span className="tool-state">{tool.ok ? '授权后完成' : '先前受限 · 已授权重试'}</span>
+          : pending ? <span className="tool-state">等待审批</span>
+          : tool.ok === false ? <span className="status-error">操作失败{tool.error ? ` · ${tool.error}` : ''}</span>
+          : exitCode ? <span className="status-error">命令失败 · {exitLabel}</span>
+          : <span className="tool-state">{tool.ok ? '已完成' : '进行中'}</span>}
+        {tool.ok === false && !recovered && !pending && exitCode ? <span className="status-error">退出码 {exitLabel}</span> : null}
       </span>
       <ChevronRight size={13} className="details-chevron" />
     </summary>
@@ -87,7 +152,14 @@ function ToolRow({ tool }: { tool: ToolRecord }) {
       </div></> : null}
       {terminal !== undefined ? <><h4>终端结果</h4><pre className="terminal-result" tabIndex={0}>{terminal}</pre></> : null}
       {exitCode != null ? <p>退出码 <code>{exitLabel}</code></p> : null}
-      {tool.detail != null ? <><h4>原始异常</h4><pre tabIndex={0}>{renderDetail(tool.detail)}</pre></> : null}
+      {(recovered || pending) && tool.error ? <p>先前拦截 · <code>{tool.error}</code></p> : null}
+      {tool.detail != null ? <><h4>{recovered || pending ? '先前拦截原文' : '原始错误'}</h4><pre tabIndex={0}>{renderDetail(tool.detail)}</pre></> : null}
+      {tool.sandboxInterception && tool.error !== 'FS_SANDBOX_DENIED' ? (
+        <details>
+          <summary>先前拦截原文 · FS_SANDBOX_DENIED</summary>
+          <pre tabIndex={0}>{renderDetail(tool.sandboxInterception)}</pre>
+        </details>
+      ) : null}
       {terminal === undefined && tool.result != null ? <><h4>工具结果</h4><pre tabIndex={0}>{textResult(tool.result) ?? renderDetail(tool.result)}</pre></> : null}
       {tool.diff != null ? <><h4>变更详情</h4><FileChanges value={tool.diff} /></> : null}
     </div> : null}
@@ -97,9 +169,12 @@ function ToolRow({ tool }: { tool: ToolRecord }) {
 export function WorkLetter({ run, conversation, open, retryVerdict, retryDisabled }: {
   run: Run; conversation: Conversation; open: () => void; retryVerdict: () => void; retryDisabled: boolean;
 }) {
-  const tools = Object.values(conversation.tools).filter(tool => tool.turnId === run.id);
+  const { tools, recovered, pending } = toolPresentation(conversation, run);
   const recent = tools.at(-1);
-  const failures = tools.filter(tool => tool.ok === false || (tool.exitCode != null && tool.exitCode !== 0));
+  const failures = tools.filter(tool => !recovered.has(tool.id) && !pending.has(tool.id)
+    && (tool.ok === false || (tool.exitCode ?? 0) !== 0));
+  const lastFailure = failures.at(-1);
+  const lastCode = lastFailure?.error ?? lastFailure?.exitCode;
   const counts = ([['read', '读取'], ['write', '修改'], ['shell', '命令']] as const).flatMap(([category, label]) => {
     const count = tools.filter(tool => tool.category === category).length;
     return count ? [label + ' ' + count] : [];
@@ -113,10 +188,10 @@ export function WorkLetter({ run, conversation, open, retryVerdict, retryDisable
     {counts.length ? <p>{counts.join(' · ')}</p> : null}
     {run.phase === 'running' && recent ? <p className="work-progress">{recent.summary || recent.name}</p> : null}
     {failures.length ? <button type="button" className="work-failure-link" onClick={open}>
-      <AlertTriangle size={13} aria-hidden="true" /> {failures.length} 项工具异常 · {failures.at(-1)?.error ?? failures.at(-1)?.exitCode} · 查看详细记录
+      <AlertTriangle size={13} aria-hidden="true" /> {failures.length} 项操作失败{lastCode != null ? ' · ' + lastCode : ''} · 查看详细记录
     </button> : null}
     {run.phase === 'failed' ? <button type="button" className="work-failure-link" onClick={open}>
-      <AlertTriangle size={13} aria-hidden="true" /> {run.error} · 查看原始异常
+      <AlertTriangle size={13} aria-hidden="true" /> {run.error} · 查看原始错误
     </button> : null}
     {run.phase === 'completed' && run.verdict === 'pending' ? <p role="status">白厄正在整理裁决</p> : null}
     {run.phase === 'completed' && run.verdict === 'failed' ? <button type="button" className="work-failure-link"
@@ -140,7 +215,7 @@ export function ApprovalReceipt({ record }: { record: ApprovalRecord }) {
 }
 
 export function Workbench({ conversation, run, close }: { conversation: Conversation; run: Run; close?: () => void }) {
-  const tools = Object.values(conversation.tools).filter(tool => tool.turnId === run.id);
+  const { tools, recovered, pending } = toolPresentation(conversation, run);
   const children = Object.values(conversation.children).filter(child => child.turnId === run.id);
   return <aside className="workbench" aria-label="细节纸 · 古代机械工作记录">
     <div className="workbench-heading">
@@ -152,10 +227,13 @@ export function Workbench({ conversation, run, close }: { conversation: Conversa
       <article className="run">
         <div className="run-title"><strong>{run.title}</strong><span className={`run-badge ${run.phase}`}>{stateLabel[run.phase]}</span></div>
         {run.error ? <div className="status-error"><code>{run.error}</code></div> : null}
-        {run.detail != null ? <details className="run-detail"><summary>查看原始异常</summary><pre>{renderDetail(run.detail)}</pre></details> : null}
+        {run.detail != null ? <details className="run-detail"><summary>查看原始错误</summary><pre>{renderDetail(run.detail)}</pre></details> : null}
         {run.assistant ? <div className="run-summary"><MessageMarkdown text={run.assistant} /></div> : null}
         {run.changedFiles?.length ? <ul className="changed-files">{run.changedFiles.map(path => <li key={path}><GitBranch size={12} /><code>{path}</code></li>)}</ul> : null}
-        <div className="tool-list">{tools.map(tool => <ToolRow key={tool.id} tool={tool} />)}</div>
+        <div className="tool-list">
+          {tools.map(tool => <ToolRow key={tool.id} tool={tool}
+            recovered={recovered.has(tool.id)} pending={pending.has(tool.id)} />)}
+        </div>
       </article>
       {children.length ? <section className="children-work" aria-label="子代理">
         <h3><Users size={14} /> 子代理</h3>
@@ -165,16 +243,28 @@ export function Workbench({ conversation, run, close }: { conversation: Conversa
   </aside>;
 }
 
+function displayApprovalReason({ reason, tool_name }: Approval) {
+  const autoReview = `Auto review denied tool "${tool_name}"`;
+  if (reason === autoReview) return '';
+  const prefix = [`${autoReview}: `, 'escalate sandbox to workspace-write: ', 'escalate sandbox to danger-full-access: ']
+    .find(prefix => reason?.startsWith(prefix));
+  return prefix ? reason?.slice(prefix.length) : reason;
+}
+
 export function ApprovalStrip({ approval, busy, choose }: {
   approval: Approval; busy: boolean; choose: (outcome: ApprovalOutcome) => void;
 }) {
+  const reason = displayApprovalReason(approval);
   return <section className="approval-strip" aria-label="操作审批">
     <div className="approval-crest"><Crest size={23} /></div>
     <div className="approval-copy">
       <strong>等待你的裁决 <small>{approval.tool_name}</small></strong>
       {approval.summary ? <p>{approval.summary}</p> : null}
       {approval.command_or_path ? <code>{approval.command_or_path}</code> : null}
-      {approval.reason ? <p>{approval.reason}</p> : null}
+      {reason ? <p>{reason}</p> : null}
+      {approval.reason && reason !== approval.reason ? <details>
+        <summary>查看原始审批理由</summary><p>{approval.reason}</p>
+      </details> : null}
     </div>
     <div className="approval-actions">
       <button className="button amber" disabled={busy} onClick={() => choose('allowed-once')}>允许一次</button>

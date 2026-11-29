@@ -7,8 +7,7 @@ import httpx
 from dotenv import dotenv_values
 from httpx_sse import aconnect_sse
 
-from phainon_agent.core.dialogue import CharacterTurn, DialogueMessage
-from phainon_agent.drivers.dialogue.structured import CharacterTurnStream
+from phainon_agent.core.dialogue import DialogueMessage
 
 
 class OpenAICompatibleDialogueModel:
@@ -56,18 +55,23 @@ class OpenAICompatibleDialogueModel:
             self.model = model
         return self._client
 
-    def _request_body(self, messages: Sequence[DialogueMessage]) -> dict[str, object]:
-        return {
+    def _request_body(
+        self, messages: Sequence[DialogueMessage], *, structured: bool = False,
+    ) -> dict[str, object]:
+        request: dict[str, object] = {
             'model': self.model,
             'messages': [{'role': role, 'content': text} for role, text in messages],
-            'response_format': {'type': 'json_object'},
             'stream': True,
         }
+        if structured:
+            request['response_format'] = {'type': 'json_object'}
+        return request
 
-    async def stream_reply(self, messages: Sequence[DialogueMessage]) -> AsyncIterator[str | CharacterTurn]:
+    async def stream_reply(
+        self, messages: Sequence[DialogueMessage], *, structured: bool = False,
+    ) -> AsyncIterator[str]:
         client = self._connect()
-        request = self._request_body(messages)
-        turn = CharacterTurnStream()
+        request = self._request_body(messages, structured=structured)
         stop = None
         async with aconnect_sse(client, 'POST', 'chat/completions', json=request) as source:
             if not source.response.is_success:
@@ -85,13 +89,10 @@ class OpenAICompatibleDialogueModel:
                 if choice['finish_reason'] is not None:
                     stop = choice['finish_reason']
                 chunk = choice['delta'].get('content')
-                if not chunk:
-                    continue
-                if delta := turn.feed(chunk):
-                    yield delta
+                if chunk:
+                    yield chunk
         if stop != 'stop':
             raise RuntimeError(f'角色对话未正常结束：finish_reason={stop!r}')
-        yield turn.finish()
 
     async def aclose(self) -> None:
         if self._client is not None:

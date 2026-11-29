@@ -1,10 +1,11 @@
 import { open } from '@tauri-apps/plugin-dialog';
 import { ArrowLeft, Cable, Film, Images, Mic, Palette, ScanLine, Settings2, Smartphone } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { errorText } from '../../shared/protocol';
 import type { PhainonTimeline, PreferencePatch, TimelineId } from '../../shared/protocol';
-import { artworkUrl, listPaintings } from './EaselArtwork';
-import type { Artwork } from './EaselArtwork';
+import { artworkUrl, decodeArtwork, frameCrop, listPaintings, NARROW_BLEED, NARROW_FADE } from './EaselArtwork';
+import type { Frame } from './EaselArtwork';
+import { paintEdge } from './EaselEdge';
 import { ConnectionSettingsPanel } from './connections';
 import type { CardSummary } from './library';
 import { inspectGallery, TIMELINE_TITLES } from './settings-state';
@@ -32,6 +33,7 @@ export function SettingsView({ firstPage, timeline, characterId, connected, conn
   const [page, setPage] = useState(firstPage);
   const dialog = useRef<HTMLDialogElement>(null);
   const content = useRef<HTMLDivElement>(null);
+  const [connectionFooter, setConnectionFooter] = useState<HTMLDivElement | null>(null);
   useEffect(() => { dialog.current?.showModal(); }, []);
   useEffect(() => { if (content.current) content.current.scrollTop = 0; }, [page]);
   const selected = PAGES[page];
@@ -39,7 +41,8 @@ export function SettingsView({ firstPage, timeline, characterId, connected, conn
   return <dialog className="preferences-sheet" ref={dialog} aria-labelledby="preferences-title" onCancel={event => {
     event.preventDefault(); close();
   }} onKeyDown={event => { if (event.key === 'Escape') event.stopPropagation(); }}>
-    <SettingsBanner timeline={timeline} galleryKey={desktop.galleryKey} />
+    <SettingsBanner timeline={timeline === 'default' || !desktop.settings || desktop.settings.theme === 'timeline'
+      ? timeline : desktop.settings.theme} galleryKey={desktop.galleryKey} />
     <header className="preferences-masthead">
       <button type="button" className="preferences-return" onClick={close} autoFocus><ArrowLeft size={16} />回到对话</button>
       <div className="preferences-masthead-title"><Settings2 size={17} aria-hidden="true" /><h1 id="preferences-title">设置</h1></div>
@@ -59,7 +62,7 @@ export function SettingsView({ firstPage, timeline, characterId, connected, conn
             {page === 'studio' ? <StudioPage current={role} preferences={desktop.settings} onSaved={desktop.setSettings}
               connected={connected} canStart={canStart} onStart={onCard} onTimeline={onTimeline} onAssets={onAssets} /> : null}
             {page === 'gallery' ? <GalleryPage desktop={desktop} /> : null}
-            {page === 'connections' ? connected ? <ConnectionSettingsPanel onSaved={onConnections} /> : <p>连接 Sidecar 后读取本机设置。</p> : null}
+            {page === 'connections' ? connected ? <ConnectionSettingsPanel onSaved={onConnections} footer={connectionFooter} /> : <p>连接 Sidecar 后读取本机设置。</p> : null}
             {page === 'voice' ? <><VoicePage desktop={desktop} /><VoiceBinding role={role} preferences={desktop.settings} onSaved={desktop.setSettings} active={connected} /></> : null}
             {page === 'remote' ? <RemotePage /> : null}
             {page === 'stage' ? <StagePage desktop={desktop} /> : null}
@@ -67,29 +70,58 @@ export function SettingsView({ firstPage, timeline, characterId, connected, conn
         </section>
       </div>
     </div>
+    {page === 'connections' && connected ? <div className="preferences-connection-footer" ref={setConnectionFooter} /> : null}
   </dialog>;
 }
 
 function SettingsBanner({ timeline, galleryKey }: { timeline: TimelineId; galleryKey: string }) {
-  const [art, setArt] = useState<Artwork>();
+  const [frame, setFrame] = useState<Frame>();
   const [error, setError] = useState('');
+  const picture = useRef<HTMLDivElement>(null);
+  const artImage = useRef<HTMLImageElement>(null);
+  const artEdge = useRef<HTMLCanvasElement>(null);
   useEffect(() => {
-    setArt(undefined); setError('');
+    setFrame(undefined); setError('');
     if (timeline === 'default') return;
     let active = true;
-    void listPaintings(!!galleryKey).then(select => {
-      if (!active) return;
-      const first = select(timeline, 'strip')[0];
-      if (first) setArt(first);
-    }, cause => { if (active) setError(errorText(cause)); });
+    void (async () => {
+      const select = await listPaintings(!!galleryKey);
+      const list = select(timeline, 'strip');
+      const art = list[0];
+      if (!active || !art) return;
+      try {
+        const image = await decodeArtwork(art);
+        if (active) setFrame({ art, image, timeline, index: 0, count: list.length });
+      } catch (cause) {
+        if (active) setError('官图未能打开：' + art.file + ' · ' + errorText(cause));
+      }
+    })().catch(cause => { if (active) setError(errorText(cause)); });
     return () => { active = false; };
   }, [timeline, galleryKey]);
-  return <div className="preferences-banner" data-timeline={timeline}>
-    {art ? <img key={art.file + galleryKey} src={artworkUrl(art.file)} alt={art.title} style={{ objectPosition:
-      ((art.stripX ?? art.fx) * 100) + '% ' + ((art.stripY ?? art.fy) * 100) + '%' }} onError={event => {
-      setError('官图未能打开：' + art.file + ' · ' + event.type); setArt(undefined);
-    }} /> : null}
-    {error ? <p className="preferences-art-note" role="status">{error}</p> : art ? <p className="preferences-art-note">{art.title}</p> : null}
+  useLayoutEffect(() => {
+    const box = picture.current, image = artImage.current, edge = artEdge.current;
+    if (!frame || !box || !image || !edge) return;
+    function draw(box: HTMLDivElement, image: HTMLImageElement, edge: HTMLCanvasElement, frame: Frame) {
+      const w = box.clientWidth, h = box.clientHeight;
+      if (!w || !h) return;
+      const crop = frameCrop(frame, w, h, true);
+      Object.assign(image.style, { left: crop.x + 'px', top: crop.y + 'px', width: crop.width + 'px', height: crop.height + 'px' });
+      paintEdge(edge, frame, crop, w, h, true);
+    }
+    draw(box, image, edge, frame);
+    const observer = new ResizeObserver(() => draw(box, image, edge, frame));
+    observer.observe(box);
+    return () => observer.disconnect();
+  }, [frame]);
+  return <div className="preferences-banner" data-timeline={timeline}
+    style={{ '--banner-fade': NARROW_FADE + 'px', '--banner-bleed': NARROW_BLEED + 'px' } as React.CSSProperties}>
+    <div className="preferences-banner-picture" ref={picture}>
+      {frame ? <>
+        <div className="preferences-banner-art"><img ref={artImage} src={frame.image.src} crossOrigin="anonymous" alt={frame.art.title} draggable={false} /></div>
+        <canvas ref={artEdge} className="preferences-banner-edge" aria-hidden="true" />
+      </> : <div className="preferences-banner-empty" aria-hidden="true" />}
+    </div>
+    {error ? <p className="preferences-art-note" role="status">{error}</p> : frame ? <p className="preferences-art-note">{frame.art.title}</p> : null}
   </div>;
 }
 
@@ -184,9 +216,14 @@ function StagePage({ desktop }: { desktop: DesktopState }) {
       <legend>画架与信纸</legend>
       <label className="preferences-check"><input type="checkbox" checked={settings?.power_saver ?? false} onChange={event => void save({ power_saver: event.target.checked })} />省电</label>
       <p>开启后暂停官图自动轮换，仍可手动换画。</p>
-      <label>默认光线<select value={settings?.theme ?? ''} onChange={event => void save({ theme: event.target.value as NonNullable<typeof settings>['theme'] })}>
-        <option value="">跟随角色时间线</option><option value="okhema_daylight">圣城晴昼</option><option value="dawncloud_night">永夜逐火</option><option value="khaslana_blaze">炽阳破晓</option>
-      </select></label>
+      <label>
+        默认光线
+        <select value={settings?.theme ?? 'timeline'} onChange={event => void save({ theme: event.target.value as NonNullable<typeof settings>['theme'] })}>
+          <option value="timeline">跟随时间线</option>
+          <option value="pre34">3.4 前 · 正午麦田</option>
+          <option value="v36_khaslana">3.4 后 · 重逢的黎明</option>
+        </select>
+      </label>
       <label>减少动态效果<select value={settings?.motion ?? 'system'} onChange={event => void save({ motion: event.target.value as NonNullable<typeof settings>['motion'] })}>
         <option value="system">跟随系统</option><option value="reduce">始终减少</option><option value="full">保留画架转场</option>
       </select></label>{status}

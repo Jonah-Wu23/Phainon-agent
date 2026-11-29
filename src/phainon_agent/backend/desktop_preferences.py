@@ -12,11 +12,23 @@ class DesktopPreferences(BaseModel):
     gallery_dir: str = ''
     backdrops: dict[Literal['pre34', 'v36_khaslana'], str] = Field(default_factory=dict)
     power_saver: bool = False
-    theme: Literal['', 'okhema_daylight', 'dawncloud_night', 'khaslana_blaze'] = ''
+    theme: Literal['timeline', 'pre34', 'v36_khaslana'] = 'timeline'
     motion: Literal['system', 'reduce', 'full'] = 'system'
     ptt_key: Literal['off', 'F8', 'F9', 'F10'] = 'off'
     vad_threshold: float = Field(default=0.45, ge=0.15, le=0.85)
     voices: dict[str, SecretStr] = Field(default_factory=dict)
+
+    @field_validator('theme', mode='before')
+    @classmethod
+    def migrate_theme(cls, value: object) -> object:
+        match value:
+            case '':
+                return 'timeline'
+            case 'okhema_daylight':
+                return 'pre34'
+            case 'dawncloud_night' | 'khaslana_blaze':
+                return 'v36_khaslana'
+        return value
 
     @field_validator('backdrops')
     @classmethod

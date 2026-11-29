@@ -1,4 +1,3 @@
-import json
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime
@@ -8,7 +7,6 @@ from typing import Protocol, TypedDict
 from phainon_agent.characters.phainon_loader import PhainonProfile, WorldbookEntry
 from phainon_agent.characters.worldbook_keys import entry_matches
 from phainon_agent.core.dialogue import DialogueMessage, MemoryDraft, MemoryScope
-from phainon_agent.core.execution import PermissionPreset
 
 @dataclass(frozen=True, slots=True)
 class MemoryContext:
@@ -30,6 +28,8 @@ class StoredMemory(TypedDict):
 
 
 class MemoryStore(Protocol):
+    def recent_work_results(self, conversation_id: str) -> list[str]: ...
+
     def save_memories(
         self, context: MemoryContext, drafts: Sequence[MemoryDraft], *,
         conversation_id: str, message_id: str,
@@ -88,18 +88,18 @@ def _memory_records(store: MemoryStore | None, context: MemoryContext) -> list[d
 
 def context_message(
     profile: PhainonProfile, history: Sequence[DialogueMessage], memory_context: MemoryContext,
-    preset: PermissionPreset, store: MemoryStore | None,
+    store: MemoryStore | None, *, conversation_id: str | None = None,
 ) -> str:
-    project = memory_context.project.resolve()
-    context = {
-        'runtime': {
-            'project_name': project.name or project.anchor,
-            'workspace': str(project),
-            'local_datetime': datetime.now().astimezone().isoformat(timespec='seconds'),
-            'permission_preset': preset,
-        },
-        'worldbook': _worldbook(profile, history) if profile.character_id == 'phainon' else [],
-        'memory': _memory_records(store, memory_context),
-    }
-    return ('此刻的工作区、相关见闻和你记得的事：\n'
-            + json.dumps(context, ensure_ascii=False))
+    now = datetime.now().astimezone()
+    project = memory_context.project.resolve().name or '当前项目'
+    parts = [f'你们正在聊的项目是「{project}」。当地时间是{now:%Y年%m月%d日 %H:%M}。']
+    if store is not None and conversation_id is not None:
+        if results := store.recent_work_results(conversation_id):
+            parts.append('最近的工作笺，从早到晚：' + ''.join(results))
+    if profile.character_id == 'phainon':
+        for entry in _worldbook(profile, history):
+            parts.append(f"{entry['title']}：{entry['content']}")
+    memories = _memory_records(store, memory_context)
+    if memories:
+        parts.append('你还记得：' + '\n'.join(row['content'] for row in memories))
+    return '\n'.join(parts)

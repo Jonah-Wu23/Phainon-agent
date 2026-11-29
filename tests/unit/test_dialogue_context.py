@@ -68,25 +68,25 @@ def test_execution_record_follows_dialogue_and_leaves_phi_last(tmp_path: Path) -
     context = ConversationContext('work', ProjectRef(tmp_path))
     profile = load_phainon(context.timeline_id)
     history = [('user', '北门排在哪天？'), ('assistant', '我看看。')]
-    for result in (None, {'details': {'summary': '北门：周四'}}):
-        messages = orch._dialogue_messages(context, profile, history, '接着聊。', execution_result=result)
+    for facts in (None, '北门：周四'):
+        messages = orch._dialogue_messages(context, profile, history, '接着聊。', execution_facts=facts)
         assert messages[1:-1] == history
         role, tail = messages[-1]
         assert role == 'system'
         assert isinstance(tail, SystemTail)
         assert tail.phi == profile.post_history_instructions
         assert tail == f'{tail.instruction}\n\n{tail.phi}'
-        if result is None:
+        if facts is None:
             assert tail.instruction == '接着聊。'
         else:
             record, directive = tail.instruction.split('\n\n')
-            assert record.startswith('古代机械刚带回的工作记录：\n')
-            assert json.loads(record.split('\n', 1)[1]) == result
+            assert record == f'执行事实：\n{facts}'
+            assert '"details"' not in record and 'phainon.execution-evidence' not in record
             assert directive == '接着聊。'
             projected = subscription_messages('deepseek-account', messages)
             assert projected[1:3] == [{'role': role, 'content': text} for role, text in history]
             assert projected[-2]['role'] == 'user'
-            assert result['details']['summary'] not in projected[-2]['content']
+            assert facts not in projected[-2]['content']
             assert projected[-1] == {'role': 'system', 'content': f'{messages[0][1]}\n\n{tail}'}
 
 
@@ -99,27 +99,23 @@ def test_worldbook_selection_and_live_runtime_context_use_real_assets(tmp_path: 
     context = MemoryContext('phainon', early.timeline_id, tmp_path)
 
     def data(profile, history, memory_context=context):
-        prompt = context_message(profile, history, memory_context, 'auto', None)
-        return json.loads(prompt.split('\n', 1)[1])
+        return context_message(profile, history, memory_context, None)
 
     history = [('user', ' / '.join(public.keys)), ('assistant', '我听见了。'), ('user', query)]
     captured = data(early, history)
-    assert public.title in {entry['title'] for entry in captured['worldbook']}
-    assert truth.title not in {entry['title'] for entry in captured['worldbook']}
-    assert truth.title in {entry['title'] for entry in data(
-        later, [('user', query)], MemoryContext('phainon', later.timeline_id, tmp_path),
-    )['worldbook']}
-    assert public.title not in {entry['title'] for entry in data(
-        early, [('user', ' / '.join(public.keys)), *[('user', '。')] * 8],
-    )['worldbook']}
-    every_key = ' '.join(key for book in later.worldbooks for entry in book.entries for key in entry.keys)
-    capped = data(later, [('user', every_key)], MemoryContext('phainon', later.timeline_id, tmp_path))
-    assert len(capped['worldbook']) <= 5
-    assert sum(len(row['title']) + len(row['content']) for row in capped['worldbook']) <= 1800
-    scene = captured['runtime']
-    assert scene['project_name'] == tmp_path.name and Path(scene['workspace']) == tmp_path
-    assert 'mode' not in scene and scene['permission_preset'] == 'auto'
-    assert datetime.fromisoformat(scene['local_datetime']).utcoffset() == datetime.now().astimezone().utcoffset()
+    assert public.content in captured and truth.title not in captured
+    later_context = MemoryContext('phainon', later.timeline_id, tmp_path)
+    assert truth.content in data(later, [('user', query)], later_context)
+    assert public.title not in data(early, [('user', ' / '.join(public.keys)), *[('user', '。')] * 8])
+    entries = [entry for book in later.worldbooks for entry in book.entries]
+    every_key = ' '.join(key for entry in entries for key in entry.keys)
+    capped = data(later, [('user', every_key)], later_context)
+    selected = [entry for entry in entries if f'{entry.title}：{entry.content}' in capped]
+    assert 0 < len(selected) <= 5
+    assert sum(len(entry.title) + len(entry.content) for entry in selected) <= 1800
+    assert tmp_path.name in captured and str(tmp_path) not in captured
+    assert 'permission_preset' not in captured and 'workspace' not in captured
+    assert datetime.now().astimezone().strftime('%Y年%m月%d日') in captured
 
 
 def _imported_worldbook(entries, *, scan_depth=2):

@@ -1,3 +1,5 @@
+from base64 import b64decode
+from binascii import Error as Base64Error
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Any, NotRequired, TypedDict
@@ -16,10 +18,13 @@ from phainon_agent.characters.card_profile import (
 )
 from phainon_agent.characters.mmd_assets import import_outfit
 from phainon_agent.characters.phainon_loader import PhainonProfile, load_phainon
-from phainon_agent.characters.stage_assets import install_avatar, install_pack, outfit_assets, scan_stage
+from phainon_agent.characters.stage_assets import (
+    _IMAGE_SUFFIXES, install_avatar, install_pack, outfit_assets, scan_stage,
+)
 from phainon_agent.core.execution import ExecutionDriver
 
 _CARD_SUFFIXES = (".png", ".json")
+_MAX_AVATAR_BYTES = 16 * 1024 * 1024
 
 
 class CardSummary(TypedDict):
@@ -192,6 +197,34 @@ class CharacterLibrary:
         install_avatar(source, relative_asset(bundle, f"{relative}/{emotion}"), crop)
         self._set_bindings(bundle, {"avatar_binding": {"emotion_pack": relative}})
         return self.stage_assets(character_id)
+
+    def bind_avatar_upload(
+        self, character_id: str, emotion: str, image: dict[str, Any],
+        *, crop: tuple[int, int, int, int] | None = None,
+    ) -> dict[str, Any]:
+        name, encoded = image.get("name"), image.get("base64")
+        if not isinstance(name, str) or not isinstance(encoded, str):
+            raise ValueError("头像图片需要文件名和图片内容。")
+        suffix = Path(name).suffix.lower()
+        if suffix not in _IMAGE_SUFFIXES:
+            raise ValueError("不支持此头像图片格式。请选择 PNG、JPG、WebP 或 GIF。")
+        too_large = "头像图片不能大于 16 MiB。"
+        if len(encoded) > 4 * ((_MAX_AVATAR_BYTES + 2) // 3):
+            raise ValueError(too_large)
+        try:
+            data = b64decode(encoded, validate=True)
+        except (Base64Error, ValueError) as cause:
+            raise ValueError("头像图片内容无法解码。") from cause
+        if len(data) > _MAX_AVATAR_BYTES:
+            raise ValueError(too_large)
+        if not data:
+            raise ValueError("头像图片为空。")
+        bundle = self._editable_bundle(character_id)
+        bundle.mkdir(parents=True, exist_ok=True)
+        with TemporaryDirectory(prefix=".avatar-upload-", dir=bundle) as temporary:
+            source = Path(temporary) / ("source" + suffix)
+            source.write_bytes(data)
+            return self.bind_avatar(character_id, emotion, source, crop=crop)
 
     def stage_assets(self, character_id: str = "phainon", timeline_id: str | None = None) -> dict[str, Any]:
         profile = self.resolve_character(character_id, timeline_id)

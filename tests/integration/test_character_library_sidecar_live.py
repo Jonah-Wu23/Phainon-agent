@@ -10,7 +10,7 @@ from urllib.parse import unquote, urlsplit
 from zipfile import ZipFile
 
 import pytest
-from PIL import Image
+from PIL import Image, ImageOps
 from pymeshio.pmx import reader
 
 from phainon_agent.backend.sidecar import Sidecar
@@ -129,6 +129,38 @@ def verify_package(state, stage, key, directory, manifest_name):
         check(installed_asset(state, url).read_bytes() == (directory / file).read_bytes(),
               f'{key} 图片内容有变化')
     return len(pairs)
+
+
+async def test_uploaded_avatar_crop_through_restarted_sidecar():
+    avatar = source('AVATAR')
+    raw = avatar.read_bytes()
+    upload = {'name': avatar.name, 'base64': base64.b64encode(raw).decode('ascii')}
+    with Image.open(avatar) as image:
+        oriented = ImageOps.exif_transpose(image).convert('RGBA')
+    side = min(oriented.size) // 2
+    x, y = oriented.width // 5, oriented.height // 5
+    crop = (x, y, x + side, y + side)
+    expected = oriented.crop(crop)
+    ARTIFACTS.mkdir(parents=True, exist_ok=True)
+    with TemporaryDirectory(prefix='avatar-upload-', dir=ARTIFACTS) as temporary:
+        state = Path(temporary).resolve()
+        role = {'character_id': 'phainon', 'timeline_id': 'pre34'}
+        params = {'character_id': 'phainon', 'emotion': 'neutral'}
+        async with sidecar(state) as call:
+            before = await call('library.stage.assets', **role)
+            await call('library.avatar.bind', **params, path=str(avatar), image=upload,
+                       expected_error=('ValueError', '请选择一个头像图片来源'))
+            check(await call('library.stage.assets', **role) == before, '拒绝后头像绑定有变化')
+            await call('library.avatar.bind', **params, image=upload, crop=crop)
+            stage = await call('library.stage.assets', **role)
+        async with sidecar(state) as call:
+            check(await call('library.stage.assets', **role) == stage, '重启后上传的头像绑定有变化')
+        emotion = stage['avatar']['emotions']['neutral']
+        check(installed_asset(state, emotion['url']).read_bytes() == raw, '头像原图内容有变化')
+        for size in (44, 96):
+            with Image.open(installed_asset(state, emotion[f'preview_{size}_url'])) as preview:
+                pixels = ImageOps.fit(expected, (size, size), Image.Resampling.LANCZOS).tobytes()
+                check(preview.size == (size, size) and preview.tobytes() == pixels, '头像裁切或预览不符')
 
 
 async def test_library_roundtrip_through_restarted_sidecar():

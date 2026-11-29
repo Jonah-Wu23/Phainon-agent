@@ -1,7 +1,7 @@
-import { Fragment, useEffect, useLayoutEffect, useReducer, useRef, useState } from 'react';
-import type { CSSProperties, FormEvent, KeyboardEvent, ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useReducer, useRef, useState } from 'react';
+import type { CSSProperties, ReactNode } from 'react';
 import { open } from '@tauri-apps/plugin-dialog';
-import { ArrowUp, Check, ChevronDown, CircleAlert, CircuitBoard, Folder, FolderOpen, Plus, Settings2, Shield, Square, X } from 'lucide-react';
+import { Check, ChevronDown, CircleAlert, CircuitBoard, Folder, FolderOpen, Plus, Settings2, Shield, X } from 'lucide-react';
 import {
   errorText, onSidecarEvent, onSidecarStatus, request, sidecarStatus,
 } from '../../shared/protocol';
@@ -11,26 +11,21 @@ import { SettingsView } from './Settings';
 import type { SettingsPageId } from './Settings';
 import { useDesktopPreferences } from './settings-state';
 import type { CardSummary } from './library';
-import { MessageMarkdown } from './markdown';
-import { ApprovalReceipt, ApprovalStrip, DiagnosticCard, Workbench, WorkLetter } from './panels';
+import { LetterTranscript } from './LetterTranscript';
+import { DiagnosticCard, Workbench } from './panels';
 import { Easel } from './Easel';
 import { useEaselPaper } from './EaselPaper';
-import { LetterDate, LetterSession, useLetterSignals } from './EaselLetters';
-import { CharacterAvatar, StageStatus, useStageAssets } from './stage';
+import { LetterSession, useLetterSignals } from './EaselLetters';
+import { StageStatus, useStageAssets } from './stage';
 import { initialState, reducer } from './state';
-import { VoiceControls } from './voice';
+import { LetterComposer, PERMISSIONS } from './LetterComposer';
 
 const TIMELINES: Record<PhainonTimeline, { title: string; era: string }> = {
   pre34: { title: '正午麦田', era: '3.4 前' },
   v36_khaslana: { title: '重逢的黎明', era: '3.4 后' },
 };
 
-const PERMISSIONS: Record<PermissionPreset, string> = {
-  'read-only': '仅可查看', 'workspace-write': '工作区内修改', 'danger-full-access': '完全权限', auto: '自动审查',
-};
 
-const THEMES = { okhema_daylight: '圣城晴昼', dawncloud_night: '永夜逐火', khaslana_blaze: '炽阳破晓' } as const;
-type Theme = keyof typeof THEMES;
 type Confirmation = { kind: 'permission'; preset: 'auto' | 'danger-full-access' } | { kind: 'repair'; diagnostic: WorkspaceDiagnostic };
 const INSPECTORS = { models: '执行模型目录' } as const;
 type Inspector = keyof typeof INSPECTORS;
@@ -73,7 +68,11 @@ export function App() {
   const [error, setError] = useState<string>();
   const chat = useRef<HTMLDivElement>(null);
   const followChat = useRef(true);
-  const paper = useEaselPaper(() => { followChat.current = true; });
+  const isConnected = state.status?.connected === true;
+  const desktop = useDesktopPreferences(isConnected);
+  const paper = useEaselPaper(() => {
+    followChat.current = true;
+  }, desktop.settings?.theme ?? 'timeline');
   const { id: activeId, timeline: activeTimeline } = paper.shown;
   const { draft, setDraft } = paper;
   const conversation = activeId ? state.conversations[activeId] : undefined;
@@ -84,7 +83,6 @@ export function App() {
   const conversationTitle = conversation?.messages.find(message => message.role === 'user' && message.text.trim())?.text.trim().split(/\r?\n/, 1)[0]
     ?? (conversation ? '新会话' : '会话');
   const activeProjectName = conversation ? projectName(conversation.project_path) : undefined;
-  const hasDraft = draft.trim().length > 0;
   const runs = Object.values(conversation?.runs ?? {});
   const activeRun = runs.find(run => run.phase === 'running');
   const openRun = detailRun?.conversationId === activeId && detailRun ? conversation?.runs[detailRun.turnId] : undefined;
@@ -94,23 +92,18 @@ export function App() {
   const approvals = Object.values(conversation?.approvals ?? {});
   const firstApprovalId = approvals[0]?.approval_id;
   const diagnostics = Object.values(conversation?.diagnostics ?? {});
-  const isConnected = state.status?.connected === true;
-  const desktop = useDesktopPreferences(isConnected);
-  const theme = desktop.settings?.theme || undefined;
   const preStage = useStageAssets('phainon', 'pre34', isConnected, assetsRevision);
   const postStage = useStageAssets('phainon', 'v36_khaslana', isConnected, assetsRevision);
   const customStage = useStageAssets(characterId, 'default', isConnected && activeTimeline === 'default', assetsRevision);
   const stage = activeTimeline === 'pre34' ? preStage : activeTimeline === 'v36_khaslana' ? postStage : customStage;
-  const stageTheme = stage?.assets?.theme_id;
-  const resolvedTheme = theme ?? (stageTheme && Object.hasOwn(THEMES, stageTheme) ? stageTheme as Theme : 'okhema_daylight');
-  const characterTheme = characterId === 'phainon' || theme ? undefined : stage?.assets?.theme;
-  const colors = characterTheme ? { '--custom-accent': characterTheme.accent, '--custom-gold': characterTheme.accent_2,
-    '--custom-shade': characterTheme.shade } as CSSProperties : undefined;
-  const paperDark = theme ? theme !== 'okhema_daylight' : characterTheme?.base === 'dark' || activeTimeline === 'v36_khaslana';
+  const characterTheme = characterId === 'phainon' ? undefined : stage?.assets?.theme;
+  const colors = characterTheme ? {
+    '--custom-accent': characterTheme.accent,
+    '--custom-gold': characterTheme.accent_2,
+    '--custom-shade': characterTheme.shade,
+  } as CSSProperties : undefined;
+  const paperDark = paper.light === 'v36_khaslana' || characterTheme?.base === 'dark';
   const signals = useLetterSignals(activeId, approvals);
-  const latestCharacter = conversation?.messages.filter(message => message.role === 'character').at(-1)?.message_id;
-  const stream = conversation?.characterStream;
-  const streamingMessage = isConnected && stream?.streamId === conversation?.event_stream_id ? stream?.messageId : undefined;
 
   function nameOf(row?: ConversationRef) {
     const id = row?.character_id ?? 'phainon';
@@ -286,15 +279,24 @@ export function App() {
     });
   }
 
-  function onSubmit(event: FormEvent<HTMLFormElement>) { event.preventDefault(); send(); }
-  function onKey(event: KeyboardEvent<HTMLTextAreaElement>) {
-    if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); send(); }
-  }
 
   const boundModel = conversation?.engine_session?.model ?? conversation?.model_override;
+  function openRunDetails(turnId: string) {
+    if (!activeId) return;
+    setInspector(undefined);
+    setDetailRun({ conversationId: activeId, turnId });
+  }
+
+  function retryVerdict(turnId: string) {
+    if (!activeId) return;
+    void act(turnId, async () => {
+      await request('conversation.verdict.retry', { conversation_id: activeId, turn_id: turnId });
+    });
+  }
+
   function openFailure() {
     const failed = runs.filter(run => run.phase === 'failed').at(-1);
-    if (failed && activeId) { setInspector(undefined); setDetailRun({ conversationId: activeId, turnId: failed.id }); }
+    if (failed && activeId) openRunDetails(failed.id);
     else {
       const target = chat.current?.querySelectorAll<HTMLDetailsElement>('.letter-failure').item((conversation?.letterFailures.length ?? 0) - 1);
       if (target) { target.open = true; target.querySelector('summary')?.focus(); }
@@ -314,34 +316,7 @@ export function App() {
     window.addEventListener('keydown', onShortcut);
     return () => window.removeEventListener('keydown', onShortcut);
   }, []);
-  function workLetters(messageId?: string) {
-    if (!conversation) return null;
-    const matching = runs.filter(run => run.sourceMessageId === messageId
-      || (!messageId && !conversation.messages.some(message => message.message_id === run.sourceMessageId)));
-    return matching.length ? <section className="work-letters" aria-label="会话工作笺">
-      {matching.map(run => <Fragment key={run.id}>
-        <WorkLetter run={run} conversation={conversation} retryDisabled={!isConnected || !!activeRun || !!streamingMessage || busy.has(run.id)}
-          retryVerdict={() => void act(run.id, async () => { await request('conversation.verdict.retry', { conversation_id: conversation.conversation_id, turn_id: run.id }); })} open={() => {
-          setInspector(undefined);
-          setDetailRun({ conversationId: conversation.conversation_id, turnId: run.id });
-        }} />
-        {directReceipt?.turnId === run.id ? <p className="steer-receipt" role="status">已补充给古代机械 · {directReceipt.text}</p> : null}
-        {Object.values(conversation.approvalRecords).filter(record => record.turn_id === run.id).map(record => {
-          const id = record.approval_id;
-          return record.resolution ? <ApprovalReceipt key={id} record={record} />
-            : conversation.approvals[id] ? <div key={id} id={'letter-approval-' + id}><ApprovalStrip approval={record}
-              busy={!isConnected || busy.has(id)} choose={outcome => resolveApproval(id, outcome)} /></div> : null;
-        })}
-      </Fragment>)}
-    </section> : null;
-  }
-  function failureLetters(messageId?: string) {
-    return conversation?.letterFailures.filter(failure => failure.sourceId === messageId).map(failure =>
-      <details className="letter-failure" key={failure.cursor}>
-        <summary><CircleAlert size={14} />{failure.code ?? '对话异常'}<small>查看诊断</small></summary>
-        <pre tabIndex={0}>{failure.message}</pre>
-      </details>);
-  }
+
   const recentRows = recent.map(row => {
     const preview = state.conversations[row.conversation_id]?.messages.find(message => message.role === 'user' && message.text.trim())?.text.trim().slice(0, 24);
     const name = row.timeline_id === 'default' ? nameOf(row) : TIMELINES[row.timeline_id].title;
@@ -361,12 +336,13 @@ export function App() {
   }
   const toggleMenu = (menu: typeof sideMenu) => setSideMenu(current => current === menu ? undefined : menu);
   const connectionError = state.status?.error?.message;
-  return <div className="shell easel-shell" data-timeline={activeTimeline} data-theme={resolvedTheme} data-paper={paperDark ? 'dark' : 'light'}
+  const connectionLabel = state.status === null ? '正在连接' : isConnected ? '已连接' : '未连接';
+  return <div className="shell easel-shell" data-timeline={activeTimeline} data-paper={paperDark ? 'dark' : 'light'}
     data-character-custom={characterTheme ? 'true' : undefined} data-motion={desktop.settings?.motion} style={colors}>
     <div className="letter-paper">
       <div className="easel-paper-base" aria-hidden="true" />
       <div className="easel-paper-front" aria-hidden="true" />
-      <header className="topbar letter-topbar">
+      <header className="letter-topbar">
         <div className="letter-identity">{activeTimeline !== 'default' ? <button className="letter-name" aria-expanded={sideMenu === 'timeline'}
           onClick={() => toggleMenu('timeline')}>{activeEra}<ChevronDown size={13} /></button> : <span className="letter-name">{characterName}</span>}
           {sideMenu === 'timeline' && activeTimeline !== 'default' ? <div className="letter-menu timeline-menu">
@@ -378,40 +354,44 @@ export function App() {
         <LetterSession project={activeProjectName} title={conversationTitle} expanded={sideMenu === 'sessions'}
           onClick={() => toggleMenu('sessions')} />
         <div className="top-actions">
-          <span className={'connection ' + (isConnected ? ' connected' : '')} title={connectionError} aria-label={state.status === null ? '正在连接' : isConnected ? '已连接' : '未连接'}><i /><span>{state.status === null ? '正在连接' : isConnected ? '已连接' : '未连接'}</span></span>
-          <button className="icon-button letter-models" aria-label="模型目录" aria-pressed={inspector === 'models'} onClick={() => setInspector(inspector === 'models' ? undefined : 'models')}><CircuitBoard size={16} /></button>
-          <button ref={settingsTrigger} className="icon-button" aria-label="设置" aria-haspopup="dialog" onClick={() => openPreferences()}><Settings2 size={17} /></button>
+          <span className={isConnected ? 'connection connected' : 'connection'} title={connectionError} aria-label={connectionLabel}>
+            <i /><span>{connectionLabel}</span>
+          </span>
+          <button className="icon-button letter-models" aria-label="模型目录" aria-pressed={inspector === 'models'}
+            onClick={() => setInspector(inspector === 'models' ? undefined : 'models')}>
+            <CircuitBoard size={16} />
+          </button>
+          <button ref={settingsTrigger} className="icon-button" aria-label="设置" aria-haspopup="dialog" onClick={() => openPreferences()}>
+            <Settings2 size={17} />
+          </button>
         </div>
       </header>
       <main className="conversation" aria-label="对话区">
         {connectionError ? <div className="connection-error" role="alert"><CircleAlert size={16} />{connectionError}</div> : null}
-        <div className="chat-scroll" ref={chat} onScroll={event => { const view = event.currentTarget; followChat.current = view.scrollHeight - view.scrollTop - view.clientHeight < 96; }}>
-          {conversation && (conversation.messages.length > 0 || runs.length > 0) ? <div className="transcript" aria-label="会话记录">
-            {conversation.messages.map((message, index) => {
-              const streaming = !message.timestamp && message.message_id === streamingMessage;
-              return <Fragment key={message.message_id}>
-                <LetterDate at={message.timestamp} previous={conversation.messages[index - 1]?.timestamp} />
-                <article className={`message ${message.role}`} aria-label={message.role === 'character' ? characterName : '你'} data-streaming={streaming || undefined}>
-                  {message.role === 'character' ? <CharacterAvatar assets={stage?.assets} embodiment={message.embodiment}
-                    messageId={message.message_id} streaming={streaming} latest={message.message_id === latestCharacter}
-                    speaking={signals.speaking === message.message_id} /> : null}
-                  <MessageMarkdown text={message.text} />
-                </article>
-                {workLetters(message.message_id)}
-                {failureLetters(message.message_id)}
-              </Fragment>;
-            })}
-            {workLetters()}
-            {failureLetters()}
-          </div> : !conversation ? <section className="letter-start">
-            {recent.length ? <><h2>最近会话</h2><div className="recent-list">{recentRows}</div></> : null}
-            <button className="button quiet" disabled={!isConnected || busy.has('project')} onClick={chooseProject}><FolderOpen size={16} />打开项目</button>
-          </section> : null}
-        </div>
+        <LetterTranscript
+          chat={chat}
+          followChat={followChat}
+          conversation={conversation}
+          characterName={characterName}
+          assets={stage?.assets}
+          speaking={signals.speaking}
+          connected={isConnected}
+          busy={busy}
+          recentRows={recentRows}
+          chooseProject={chooseProject}
+          openRun={openRunDetails}
+          retryVerdict={retryVerdict}
+          resolveApproval={resolveApproval}
+          directReceipt={directReceipt}
+        />
 
         <div className="composer-area">
           {stage?.error ? <div className="inline-error" role="alert">舞台素材：{stage.error}</div> : null}
-          {signals.fontErrors.map(failure => <div className="inline-error" role="alert" key={failure.family + failure.weight}>字体加载失败：{failure.family} · {failure.weight}</div>)}
+          {signals.fontErrors.map(failure => (
+            <div className="inline-error" role="alert" key={failure.family + failure.weight}>
+              字体加载失败：{failure.family} · {failure.weight}
+            </div>
+          ))}
           {diagnostics.map(diagnostic => {
             const phase = conversation?.runs[diagnostic.turn_id]?.phase;
             const eligible = isConnected && conversation?.permission_preset === 'workspace-write'
@@ -431,42 +411,42 @@ export function App() {
             pendingApprovalId={approvals.at(0)?.approval_id} approvalAccepted={signals.accepted} onFocusApproval={focusApproval}
             unresolvedPermissionDiagnostic={diagnostics.some(item => !repaired.has(item.diagnostic_id))}
             onOpenError={openFailure} connectionError={connectionError} /> : null}
-          <form className="composer" data-running={!!activeRun || undefined} data-has-draft={hasDraft || undefined} onSubmit={onSubmit}>
-            {conversation ? <label className="permission-picker"><Shield size={13} aria-hidden="true" />
-              <span aria-hidden="true">{PERMISSIONS[conversation.permission_preset]}</span><ChevronDown size={12} aria-hidden="true" />
-              <select aria-label="执行权限" value={conversation.permission_preset}
-              disabled={!isConnected || !!activeRun || busy.has('permission')} onChange={event => changePermission(event.target.value as PermissionPreset)}>
-              {Object.entries(PERMISSIONS).map(([id, label]) => <option key={id} value={id}>{id === 'auto' ? `${label} · EXP` : label}</option>)}
-            </select></label> : null}
-            {activeRun ? <fieldset className="work-recipient" aria-label="补充对象">
-              <label><input type="radio" name="work-recipient" checked={!directRun} onChange={() => setMechanicalRecipient(undefined)} />说给{characterName}</label>
-              <label><input type="radio" name="work-recipient" checked={!!directRun} onChange={() => setMechanicalRecipient(activeRun.id)} />直接补充给古代机械</label>
-            </fieldset> : null}
-            <textarea aria-label="输入消息" placeholder={directRun ? '补充给古代机械' : conversation ? `和${characterName}说点什么` : '打开项目后开始对话'}
-              value={draft} disabled={!conversation || !isConnected} onChange={event => setDraft(event.target.value)} onKeyDown={onKey} rows={1} />
-            <div className="composer-bottom">
-              <small role="status">{conversation?.followup?.state === 'queued' || hasQueuedFollowup ? '追发已排队，当前回合结束后执行'
-                : activeRun ? '古代机械正在执行' : 'Enter 发送 · Shift + Enter 换行'}</small>
-              <div className="composer-actions">
-                {activeId ? <VoiceControls key={activeId} conversationId={activeId}
-                  shortcut={desktop.settings?.ptt_key} enabled={isConnected && !busy.has('send') && !preferencesPage} /> : null}
-                {activeRun ? <button type="button" className="button quiet cancel" disabled={!isConnected || busy.has('cancel')} onClick={cancel}><Square size={13} />停止</button> : null}<button className="button primary letter-send" aria-label="发送" title="发送" disabled={!hasDraft || !conversation || !isConnected || busy.has('send') || busy.has('run-input')} type="submit"><ArrowUp size={18} /></button>
-              </div>
-            </div>
-          </form>
+          <LetterComposer
+            conversationId={activeId}
+            characterName={characterName}
+            draft={draft}
+            setDraft={setDraft}
+            permission={conversation?.permission_preset}
+            connected={isConnected}
+            busy={busy}
+            running={!!activeRun}
+            direct={!!directRun}
+            queued={conversation?.followup?.state === 'queued' || hasQueuedFollowup}
+            settingsOpen={!!preferencesPage}
+            shortcut={desktop.settings?.ptt_key}
+            choosePermission={changePermission}
+            chooseRecipient={direct => setMechanicalRecipient(direct ? activeRun?.id : undefined)}
+            send={send}
+            cancel={cancel}
+          />
         </div>
       </main>
     </div>
-    <Easel timeline={paper.target.timeline} assets={stage?.assets} onBrush={paper.sweep} onPaperTimeline={paper.settle}
+    <Easel timeline={paper.targetLight} assets={stage?.assets} onBrush={paper.sweep} onPaperTimeline={paper.settle}
       galleryKey={desktop.galleryKey} motion={desktop.settings?.motion} settingsOpen={!!preferencesPage} onOpenSettings={() => openPreferences('studio')}
-      workshop={{ session: activeId, project: activeProjectName, pixel: conversation?.pixel, connected: isConnected, speaking: signals.speaking,
+      workshop={{ session: activeId, pixel: conversation?.pixel, connected: isConnected, speaking: signals.speaking,
         approval: firstApprovalId ? () => focusApproval(firstApprovalId) : undefined }}
       workshopHidden={!!(shownRun || inspector || preferencesPage || desktop.settings?.power_saver)}
       paused={!!(draft || activeRun || approvals.length || shownRun || inspector || preferencesPage || desktop.settings?.power_saver)} />
     {sideMenu === 'sessions' ? <>
       <button className="session-backdrop" tabIndex={-1} aria-label="关闭会话抽屉" onClick={() => setSideMenu(undefined)} />
       <nav className="sidebar session-drawer" aria-label="本地会话">
-        <div className="sidebar-heading"><strong>本地会话</strong><button className="icon-button" aria-label="关闭会话抽屉" autoFocus onClick={() => setSideMenu(undefined)}><X size={18} /></button></div>
+        <div className="sidebar-heading">
+          <strong>本地会话</strong>
+          <button className="icon-button" aria-label="关闭会话抽屉" autoFocus onClick={() => setSideMenu(undefined)}>
+            <X size={18} />
+          </button>
+        </div>
         <div className="recent-list">{recentRows}</div>
         <div className="sidebar-tools">
           <button onClick={newConversation} disabled={!isConnected || busy.has('project')}><Plus size={16} />新建会话</button>

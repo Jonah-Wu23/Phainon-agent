@@ -5,7 +5,6 @@ from pathlib import Path
 import pytest
 
 from phainon_agent.backend.sidecar import Sidecar
-from phainon_agent.core.dialogue import AssistantReply, CharacterTurn
 from phainon_agent.storage.sqlite import SQLiteStore
 
 
@@ -44,11 +43,9 @@ async def test_completed_work_has_character_verdict(tmp_path: Path, scenario: st
                 pytest.fail(f'委派 {dispatched}，执行完成 {len(completed)}，'
                             f'启动裁决 {verdicts_started}，裁决完成 {len(verdicts)}，错误类型 {codes}', pytrace=False)
             replies = [text for role, text in sidecar.history(sidecar.contexts[cid]) if role == 'assistant']
-            if len(replies) != 2 or not all(isinstance(reply, AssistantReply) for reply in replies):
-                pytest.fail('对话历史缺少实际生成的结构化角色回合', pytrace=False)
-            first, verdict = (CharacterTurn.model_validate_json(reply.dialogue_json) for reply in replies)
-            if first.delegation is None or verdict.delegation is not None:
-                pytest.fail('历史中的委派与裁决结构不匹配', pytrace=False)
+            assert dispatched == verdicts_started == len(verdicts) == 1
+            assert replies == [e['payload']['text'] for e in events if e['event'] == 'character.completed']
+            assert len(replies) == 2 and replies[-1] in verdicts.values()
             if any(not text.strip() for text in verdicts.values()):
                 pytest.fail('角色裁决缺少非空台词', pytrace=False)
             results = (e['payload']['result'] for e in events if e['event'] == 'tool.completed'

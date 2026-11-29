@@ -1,22 +1,24 @@
 import { open, save } from '@tauri-apps/plugin-dialog';
-import { Box, Download, ImagePlus, Palette, Plus, Shirt, Upload } from 'lucide-react';
+import { Box, Download, Eye, EyeOff, ImagePlus, Palette, Plus, Shirt, Upload } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { errorText, request } from '../../shared/protocol';
 import type { DesktopPreferences, Embodiment, StageAssets, TimelineId } from '../../shared/protocol';
 import { assetUrl } from './avatar-paint';
 import type { CardSummary } from './library';
 import { TIMELINE_TITLES } from './settings-state';
+import { AvatarCrop, avatarFileContent } from './settings-avatar-crop';
+import type { AvatarCropBox } from './settings-avatar-crop';
 
 const EMOTIONS: Record<Embodiment['emotion'], string> = {
   neutral: '平静', happy: '高兴', gentle: '温柔', focused: '专注', surprised: '惊讶', sad: '难过', worried: '担心',
 };
-const IMAGES = [{ name: '图片', extensions: ['png', 'jpg', 'jpeg', 'webp', 'gif', 'bmp'] }];
 export type StudioRole = { id: string; timeline: TimelineId };
 
 export function VoiceBinding({ role, preferences, onSaved, active }: {
   role: StudioRole; preferences?: DesktopPreferences; onSaved: (value: DesktopPreferences) => void; active: boolean;
 }) {
   const [voice, setVoice] = useState('');
+  const [showVoice, setShowVoice] = useState(false);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<{ text: string; error?: boolean }>();
   const params = { character_id: role.id, timeline_id: role.timeline };
@@ -30,14 +32,21 @@ export function VoiceBinding({ role, preferences, onSaved, active }: {
   function bind(value: string) {
     return act(async () => {
       onSaved(await request('settings.voice.bind', { ...params, voice: value }));
-      setVoice('');
+      setVoice(''); setShowVoice(false);
       return value ? '角色音色已保存。' : '已恢复应用默认音色。';
     });
   }
   return <fieldset className="preferences-fields" disabled={!active || busy || !preferences}>
     <legend>角色音色</legend>
     <p>{bound ? '已绑定专属音色。' : preferences?.default_voice_set ? '使用应用默认音色。' : '尚未绑定音色。'}先在 DashScope 完成音色复刻，再绑定得到的 ID。</p>
-    <label>已有音色 ID<input type="password" value={voice} autoComplete="new-password" placeholder="输入待绑定的音色 ID" onChange={event => setVoice(event.target.value)} /></label>
+    <div className="preferences-voice-id">
+      <label>已有音色 ID<input type={showVoice ? 'text' : 'password'} value={voice} autoComplete="new-password"
+        placeholder="输入待绑定的音色 ID" onChange={event => setVoice(event.target.value)} /></label>
+      <button type="button" className="button quiet" aria-label={showVoice ? '隐藏音色 ID' : '显示音色 ID'}
+        title={showVoice ? '隐藏音色 ID' : '显示音色 ID'} onClick={() => setShowVoice(value => !value)}>
+        {showVoice ? <EyeOff size={16} aria-hidden="true" /> : <Eye size={16} aria-hidden="true" />}
+      </button>
+    </div>
     <div className="preferences-actions">
       <button className="button primary" disabled={!voice.trim()} onClick={() => void bind(voice)}>绑定音色</button>
       {bound ? <button className="button quiet" onClick={() => void bind('')}>恢复默认音色</button> : null}
@@ -162,7 +171,7 @@ function RoleAssets({ role, active, onAssets }: { role: StudioRole; active: bool
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<AssetNotice>();
   const [emotion, setEmotion] = useState<Embodiment['emotion']>('neutral');
-  const [crop, setCrop] = useState<[string, string, string, string]>(['', '', '', '']);
+  const [avatarRevision, setAvatarRevision] = useState(0);
   useEffect(() => {
     if (!active) return;
     let current = true;
@@ -176,8 +185,10 @@ function RoleAssets({ role, active, onAssets }: { role: StudioRole; active: bool
     setBusy(true); setNotice(undefined);
     try {
       const result = await action();
-      if (result) { setAssets(result); onAssets(); setNotice({ text: '角色素材已保存。', theme }); }
-    } catch (cause) { setNotice({ text: errorText(cause), error: true, theme }); }
+      if (!result) return false;
+      setAssets(result); onAssets(); setNotice({ text: '角色素材已保存。', theme });
+      return true;
+    } catch (cause) { setNotice({ text: errorText(cause), error: true, theme }); return false; }
     finally { setBusy(false); }
   }
   function outfit(directory: boolean) {
@@ -197,16 +208,13 @@ function RoleAssets({ role, active, onAssets }: { role: StudioRole; active: bool
       return request('library.stage.assets', params);
     });
   }
-  function bindAvatar() {
-    return act(async () => {
-      const hasCrop = crop.some(Boolean);
-      if (hasCrop && crop.some(value => value === '')) throw new Error('填写四项裁切坐标，或全部留空。');
-      const path = await open({ title: '选择情绪头像原图', filters: IMAGES });
-      if (!path) return;
-      await request('library.avatar.bind', { character_id: role.id, emotion, path,
-        ...(hasCrop ? { crop: crop.map(Number) as [number, number, number, number] } : {}) });
+  async function bindAvatar(file: File, crop: AvatarCropBox) {
+    const saved = await act(async () => {
+      await request('library.avatar.bind', { character_id: role.id, emotion, image: await avatarFileContent(file), crop });
       return request('library.stage.assets', params);
     });
+    if (saved) setAvatarRevision(value => value + 1);
+    return saved;
   }
   const avatar = assets?.avatar.emotions[emotion];
   const staticAvatar = assets?.avatar.static_url;
@@ -234,10 +242,8 @@ function RoleAssets({ role, active, onAssets }: { role: StudioRole; active: bool
     <fieldset className="preferences-fields" disabled={busy || !active}>
       <legend><ImagePlus size={15} />情绪头像</legend>
       <label>情绪<select value={emotion} onChange={event => setEmotion(event.target.value as Embodiment['emotion'])}>{Object.entries(EMOTIONS).map(([id, title]) => <option key={id} value={id}>{title}</option>)}</select></label>
-      <div className="preferences-crop">{['左', '上', '右', '下'].map((title, index) => <label key={title}>{title}（像素）<input type="number" min="0" step="1" value={crop[index]}
-        onChange={event => { const values = [...crop] as typeof crop; values[index] = event.target.value; setCrop(values); }} /></label>)}</div>
-      <button className="button quiet" onClick={() => void bindAvatar()}>选择原图并保存裁切</button>
-      {avatar || staticAvatar ? <div className="preferences-previews">{([96, 44] as const).map(size => <figure key={size}>
+      <AvatarCrop key={emotion} onSave={bindAvatar} onDraft={() => setNotice(undefined)} disabled={busy || !active} />
+      {avatar || staticAvatar ? <div className="preferences-previews">{([96, 44] as const).map(size => <figure key={size + ':' + avatarRevision}>
         <img src={assetUrl(avatar?.[size === 96 ? 'preview_96_url' : 'preview_44_url'] ?? avatar?.url ?? staticAvatar!)} width={size} height={size} alt={EMOTIONS[emotion] + '头像'} /><figcaption>{size}px</figcaption>
       </figure>)}</div> : <p>还没有自定义头像。</p>}
     </fieldset>

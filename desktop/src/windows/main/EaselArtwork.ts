@@ -2,7 +2,7 @@ import { invoke } from '@tauri-apps/api/core';
 import type { PhainonTimeline, TimelineId } from '../../shared/protocol';
 
 export interface Artwork {
-  file: string; title: string; fx: number; fy: number; inset?: number;
+  file: string; title: string; fx: number; fy: number; inset?: number; bottom?: number;
   eyes?: readonly [left: number, right: number];
   alternateFor?: 'compact' | 'narrow' | 'strip';
   phone?: { zoom: number; top: number };
@@ -43,7 +43,7 @@ const paintings: Record<PhainonTimeline, Artwork[]> = {
   ],
   v36_khaslana: [
     { file: '精选15/10_官方千星纪游_异瞳与水晶剑.png', title: '异瞳与水晶剑', fx: .55, fy: .63, eyes: DARK_EYES },
-    { file: '屏幕截图 2025-07-25 192046.png', title: '好久不见，搭档', fx: .52, fy: .30 },
+    { file: '屏幕截图 2025-07-25 192046.png', title: '好久不见，搭档', fx: .52, fy: .30, bottom: .91 },
     { file: '屏幕截图 2025-07-25 191359.png', title: '赤焰之翼', fx: .45, fy: .40 },
     { file: '屏幕截图 2025-07-25 192338.png', title: '破晓的星爆', fx: .50, fy: .30 },
     { file: '精选15/11_游戏CG_金瞳胸像.jpg', title: '熔金的瞳', fx: .42, fy: .30 },
@@ -84,6 +84,7 @@ export async function decodeArtwork(art: Artwork) {
 
 export function frameCrop({ art, image }: Frame, w: number, h: number, narrow: boolean): Crop {
   const inset = art.inset ?? 0;
+  const bottom = art.bottom ?? 1 - inset;
   const sw = image.naturalWidth;
   const sh = image.naturalHeight;
   const layout = artworkLayout(w, h, narrow);
@@ -96,7 +97,7 @@ export function frameCrop({ art, image }: Frame, w: number, h: number, narrow: b
   }
   const phone = layout === 'narrow' ? art.phone : undefined;
   const strip = layout === 'strip';
-  const scale = Math.max(w / (sw * (1 - 2 * inset)), h / (sh * (1 - 2 * inset))) * (strip ? art.stripZoom ?? 1 : phone?.zoom ?? 1);
+  const scale = Math.max(w / (sw * (1 - 2 * inset)), h / (sh * (bottom - inset))) * (strip ? art.stripZoom ?? 1 : phone?.zoom ?? 1);
   const width = sw * scale;
   const height = sh * scale;
   let left = w - width * (1 - inset);
@@ -116,7 +117,7 @@ export function frameCrop({ art, image }: Frame, w: number, h: number, narrow: b
   const preferredY = strip
     ? (h - NARROW_FADE) / 2 - height * (art.stripY ?? art.fy)
     : narrow ? -height * (phone?.top ?? inset) : h * .42 - height * art.fy;
-  const y = clamp(preferredY, h - height * (1 - inset), -height * inset);
+  const y = clamp(preferredY, h - height * bottom, -height * inset);
   return { x, y, width, height };
 }
 
