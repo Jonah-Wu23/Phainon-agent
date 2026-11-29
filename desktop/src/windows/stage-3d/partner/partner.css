@@ -1,0 +1,67 @@
+:root {
+  --partner-paper: #fffaf1;
+  --partner-ink: #332b22;
+  --partner-accent: #f0cb83;
+  font-family: "Microsoft YaHei UI", "Segoe UI", sans-serif;
+}
+
+html, body, #root, .partner-window {
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  overflow: hidden;
+  background: transparent;
+}
+
+.partner-window { position: relative; }
+
+.partner-grip, .partner-actions button, .partner-status, .partner-window-error {
+  color: var(--partner-paper);
+  background: var(--partner-ink);
+  border-radius: 8px;
+}
+
+.partner-grip, .partner-actions {
+  position: absolute;
+  opacity: 0;
+}
+
+.partner-window:hover :is(.partner-grip, .partner-actions),
+.partner-window:focus-within :is(.partner-grip, .partner-actions) { opacity: 1; }
+
+@media (hover: none) {
+  .partner-grip, .partner-actions { opacity: 1; }
+}
+
+.partner-grip, .partner-actions button {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border: 1px solid color-mix(in srgb, var(--partner-accent) 36%, var(--partner-ink));
+  box-sizing: border-box;
+}
+
+.partner-grip { touch-action: none; }
+.partner-grip--move { top: 8px; left: 8px; cursor: move; }
+.partner-grip--resize { right: 8px; bottom: 8px; cursor: nwse-resize; }
+
+.partner-actions { top: 8px; right: 8px; display: flex; gap: 5px; }
+.partner-actions button { cursor: pointer; }
+.partner-actions button:disabled { opacity: .6; cursor: wait; }
+.partner-actions button:is(:hover, [aria-pressed='true']) { color: var(--partner-accent); }
+.partner-actions button:focus-visible { outline: 2px solid var(--partner-accent); outline-offset: 2px; }
+
+.partner-status, .partner-window-error {
+  position: absolute;
+  left: 8px;
+  right: 50px;
+  margin: 0;
+  padding: 6px 10px;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  font-size: 13px;
+}
+
+.partner-status { bottom: 8px; max-height: 33%; }
+.partner-window-error { top: 48px; right: 8px; max-height: 33%; }

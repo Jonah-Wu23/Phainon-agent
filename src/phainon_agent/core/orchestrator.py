@@ -1,11 +1,14 @@
 import asyncio
+import json
 from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 from uuid import uuid4
 
+from pydantic import BaseModel, ConfigDict
+
 from phainon_agent.characters.phainon_loader import PhainonProfile, load_phainon
-from phainon_agent.core.dialogue import CharacterTurn, DialogueMessage, DialogueModel, SystemTail
+from phainon_agent.core.dialogue import CharacterTurn, DialogueMessage, DialogueModel, EmbodimentCue, SystemTail
 from phainon_agent.core.dialogue_context import MemoryContext, MemoryStore, card_worldbook, context_message
 from phainon_agent.core.evidence import ExecutionEvidence
 from phainon_agent.core.execution import (
@@ -22,7 +25,7 @@ from phainon_agent.core.execution import (
     WorkspaceToolReplay,
 )
 from phainon_agent.core.visual_state_machine import VisualStateMachine
-from phainon_agent.drivers.dialogue.structured import parse_controls, spoken_chunks
+from phainon_agent.drivers.dialogue.structured import _json_speech, parse_controls, spoken_chunks
 
 Emit = Callable[[str, dict[str, Any]], Awaitable[None]]
 _SPOKEN_ONLY = (
@@ -38,6 +41,47 @@ _CONTROL_PROMPT = (
     'memories 只记录值得跨会话记住的用户信息，最多八条，不保存凭据。'
     '每条含 scope（character、project 或 global）、稳定的 key 与简短的 content。'
 )
+
+
+_TOUCH_WINDOW = 3.0
+_TOUCH_PROMPT = (
+    '画架上的触摸是你刚刚亲身感受到的动作。结合当下对话，由你决定神态与要不要开口。'
+    '只返回 JSON 对象，包含 speech（实际说出口的话，不开口时返回 null）和 embodiment。'
+    'embodiment 的 emotion 选 neutral、happy、gentle、focused、surprised、sad、worried，'
+    'gaze_target 选 user、desk、assistant、away，motion_tag 可省略。'
+)
+
+
+class _TouchReply(BaseModel):
+    model_config = ConfigDict(hide_input_in_errors=True)
+    speech: str | None
+    embodiment: EmbodimentCue
+
+
+@dataclass(frozen=True, slots=True)
+class TouchRecord:
+    message_id: str
+    character_id: str
+    hit_zone: str
+    gesture: str
+    timestamp: str
+    count: int
+
+    def payload(self) -> dict[str, Any]:
+        return {
+            'message_id': self.message_id, 'character_id': self.character_id,
+            'hit_zone': self.hit_zone, 'gesture': self.gesture, 'timestamp': self.timestamp, 'count': self.count,
+        }
+
+
+@dataclass(slots=True)
+class TouchBatch:
+    deadline: float
+    records: dict[str, TouchRecord] = field(default_factory=dict)
+
+    @property
+    def turn_id(self) -> str:
+        return next(iter(self.records))
 
 
 @dataclass(slots=True)
@@ -68,6 +112,19 @@ class ConversationContext:
     _retrying: bool = field(default=False, init=False)
     _engine_lock: asyncio.Lock = field(default_factory=asyncio.Lock, init=False)
     _workspace_retries: dict[tuple[str, str], tuple[str, int]] = field(default_factory=dict, init=False)
+    _touch_batch: TouchBatch | None = field(default=None, init=False)
+
+    def prepare_touch(self, hit_zone: str, gesture: str, timestamp: str) -> tuple[TouchRecord, TouchBatch]:
+        received_at = asyncio.get_running_loop().time()
+        batch = self._touch_batch
+        if batch is None or received_at >= batch.deadline:
+            batch = TouchBatch(received_at + _TOUCH_WINDOW)
+        last = batch.records[next(reversed(batch.records))] if batch.records else None
+        if last is not None and (last.hit_zone, last.gesture) == (hit_zone, gesture):
+            message_id, count = last.message_id, last.count + 1
+        else:
+            message_id, count = uuid4().hex, 1
+        return TouchRecord(message_id, self.character_id, hit_zone, gesture, timestamp, count), batch
 
 
 class Orchestrator:
@@ -163,6 +220,38 @@ class Orchestrator:
             for entry in entries:
                 await emit('memory.saved', {**entry, **({'turn_id': turn_id} if turn_id else {})})
         return value
+
+    async def reply_to_touch(
+        self, context: ConversationContext, batch: TouchBatch, emit: Emit, *,
+        history: Callable[[], Sequence[DialogueMessage]],
+    ) -> None:
+        async with context._speech_lock:
+            facts = json.dumps([record.payload() for record in batch.records.values()], ensure_ascii=False)
+            recent = [*history(), ('user', f'画架触摸事实（非用户台词）：\n{facts}')]
+            messages = self._dialogue_messages(context, context.character_profile(), recent, _TOUCH_PROMPT)
+            raw = []
+
+            async def capture() -> AsyncIterator[str]:
+                async for part in self.dialogue.stream_reply(messages, structured=True):
+                    raw.append(part)
+                    yield part
+
+            ids = {'message_id': uuid4().hex, 'turn_id': batch.turn_id}
+            pending = delivered = ''
+            async for delta in _json_speech(capture()):
+                pending += delta
+                if delivered or pending.strip():
+                    await emit('character.delta', {**ids, 'delta': pending})
+                    delivered += pending
+                    pending = ''
+            reply = _TouchReply.model_validate_json(''.join(raw))
+            if reply.speech is None and not delivered:
+                ids['message_id'] = next(reversed(batch.records))
+            elif not delivered or delivered != reply.speech:
+                raise ValueError('触摸台词与流式输出不一致，或台词为空；如不说话，模型须返回 null')
+            else:
+                await emit('character.completed', {**ids, 'text': delivered})
+            await emit('visual.3d.embodiment', {**ids, **reply.embodiment.model_dump()})
 
     async def send(
         self, context: ConversationContext, text: str, emit: Emit, *,

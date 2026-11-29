@@ -1,7 +1,8 @@
 param(
     [Parameter(Mandatory)][int]$NativePid,
-    [Parameter(Mandatory)][ValidateSet('verify-port', 'read', 'move', 'close')][string]$Action,
-    [int]$Port
+    [Parameter(Mandatory)][ValidateSet('verify-port', 'read', 'move', 'close', 'minimize', 'restore')][string]$Action,
+    [int]$Port,
+    [long]$Hwnd
 )
 
 $ErrorActionPreference = 'Stop'
@@ -31,8 +32,10 @@ using System.Runtime.InteropServices;
 public static class M22Window {
     [StructLayout(LayoutKind.Sequential)]
     public struct Rect { public int Left, Top, Right, Bottom; }
+    [DllImport("user32.dll")] public static extern bool IsIconic(IntPtr window);
+    [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr window, int command);
     [DllImport("user32.dll", SetLastError = true)]
-    public static extern bool SetProcessDpiAwarenessContext(IntPtr context);
+    public static extern IntPtr SetThreadDpiAwarenessContext(IntPtr context);
     [DllImport("user32.dll", SetLastError = true)]
     public static extern bool GetWindowRect(IntPtr window, out Rect rect);
     [DllImport("user32.dll", SetLastError = true)]
@@ -41,14 +44,19 @@ public static class M22Window {
     public static extern bool SetWindowPos(IntPtr window, IntPtr after, int x, int y, int cx, int cy, uint flags);
 }
 '@
-if (-not [M22Window]::SetProcessDpiAwarenessContext([IntPtr](-4))) {
+if ([M22Window]::SetThreadDpiAwarenessContext([IntPtr](-4)) -eq [IntPtr]::Zero) {
     throw [ComponentModel.Win32Exception]::new([Runtime.InteropServices.Marshal]::GetLastWin32Error())
 }
-$handle = $native.MainWindowHandle
+$handle = if ($Hwnd) { [IntPtr]::new($Hwnd) } else { $native.MainWindowHandle }
 if ($handle -eq [IntPtr]::Zero) { throw '本次 Tauri 进程没有主窗口。' }
 [uint32]$ownerPid = 0
 if (-not [M22Window]::GetWindowThreadProcessId($handle, [ref]$ownerPid) -or $ownerPid -ne $NativePid) {
     throw '主窗口句柄不属于本次 Tauri 进程。'
+}
+if ($Action -in 'minimize', 'restore') {
+    [void][M22Window]::ShowWindow($handle, $(if ($Action -eq 'minimize') { 6 } else { 9 }))
+    if ([M22Window]::IsIconic($handle) -ne ($Action -eq 'minimize')) { throw '原生窗口未完成最小化或还原。' }
+    exit 0
 }
 if ($Action -eq 'close') {
     if (-not $native.CloseMainWindow()) { throw '无法关闭本次 Tauri 主窗口。' }

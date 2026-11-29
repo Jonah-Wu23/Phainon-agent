@@ -224,9 +224,15 @@ impl Roots {
                         .take(3)
                         .map(String::as_str)
                         .eq(["characters", "phainon", "pixel"]);
-                let mime = if parts.as_slice() == ["vendor", "ammo.wasm"] {
+                let mime = if parts.as_slice() == ["vendor", "ammo.wasm"]
+                    || parts.as_slice() == ["vendor", "ammo.wasm.wasm"]
+                {
                     "application/wasm"
-                } else if permitted && parts.len() > 3 {
+                } else if parts.as_slice() == ["vendor", "ammo.wasm.js"] {
+                    "text/javascript"
+                } else if (permitted && parts.len() > 3)
+                    || (parts.first().is_some_and(|part| part == "pixel-room") && parts.len() > 1)
+                {
                     character_mime(leaf).ok_or(Status::UnsupportedMediaType)?
                 } else {
                     return Err(Status::Forbidden);

@@ -3,6 +3,12 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
+  "stage3dLicenses": {
+    "three": "MIT",
+    "@types/three": "MIT",
+    "mmd-parser": "MIT",
+    "ammo.js": "Zlib"
+  },
   "scripts": {
     "fonts:prepare": "node scripts/prepare-fonts.mjs",
     "predev": "npm run fonts:prepare",
@@ -20,12 +26,14 @@
     "react": "^19.1.0",
     "react-dom": "^19.1.0",
     "react-markdown": "^10.1.0",
-    "remark-gfm": "^4.0.1"
+    "remark-gfm": "^4.0.1",
+    "three": "0.169.0"
   },
   "devDependencies": {
     "@tauri-apps/cli": "^2.8.0",
     "@types/react": "^19.1.0",
     "@types/react-dom": "^19.1.0",
+    "@types/three": "0.169.0",
     "@vitejs/plugin-react": "^4.5.2",
     "libarchive-wasm": "1.2.0",
     "typescript": "~5.8.3",

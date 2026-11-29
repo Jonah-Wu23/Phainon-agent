@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useStagePartner } from '../stage-3d/easel/useStagePartner';
 import { ArrowRight, Pin, RotateCw } from 'lucide-react';
 import { errorText } from '../../shared/protocol';
 import type { PhainonTimeline, StageAssets, TimelineId } from '../../shared/protocol';
@@ -9,8 +10,11 @@ import type { BrushFrame, BrushReport, BrushRequest, Direction } from './EaselBr
 import { LETTER_SWEEP_CLOCK } from './EaselPaper';
 import { useWorkshopStage, Workshop } from './Workshop';
 import type { WorkshopStatus } from './Workshop';
+import { EaselStage } from '../stage-3d/easel/EaselStage';
+import type { StageStatus } from '../stage-3d/easel/EaselStage';
 
 interface Props {
+  onAssetsChanged: () => void;
   timeline: TimelineId; paused: boolean; assets?: StageAssets;
   workshop: WorkshopStatus; workshopHidden?: boolean;
   galleryKey?: string; motion?: 'system' | 'reduce' | 'full'; settingsOpen?: boolean; onOpenSettings?: () => void;
@@ -234,13 +238,32 @@ function Brush({ current, incoming, width, height, narrowed, reduced, onBrush, o
 }
 
 export function Easel({ timeline, paused, assets, workshop, workshopHidden, onBrush, onPaperTimeline,
-  galleryKey = '', motion = 'system', settingsOpen, onOpenSettings }: Props) {
+  galleryKey = '', motion = 'system', settingsOpen, onOpenSettings, onAssetsChanged }: Props) {
   const [indices, setIndices] = useState({ pre34: 0, v36_khaslana: 0 });
   const [pinned, setPinned] = useState(false);
   const [hidden, setHidden] = useState(document.hidden);
   const [hovered, setHovered] = useState(false);
   const work = useWorkshopStage(workshop, hovered);
-  const showWork = work && !workshopHidden;
+  const [choice, setChoice] = useState<{ stage: 'character' | 'workshop' | 'artwork'; session?: string; working: boolean; cue: WorkshopStatus['pixel'] }>();
+  const [characterStatus, setCharacterStatus] = useState<StageStatus>('loading');
+  const working = !!work && !work.resting;
+  const validChoice = choice?.session === workshop.session
+    && !(choice?.stage === 'character' && !choice.working && working)
+    && !(choice?.stage === 'workshop' && !choice.working && workshop.pixel?.pixel_state === 'DISCUSSING' && choice.cue !== workshop.pixel)
+    ? choice?.stage : undefined;
+  useEffect(() => {
+    if (choice && !validChoice) setChoice(undefined);
+    else if (choice?.working && !working) setChoice({ ...choice, working: false });
+  }, [choice, validChoice, working]);
+  const selectedStage = validChoice ?? (work ? 'workshop' : 'character');
+  const suspended = hidden || !!workshopHidden || !!settingsOpen;
+  const showWork = selectedStage === 'workshop' && !suspended;
+  const partner = useStagePartner(assets, timeline, showWork, workshop.session);
+  const showCharacter = !partner.away && selectedStage === 'character' && !!assets?.pmx_url;
+  const choose = (stage: 'character' | 'workshop' | 'artwork') => {
+    setChoice(stage === 'character' && !work ? undefined
+      : { stage, session: workshop.session, working, cue: workshop.pixel });
+  };
   const [systemMotion, setSystemMotion] = useState(() => matchMedia('(prefers-reduced-motion: reduce)').matches);
   const reduced = motion === 'system' ? systemMotion : motion === 'reduce';
   const [size, setSize] = useState({ width: 0, height: 0, narrow: false });
@@ -283,10 +306,10 @@ export function Easel({ timeline, paused, assets, workshop, workshopHidden, onBr
     } else setVisible(candidate);
   }, [timeline, candidate, hidden, transition, visible, unavailable]);
   useEffect(() => {
-    if (timeline === 'default' || pinned || paused || work || hidden || reduced || transition || !visible || visible.count < 2) return;
+    if (timeline === 'default' || pinned || paused || work || showWork || (showCharacter && characterStatus !== 'error') || hidden || reduced || transition || !visible || visible.count < 2) return;
     const timer = window.setTimeout(() => setIndices(values => ({ ...values, [timeline]: visible.index + 1 })), 150_000);
     return () => window.clearTimeout(timer);
-  }, [timeline, pinned, paused, !!work, hidden, reduced, transition, visible]);
+  }, [timeline, pinned, paused, !!work, showWork, showCharacter, characterStatus, hidden, reduced, transition, visible]);
   const frame = timeline === 'default' ? undefined : visible;
   const active = transition?.next.timeline === timeline ? transition : undefined;
   // 转场前画好新画和纸边，换画时只交换可见性。
@@ -295,7 +318,8 @@ export function Easel({ timeline, paused, assets, workshop, workshopHidden, onBr
   const settledTimeline = frame?.timeline ?? (timeline === 'default' || unavailable ? timeline : undefined);
   useLayoutEffect(() => { if (settledTimeline) onPaperTimeline(settledTimeline); }, [settledTimeline, onPaperTimeline]);
   return <section className="easel" ref={area} inert={settingsOpen} aria-label="画架" data-artwork={frame?.art.file} data-pinned={pinned || undefined}
-    data-artwork-timeline={frame?.timeline ?? timeline} data-stage={showWork ? 'workshop' : 'artwork'} data-reduced={reduced || undefined}
+    data-artwork-timeline={frame?.timeline ?? timeline} data-stage={showWork ? 'workshop' : showCharacter && characterStatus === 'ready' ? '3d' : 'artwork'}
+    data-suspended={suspended || undefined} data-reduced={reduced || undefined}
     onPointerEnter={() => setHovered(true)} onPointerLeave={() => setHovered(false)}>
     {!frame ? <div className="easel-empty" aria-hidden="true" /> : null}
     {!!size.width && !!size.height && pictures.map(picture => picture ?
@@ -305,9 +329,28 @@ export function Easel({ timeline, paused, assets, workshop, workshopHidden, onBr
     {active && size.width && size.height ? <Brush key={active.next.timeline + ':' + active.next.art.file + ':' + size.width + ':' + size.height + ':' + reduced}
       current={active.previous} incoming={active.next} width={size.width} height={size.height} narrowed={size.narrow} reduced={reduced}
       onBrush={onBrush} onSettle={() => setVisible(active.next)} onEnd={() => setTransition(undefined)} /> : null}
-    {showWork ? <Workshop {...work} status={workshop} />
-      : <EaselCaption assets={assets} frame={frame} unavailable={unavailable} retry={retry} pinned={pinned}
-        togglePin={() => setPinned(value => !value)} advance={advance} advancing={!!active} onOpenSettings={onOpenSettings} />}
+    {showCharacter ? <EaselStage onAssetsChanged={onAssetsChanged} url={assets!.pmx_url!} assets={assets!} session={workshop.session}
+      timeline={timeline} suspended={suspended || !!active}
+      reduced={reduced} onStatusChange={setCharacterStatus} onOpenSettings={onOpenSettings} /> : null}
+    {showWork ? <Workshop {...(work ?? { state: 'CELEBRATE', resting: true })} status={workshop} /> : null}
+    {!partner.away && !showWork && !showCharacter ? <EaselCaption assets={assets} frame={frame} unavailable={unavailable} retry={retry} pinned={pinned}
+      togglePin={() => setPinned(value => !value)} advance={advance} advancing={!!active} onOpenSettings={onOpenSettings} /> : null}
+    {partner.away && <div className="easel-label easel-caption stage-partner-recall" role="status">
+      <button type="button" disabled={partner.busy} onClick={() => void partner.recall()}>白厄在桌面上 · 请他回来</button>
+    </div>}
+    <div className="easel-label easel-stage-picker" role="group" aria-label="选择画架舞台">
+      {partner.error && <span role="alert">伙伴窗：{partner.error}</span>}
+      {showCharacter && characterStatus === 'ready' && <button type="button" onClick={() => void partner.open()}>
+        移到桌面
+      </button>}
+      {!partner.away && selectedStage !== 'character' ? <button type="button" onClick={() => choose('character')}>
+        {working ? '看看白厄' : '回到白厄身边'}
+      </button> : null}
+      {selectedStage !== 'workshop' ? <button type="button" onClick={() => choose('workshop')}>
+        {working ? '回工坊' : '去工坊看看'}
+      </button> : null}
+      {selectedStage !== 'artwork' ? <button type="button" onClick={() => choose('artwork')}>只看画</button> : null}
+    </div>
   </section>;
 }
 

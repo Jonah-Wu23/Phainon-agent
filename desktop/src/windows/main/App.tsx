@@ -13,6 +13,7 @@ import { useDesktopPreferences } from './settings-state';
 import type { CardSummary } from './library';
 import { LetterTranscript } from './LetterTranscript';
 import { DiagnosticCard, Workbench } from './panels';
+import { useTouchLetters } from '../stage-3d/easel/touchLetters';
 import { Easel } from './Easel';
 import { useEaselPaper } from './EaselPaper';
 import { LetterSession, useLetterSignals } from './EaselLetters';
@@ -103,6 +104,7 @@ export function App() {
     '--custom-shade': characterTheme.shade,
   } as CSSProperties : undefined;
   const paperDark = paper.light === 'v36_khaslana' || characterTheme?.base === 'dark';
+  const touchLetters = useTouchLetters();
   const signals = useLetterSignals(activeId, approvals);
 
   function nameOf(row?: ConversationRef) {
@@ -113,7 +115,12 @@ export function App() {
   useEffect(() => {
     let disposed = false;
     const subscriptions = [
-      onSidecarEvent(frame => { if (!disposed) { dispatch({ type: 'event', frame }); signals.capture(frame); } }),
+      onSidecarEvent(frame => {
+        if (disposed) return;
+        if (frame.event === 'user.touch' || frame.event === 'conversation.failed') touchLetters.capture([frame]);
+        dispatch({ type: 'event', frame });
+        signals.capture(frame);
+      }),
       onSidecarStatus(status => { if (!disposed) dispatch({ type: 'status', status }); }),
     ];
     void Promise.all(subscriptions).then(() => sidecarStatus()).then(status => {
@@ -159,6 +166,7 @@ export function App() {
     dispatch({ type: 'history-start', conversationId });
     try {
       const frames = await request('events.list', { conversation_id: conversationId });
+      touchLetters.capture(frames);
       dispatch({ type: 'history', conversationId, frames });
     } catch (cause) {
       dispatch({ type: 'history', conversationId, error: errorText(cause) });
@@ -371,7 +379,9 @@ export function App() {
         <LetterTranscript
           chat={chat}
           followChat={followChat}
-          conversation={conversation}
+          conversation={conversation && { ...conversation, messages: touchLetters.merge(
+            conversation.conversation_id, conversation.messages, characterName), letterFailures: touchLetters.anchorFailures(
+            conversation.conversation_id, conversation.letterFailures) }}
           characterName={characterName}
           assets={stage?.assets}
           speaking={signals.speaking}
@@ -432,7 +442,7 @@ export function App() {
         </div>
       </main>
     </div>
-    <Easel timeline={paper.targetLight} assets={stage?.assets} onBrush={paper.sweep} onPaperTimeline={paper.settle}
+    <Easel onAssetsChanged={() => setAssetsRevision(value => value + 1)} timeline={paper.targetLight} assets={stage?.assets} onBrush={paper.sweep} onPaperTimeline={paper.settle}
       galleryKey={desktop.galleryKey} motion={desktop.settings?.motion} settingsOpen={!!preferencesPage} onOpenSettings={() => openPreferences('studio')}
       workshop={{ session: activeId, pixel: conversation?.pixel, connected: isConnected, speaking: signals.speaking,
         approval: firstApprovalId ? () => focusApproval(firstApprovalId) : undefined }}

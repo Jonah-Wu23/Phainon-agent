@@ -1,10 +1,12 @@
+import asyncio
 from dataclasses import asdict
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
     from phainon_agent.backend.sidecar import Sidecar
-    from phainon_agent.core.orchestrator import ConversationContext
+    from phainon_agent.core.orchestrator import ConversationContext, Emit, Orchestrator, TouchBatch
 
 
 async def dispatch(sidecar: 'Sidecar', method, p):
@@ -83,6 +85,8 @@ async def dispatch(sidecar: 'Sidecar', method, p):
         return sidecar.store.list_events(cid, after=p.get('after', 0))
     if method == 'conversation.send':
         return await sidecar.enqueue(ctx, p['text'])
+    if method == 'interaction.3d.touch':
+        return await touch(sidecar, ctx, p)
     if method.startswith('voice.'):
         return await sidecar.voice_session().dispatch(ctx, method, p)
     await sidecar.refresh_route()
@@ -92,6 +96,52 @@ async def dispatch(sidecar: 'Sidecar', method, p):
         if method == 'workspace.permission.repair':
             return await sidecar.repair_permission(ctx, p)
         return await control_execution(sidecar, ctx, method, p)
+
+
+async def touch(sidecar: 'Sidecar', ctx: 'ConversationContext', p):
+    if p['character_id'] != ctx.character_id:
+        raise ValueError('触摸的角色与当前会话不一致')
+    hit_zone, gesture = p['hit_zone'], p['gesture']
+    if hit_zone not in ('head', 'face', 'eyes', 'hand', 'shoulder', 'body'):
+        raise ValueError('未知触摸部位')
+    if gesture not in ('tap', 'double_tap', 'long_press', 'drag'):
+        raise ValueError('未知触摸手势')
+    timestamp = p['timestamp']
+    if isinstance(timestamp, str):
+        at = datetime.fromisoformat(timestamp)
+    elif type(timestamp) is int:
+        at = datetime(1970, 1, 1, tzinfo=UTC) + timedelta(milliseconds=timestamp)
+    else:
+        raise ValueError('触摸时间须为 ISO 8601 或 Unix 毫秒整数')
+    if at.tzinfo is None:
+        raise ValueError('触摸时间需要时区')
+    record, batch = ctx.prepare_touch(hit_zone, gesture, at.astimezone(UTC).isoformat(timespec='milliseconds'))
+    await sidecar.emit(ctx, 'user.touch', record.payload())
+    batch.records[record.message_id] = record
+    if ctx._touch_batch is not batch:
+        ctx._touch_batch = batch
+        try:
+            await sidecar.refresh_route()
+            engine: Orchestrator | Exception = sidecar.orchestrator(ctx)
+        except Exception as exc:
+            engine = exc
+        sidecar.turn_tasks.start(ctx, ('touch', batch.turn_id), reply_to_touch, sidecar, batch, engine)
+    return {'accepted': True, 'message_id': record.message_id, 'count': record.count}
+
+
+async def reply_to_touch(
+    ctx: 'ConversationContext', sidecar: 'Sidecar', batch: 'TouchBatch', engine: 'Orchestrator | Exception', *, emit: 'Emit',
+) -> None:
+    clock = asyncio.get_running_loop().time
+    while (remaining := batch.deadline - clock()) > 0:
+        await asyncio.sleep(remaining)
+    try:
+        if isinstance(engine, Exception):
+            raise engine
+        await engine.reply_to_touch(ctx, batch, emit, history=lambda: sidecar.history(ctx))
+    except Exception as exc:
+        exc.phainon_turn_id = batch.turn_id
+        raise
 
 
 async def control_execution(sidecar: 'Sidecar', ctx: 'ConversationContext', method, p):

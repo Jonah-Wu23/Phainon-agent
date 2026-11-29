@@ -35,6 +35,8 @@ class SidecarEvents:
             'channel': channel, 'event': event, 'timestamp': datetime.now(UTC).isoformat(),
             'payload': payload,
         }
+        if event == 'visual.3d.lip_sync':
+            return frame
         if event == 'usage.updated':
             frame = self.store.append_usage_event(cid, frame)
             if frame is None:

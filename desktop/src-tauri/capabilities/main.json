@@ -3,5 +3,5 @@
   "identifier": "main",
   "description": "主窗口事件与原生项目目录选择器",
   "windows": ["main"],
-  "permissions": ["core:event:default", "dialog:allow-open", "dialog:allow-save"]
+  "permissions": ["core:event:default", "core:window:allow-is-minimized", "dialog:allow-open", "dialog:allow-save"]
 }

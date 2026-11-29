@@ -1,7 +1,9 @@
 use std::path::Path;
 use std::sync::{Arc, mpsc};
 
-use tauri::{App, Manager, Url, WebviewUrl, WebviewWindowBuilder, webview::NewWindowResponse};
+use tauri::{
+    App, Manager, Url, WebviewUrl, WebviewWindow, WebviewWindowBuilder, webview::NewWindowResponse,
+};
 use webview2_com::{
     Microsoft::Web::WebView2::Win32::*, WebResourceRequestedEventHandler, take_pwstr,
 };
@@ -10,23 +12,36 @@ use windows::core::{BOOL, HSTRING, Interface, PCWSTR, PWSTR, Result, w};
 use crate::asset_stream::stream;
 use crate::assets::{ASSET_ORIGIN, Asset, Roots, Status};
 
-pub(crate) fn start(app: &mut App, data_dir: &Path) -> std::result::Result<(), Box<dyn std::error::Error>> {
-    let roots = Roots::configured(app)?;
-    app.manage(Arc::clone(&roots));
-    let mut config = app
-        .config()
-        .app
-        .windows
-        .iter()
-        .find(|window| window.label == "main")
-        .ok_or("缺少桌面主窗定义")?
-        .clone();
-    let entry = if tauri::is_dev() {
+pub(crate) fn start(
+    app: &mut App,
+    data_dir: &Path,
+) -> std::result::Result<(), Box<dyn std::error::Error>> {
+    app.manage(Roots::configured(app)?);
+    build(app, crate::MAIN_WINDOW, data_dir)?;
+    Ok(())
+}
+
+pub(crate) fn build(
+    app: &impl Manager<tauri::Wry>,
+    label: &str,
+    data_dir: &Path,
+) -> std::result::Result<WebviewWindow, Box<dyn std::error::Error>> {
+    let mut config = crate::window_config(app, label)?.clone();
+    let WebviewUrl::App(path) = &config.url else {
+        return Err(format!("窗口 {label} 需要应用内入口").into());
+    };
+    let path = path.to_str().ok_or("窗口入口路径不是 UTF-8")?;
+    let base = if tauri::is_dev() {
         app.config().build.dev_url.clone()
     } else {
         None
     }
     .unwrap_or(Url::parse("http://tauri.localhost/")?);
+    let entry = if path == "index.html" {
+        base
+    } else {
+        base.join(path)?
+    };
     let origin = entry.origin();
     let cors = origin.ascii_serialization();
     config.url = WebviewUrl::CustomProtocol(Url::parse("about:blank")?);
@@ -36,9 +51,24 @@ pub(crate) fn start(app: &mut App, data_dir: &Path) -> std::result::Result<(), B
         .on_new_window(|_, _| NewWindowResponse::Deny)
         .build()?;
 
+    let roots = Arc::clone(app.state::<Arc<Roots>>().inner());
+    if let Err(error) = navigate(&window, entry, roots, cors) {
+        if let Err(destroy_error) = window.destroy() {
+            eprintln!("关闭初始化失败的窗口 {label} 时发生错误：{destroy_error}");
+        }
+        return Err(error);
+    }
+    Ok(window)
+}
+
+fn navigate(
+    window: &WebviewWindow,
+    entry: Url,
+    roots: Arc<Roots>,
+    cors: String,
+) -> std::result::Result<(), Box<dyn std::error::Error>> {
     let (send, receive) = mpsc::channel();
     window.with_webview(move |view| {
-        // Tauri 在 setup 的主线程上立即执行 with_webview 回调。
         let result = unsafe {
             view.controller().CoreWebView2().and_then(|webview| {
                 install(&webview, view.environment(), roots, cors)?;
@@ -47,7 +77,8 @@ pub(crate) fn start(app: &mut App, data_dir: &Path) -> std::result::Result<(), B
         };
         let _ = send.send(result);
     })?;
-    receive.try_recv()??;
+    // setup 在主线程直接执行回调，异步开窗在工作线程等待回调。
+    receive.recv()??;
     Ok(())
 }
 

@@ -48,7 +48,8 @@ interface AvatarAsset { url: ScopedAssetUrl; preview_44_url?: ScopedAssetUrl; pr
 export interface StageAssets extends StageRequest {
   theme_id: string; theme: Record<string, string> | null; pmx_url: ScopedAssetUrl | null;
   rig_url: ScopedAssetUrl | null; motion_manifest_url: ScopedAssetUrl | null; outfit_id: string | null;
-  outfits: StageOutfit[]; rig: unknown;
+  outfits: StageOutfit[];
+  rig: { bone_aliases?: Record<string, string>; viseme_morphs?: Record<string, string> } | null;
   pixel: { manifest_url: ScopedAssetUrl; sheet_url: ScopedAssetUrl } | null;
   composer_pet: { manifest_url: ScopedAssetUrl; states: Record<string, ScopedAssetUrl[]> } | null;
   avatar: { static_url: ScopedAssetUrl | null; emotions: Partial<Record<Embodiment['emotion'], AvatarAsset>> };
@@ -83,7 +84,14 @@ export interface WorkspaceDiagnostic {
 
 export type ToolCategory = 'read' | 'write' | 'shell' | 'search' | 'web' | 'mcp' | 'other';
 
+export interface StageTouchInput {
+  hit_zone: 'head' | 'face' | 'eyes' | 'hand' | 'shoulder' | 'body';
+  gesture: 'tap' | 'double_tap' | 'long_press' | 'drag';
+  timestamp: string;
+}
+export interface LipEnergy { message_id: string; energy: number }
 interface Payloads {
+  'user.touch': StageTouchInput & { message_id: string; character_id: string; count: number };
   'usage.updated': { turn_id: string; input_tokens: number; output_tokens: number; session_total_tokens: number; new_milestones: number[] };
   'user.message': { message_id: string; text: string };
   'character.delta': { message_id: string; delta: string };
@@ -126,6 +134,8 @@ export type SidecarEvent = { [K in keyof Payloads]: Envelope & {
 type ExecutionInput = { conversation_id: string; turn_id: string; text: string };
 
 interface Methods extends LibraryMethods {
+  'interaction.3d.touch': [StageTouchInput & { conversation_id: string; character_id: string },
+    { accepted: true; message_id: string; count: number }];
   'settings.desktop.get': [Record<string, never>, DesktopPreferences];
   'settings.desktop.save': [PreferencePatch, DesktopPreferences];
   'settings.voice.bind': [Required<StageRequest> & { voice: string }, DesktopPreferences];
@@ -169,8 +179,12 @@ export function request<K extends keyof Methods>(method: K, params: Methods[K][0
 }
 
 export const sidecarStatus = () => invoke<SidecarStatus>('sidecar_status');
+type LipFrame = Omit<Envelope, 'storage_cursor'> & { event: 'visual.3d.lip_sync';
+  payload: LipEnergy & { conversation_id: string } };
+export const onStageEvent = (handle: (frame: SidecarEvent | LipFrame) => void) =>
+  listen<SidecarEvent | LipFrame>('sidecar-event', ({ payload }) => handle(payload));
 export const onSidecarEvent = (handle: (frame: SidecarEvent) => void) =>
-  listen<SidecarEvent>('sidecar-event', ({ payload }) => handle(payload));
+  onStageEvent(frame => { if (frame.event !== 'visual.3d.lip_sync') handle(frame); });
 export const onSidecarStatus = (handle: (status: SidecarStatus) => void) =>
   listen<SidecarStatus>('sidecar-status', ({ payload }) => handle(payload));
 

@@ -19,15 +19,32 @@
         "height": 880,
         "minWidth": 820,
         "minHeight": 570
+      },
+      {
+        "label": "stage-3d",
+        "create": false,
+        "url": "/src/windows/stage-3d/partner/index.html",
+        "title": "白厄 · 桌面伙伴",
+        "width": 360,
+        "height": 560,
+        "decorations": false,
+        "transparent": true,
+        "shadow": false,
+        "resizable": true,
+        "alwaysOnTop": false,
+        "visible": false
       }
     ],
     "security": {
-      "csp": "default-src 'self'; connect-src 'self' ipc: http://ipc.localhost http://phainon-asset.localhost; img-src 'self' data: http://phainon-asset.localhost; style-src 'self' 'unsafe-inline'"
+      "csp": "default-src 'self'; script-src 'self' 'wasm-unsafe-eval' http://phainon-asset.localhost; worker-src 'self' blob:; connect-src 'self' data: ipc: http://ipc.localhost http://phainon-asset.localhost; img-src 'self' data: http://phainon-asset.localhost; style-src 'self' 'unsafe-inline'"
     }
   },
   "bundle": {
     "active": false,
     "icon": ["icons/icon.ico", "icons/icon.png"],
-    "resources": { "../../assets/characters/phainon/pixel/": "assets/characters/phainon/pixel/" }
+    "resources": {
+      "../../assets/characters/phainon/pixel/": "assets/characters/phainon/pixel/",
+      "../../assets/vendor/": "assets/vendor/"
+    }
   }
 }

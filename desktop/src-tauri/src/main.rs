@@ -9,11 +9,26 @@ mod asset_webview;
 #[cfg(windows)]
 mod assets;
 mod instance;
+mod partner;
 mod sidecar;
 
 use serde_json::Value;
 use sidecar::{Bridge, RpcError, Status};
-use tauri::{Manager, State};
+use tauri::{Manager, State, utils::config::WindowConfig};
+
+const MAIN_WINDOW: &str = "main";
+
+fn window_config<'a>(
+    app: &'a impl Manager<tauri::Wry>,
+    label: &str,
+) -> Result<&'a WindowConfig, Box<dyn std::error::Error>> {
+    app.config()
+        .app
+        .windows
+        .iter()
+        .find(|window| window.label == label)
+        .ok_or_else(|| format!("缺少窗口 {label} 的配置").into())
+}
 
 #[tauri::command]
 fn sidecar_status(bridge: State<'_, Bridge>) -> Status {
@@ -30,6 +45,7 @@ async fn sidecar_request(
         "conversation.open"
         | "conversation.list"
         | "conversation.send"
+        | "interaction.3d.touch"
         | "conversation.verdict.retry"
         | "library.cards.list"
         | "library.cards.import"
@@ -111,15 +127,15 @@ fn main() {
         .plugin(tauri_plugin_dialog::init())
         .setup(move |app| {
             app.manage(Bridge::start(app.handle().clone(), &setup.data_dir));
+            app.manage(partner::PartnerState::new(&setup.data_dir));
             #[cfg(windows)]
             {
                 asset_webview::start(app, &setup.data_dir)?;
                 setup.activation.listen(app.handle().clone());
             }
             #[cfg(not(windows))]
-            for config in &app.config().app.windows {
-                tauri::WebviewWindowBuilder::from_config(app, config)?.build()?;
-            }
+            tauri::WebviewWindowBuilder::from_config(app, window_config(app, MAIN_WINDOW)?)?
+                .build()?;
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -127,14 +143,25 @@ fn main() {
             sidecar_request,
             list_backdrops,
             configure_gallery,
-            inspect_gallery
+            inspect_gallery,
+            partner::stage_partner_open,
+            partner::stage_partner_context,
+            partner::stage_partner_update,
+            partner::stage_partner_close,
+            partner::stage_partner_pin,
         ])
         .build(tauri::generate_context!())
         .expect("桌面主窗初始化失败");
 
-    app.run(|handle, event| {
-        if matches!(event, tauri::RunEvent::Exit) {
-            handle.state::<Bridge>().shutdown();
+    app.run(|handle, event| match event {
+        tauri::RunEvent::WindowEvent {
+            label,
+            event: tauri::WindowEvent::Destroyed,
+            ..
+        } => {
+            partner::window_destroyed(handle, &label);
         }
+        tauri::RunEvent::Exit => handle.state::<Bridge>().shutdown(),
+        _ => {}
     });
 }

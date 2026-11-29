@@ -8,10 +8,9 @@ from typing import Any
 from zipfile import ZipFile
 
 from PIL import Image, ImageDraw
-from pymeshio.common import BinaryReader
-from pymeshio.pmx import Model, reader
 
 from .asset_paths import within
+from .pmx_metadata import PmxMetadata, PmxName, read_pmx_metadata
 
 _MAX_ZIP_BYTES = 1024 ** 3
 _BONES = {
@@ -62,32 +61,15 @@ def _select_model(root: Path) -> Path:
     return within(root, models[0])
 
 
-def _read_model(path: Path) -> Model:
-    with path.open("rb") as raw:
-        header = BinaryReader(raw)
-        if header.unpack("4s", 4) != b"PMX ":
-            raise ValueError(f"不是有效的 PMX 文件：{path}")
-        version = header.read_float()
-        if version != 2.0:
-            raise ValueError(f"PMX 版本 {version:.2f} 暂不支持；请使用 PMX 2.0：{path}")
-        raw.seek(0)
-        model = reader.read(raw)
-    if not model.vertices or not model.indices or len(model.indices) % 3:
-        raise ValueError(f"PMX 未包含有效的三角网格：{path}")
-    if min(model.indices) < 0 or max(model.indices) >= len(model.vertices):
-        raise ValueError(f"PMX 面索引超出顶点范围：{path}")
-    return model
-
-
-def _aliases(items, candidates: dict[str, tuple[str, ...]]) -> dict[str, str]:
+def _aliases(items: list[PmxName], candidates: dict[str, tuple[str, ...]]) -> dict[str, str]:
     names = {name.strip().casefold(): item.name or item.english_name
              for item in items for name in (item.name, item.english_name) if name}
     return {key: names[alias] for key, aliases in candidates.items()
             if (alias := next((alias for alias in aliases if alias in names), None)) is not None}
 
 
-def _rig(model: Model, vertices: list[tuple[float, float, float]]) -> dict[str, Any]:
-    axes = tuple(zip(*vertices, strict=True))
+def _rig(model: PmxMetadata) -> dict[str, Any]:
+    axes = tuple(zip(*model.vertices, strict=True))
     return {
         "schema_version": 1, "bone_profile": "auto_mmd_standard", "scale": 1.0,
         "camera_offset": [0.0, 0.0, 0.0],
@@ -97,7 +79,8 @@ def _rig(model: Model, vertices: list[tuple[float, float, float]]) -> dict[str, 
     }
 
 
-def _preview(path: Path, model: Model, vertices: list[tuple[float, float, float]]) -> None:
+def _preview(path: Path, model: PmxMetadata) -> None:
+    vertices = model.vertices
     image = Image.new("RGBA", (256, 256), (0, 0, 0, 0))
     draw = ImageDraw.Draw(image)
     xs, ys, _ = zip(*vertices, strict=True)
@@ -122,7 +105,7 @@ def _preview(path: Path, model: Model, vertices: list[tuple[float, float, float]
     image.save(path, format="WEBP", lossless=True)
 
 
-def _texture_paths(model: Model, model_path: Path, root: Path) -> list[Path]:
+def _texture_paths(model: PmxMetadata, model_path: Path, root: Path) -> list[Path]:
     paths, missing = [], []
     for reference in model.textures:
         if not reference:
@@ -161,10 +144,9 @@ def import_outfit(source: Path, target: Path) -> None:
         else:
             raise ValueError("请选择 PMX 文件、模型文件夹或 ZIP")
 
-        model = _read_model(model_path)
+        model = read_pmx_metadata(model_path)
         textures = _texture_paths(model, model_path, root)
-        vertices = [(v.position.x, v.position.y, v.position.z) for v in model.vertices]
-        if not all(math.isfinite(value) for vertex in vertices for value in vertex):
+        if not all(math.isfinite(value) for vertex in model.vertices for value in vertex):
             raise ValueError(f"PMX 顶点坐标无效：{model_path}")
         ready = work / "ready"
         ready.mkdir()
@@ -179,7 +161,7 @@ def import_outfit(source: Path, target: Path) -> None:
             "model": model_dest.relative_to(ready).as_posix(),
             "name": model.name or model_path.stem,
         }, ensure_ascii=False), encoding="utf-8")
-        (ready / "rig.json").write_text(json.dumps(_rig(model, vertices), ensure_ascii=False),
+        (ready / "rig.json").write_text(json.dumps(_rig(model), ensure_ascii=False),
                                        encoding="utf-8")
-        _preview(ready / "preview.webp", model, vertices)
+        _preview(ready / "preview.webp", model)
         ready.rename(target)

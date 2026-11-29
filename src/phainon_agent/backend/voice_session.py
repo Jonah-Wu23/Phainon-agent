@@ -92,9 +92,20 @@ class VoiceSession:
         await self._stop_playback()
         self._play_owner = cid
         message_id = payload['message_id']
+        started = False
 
         async def playback_state(state: str) -> None:
             await self._emit(ctx, 'voice.playback.state', {'state': state, 'message_id': message_id})
+
+        async def on_playing() -> None:
+            nonlocal started
+            await playback_state('playing')
+            started = True
+
+        async def lip_sync(energy: float) -> None:
+            # 开流失败或提前取消时，清理产生的零值不能唤起新窗口的口型。
+            if started:
+                await self._emit(ctx, 'visual.3d.lip_sync', {'message_id': message_id, 'energy': energy})
 
         async def play() -> None:
             runtime = None
@@ -105,7 +116,10 @@ class VoiceSession:
                 runtime.set_playback_active(True)
                 await playback_state('synthesizing')
                 voice_id = self._voice_id(ctx.character_id, ctx.timeline_id)
-                await Speaker().play(runtime.speak(speech, voice_id=voice_id), lambda: playback_state('playing'))
+                await Speaker().play(
+                    runtime.speak(speech, voice_id=voice_id), on_playing,
+                    on_energy=lip_sync,
+                )
             except Exception as error:
                 await self._failed(ctx, 'playback', error)
             finally:

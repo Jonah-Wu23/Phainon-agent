@@ -1,0 +1,376 @@
+/// <reference lib="webworker" />
+import * as THREE from 'three';
+import { OutlineEffect } from 'three/addons/effects/OutlineEffect.js';
+import { ensureAmmoLoaded } from '../model/ammo';
+import { loadModelWithId } from '../model/load';
+import { createAppearance, StageLighting } from './appearance';
+import { CameraFraming, relaxArms } from './framing';
+import type { StageHitZone, StageTouch } from './embodiment-types';
+import { ModelHit } from './model-hit';
+import { MotionManifest } from './motion-manifest';
+import { StagePerformance } from './stage-performance';
+import { StageTouches } from './touch';
+import { prepareGraphics, type GpuJob } from './gpu';
+import { Landscape } from './landscape';
+import { readPhysicsData, StagePhysics } from './physics';
+import type { SceneCommand, SceneInit, SceneReply, SceneTiming } from './worker-protocol';
+
+const scope = self as unknown as DedicatedWorkerGlobalScope;
+
+function reply(message: SceneReply, transfer: Transferable[] = []) {
+  scope.postMessage(message, transfer);
+}
+
+function relayTimings(records: PerformanceEntry[]) {
+  const entries: SceneTiming[] = [];
+  for (const record of records) {
+    if (!record.name.startsWith('easel:stage:') && !record.name.startsWith('easel:pmx:')) continue;
+    const { name, entryType, startTime, duration, detail } = record as PerformanceMark | PerformanceMeasure;
+    entries.push({ name, entryType, startTime, duration, detail });
+    if (entryType === 'mark') performance.clearMarks(name);
+    else performance.clearMeasures(name);
+  }
+  if (entries.length) reply({ kind: 'timing', timeOrigin: performance.timeOrigin, entries });
+}
+
+function errorDetails(cause: unknown) {
+  const error = cause instanceof Error ? cause : new Error(String(cause));
+  return { message: error.message, stack: error.stack };
+}
+
+function start({ canvas, url, loadId, rig, motionManifestUrl, size, state, transparent, eco }: SceneInit) {
+  const observer = new PerformanceObserver(list => relayTimings(list.getEntries()));
+  observer.observe({ entryTypes: ['mark', 'measure'] });
+  const abort = new AbortController();
+  const scene = new THREE.Scene();
+  const pointer = new THREE.Vector2();
+  let renderer: THREE.WebGLRenderer | undefined;
+  let landscape: Landscape | undefined;
+  let lighting: StageLighting | undefined;
+  let restoreAppearance: (() => void) | undefined;
+  let disposeModel: (() => void) | undefined;
+  let camera: CameraFraming | undefined;
+  let performanceRig: StagePerformance | undefined;
+  let modelHit: ModelHit | undefined;
+  const touchFeedback: { hit_zone: StageHitZone; inputAt: number }[] = [];
+  const touchReports: StageTouch[] = [];
+  let touchX = 0;
+  const touches = new StageTouches((zone, inputAt) => {
+    performanceRig?.touch(performance.now(), touchX);
+    touchFeedback.push({ hit_zone: zone, inputAt });
+  }, (zone, gesture) => performanceRig?.playTouch(state.timeline, zone, gesture),
+  touch => {
+    if (touchFeedback.length) touchReports.push(touch);
+    else reply({ kind: 'touch', touch });
+  });
+  let physics: StagePhysics | undefined;
+  let outline: OutlineEffect | undefined;
+  let graphics: Generator<GpuJob> | undefined;
+  let model: THREE.SkinnedMesh | undefined;
+  let animation = 0;
+  let prepared = false;
+  let settlingPhysics = false;
+  let resizePending = true;
+  let ready = false;
+  let hovered = false;
+  let lastInteraction = performance.now();
+  let lastFrame = 0;
+  let lastShot: string | undefined;
+  let elapsed = 0;
+  let callbacks = 0;
+  let physicsSteps = 0;
+
+  function profile<T>(phase: string, run: () => T): T {
+    if (ready) return run();
+    const start = performance.now();
+    try {
+      return run();
+    } finally {
+      performance.measure('easel:stage:' + phase, { start, detail: { timeline: state.timeline } });
+    }
+  }
+
+  function fail(cause: unknown) {
+    if (abort.signal.aborted) return;
+    stop();
+    relayTimings(observer.takeRecords());
+    reply({ kind: 'error', ...errorDetails(cause) });
+  }
+
+  function render(now: number) {
+    if (!renderer || !camera || !outline) return;
+    const delta = lastFrame ? Math.min((now - lastFrame) / 1000, .1) : 0;
+    lastFrame = now;
+    elapsed += delta;
+    const shot = state.framing ?? (now - lastInteraction >= 45000 ? 'half' : 'bust');
+    camera.setShot(shot, now);
+    if (shot !== lastShot) {
+      performance.mark('easel:stage:shot', { detail: { shot } });
+      lastShot = shot;
+    }
+    camera.update(now);
+    if (ready && (delta > 0 || touchFeedback.length)) performanceRig?.update(now, elapsed, delta, pointer, state);
+    if (physics && delta > 0) {
+      physics.step(delta);
+      physicsSteps++;
+    }
+    renderer.autoClear = false;
+    renderer.setRenderTarget(null);
+    renderer.clear();
+    if (landscape) {
+      profile('landscape', () => landscape!.render(renderer!));
+      renderer.clearDepth();
+    }
+    profile('model-render', () => (eco ? renderer! : outline!).render(scene, camera!.camera));
+    if (touchFeedback.length) {
+      const renderedAt = performance.timeOrigin + performance.now();
+      for (const detail of touchFeedback) performance.mark('easel:stage:touch-feedback', {
+        detail: { ...detail, renderedAt },
+      });
+      touchFeedback.length = 0;
+      for (const touch of touchReports) reply({ kind: 'touch', touch });
+      touchReports.length = 0;
+    }
+  }
+
+  function captureFirstFrame() {
+    return createImageBitmap(canvas).then(snapshot => {
+      if (abort.signal.aborted) {
+        snapshot.close();
+        return;
+      }
+      performance.mark('easel:stage:resources', { detail: {
+        url, geometries: renderer!.info.memory.geometries, textures: renderer!.info.memory.textures,
+      } });
+      relayTimings(observer.takeRecords());
+      reply({ kind: 'ready', snapshot }, [snapshot]);
+      if (motionManifestUrl) {
+        void MotionManifest.load(new URL(motionManifestUrl, scope.location.href).href, abort.signal)
+          .then(manifest => { if (!abort.signal.aborted) performanceRig?.setManifest(manifest); }).catch(fail);
+      }
+    });
+  }
+
+  function tick(now: number) {
+    callbacks++;
+    animation = 0;
+    if (!state.active || abort.signal.aborted) return;
+    try {
+      if (graphics) {
+        if (resizePending) profile('resize', () => resize(now));
+        const end = performance.now() + 4;
+        do {
+          const next = graphics.next();
+          if (next.done) {
+            graphics = undefined;
+            break;
+          }
+          const [phase, run] = next.value;
+          profile(phase, run);
+          if (phase === 'upload-texture' || phase.startsWith('landscape-')) break;
+        } while (performance.now() < end);
+      } else if (settlingPhysics) {
+        settlingPhysics = !profile('physics-prepare', () => physics!.prepareFrame());
+      } else {
+        // Ammo 在原始 PMX 姿态中构建关节，预热完再放下手臂。
+        if (!ready && model) profile('arm-pose', () => relaxArms(model!));
+        const resized = resizePending;
+        if (resized) profile('resize', () => resize(now));
+        const engaged = hovered || state.pipeline === 'speaking' || state.pipeline === 'listening' || state.pipeline === 'vad_active';
+        const interval = 1000 / (engaged ? 60 : 30);
+        if (!ready || resized || now - lastFrame >= interval - 1) render(now);
+        if (!ready) {
+          ready = true;
+          void captureFirstFrame().catch(fail);
+        }
+      }
+    } catch (error) {
+      fail(error);
+      return;
+    }
+    animation = scope.requestAnimationFrame(tick);
+  }
+
+  function synchronize() {
+    if (animation) scope.cancelAnimationFrame(animation);
+    animation = 0;
+    lastFrame = 0;
+    if (prepared && state.active && !abort.signal.aborted) animation = scope.requestAnimationFrame(tick);
+  }
+
+  function resize(now: number) {
+    if (!renderer || !camera) return;
+    resizePending = false;
+    const { width, height, pixelRatio } = size;
+    renderer.setDrawingBufferSize(width, height, pixelRatio);
+    landscape?.resize(canvas.width, canvas.height);
+    camera.resize(width, height, now, !ready);
+  }
+
+  function contextLost(event: Event) {
+    event.preventDefault();
+    const reason = (event as WebGLContextEvent).statusMessage;
+    fail(new Error('显卡上下文丢失' + (reason ? '：' + reason : '')));
+  }
+
+  async function initialize() {
+    renderer = profile('renderer', () => new THREE.WebGLRenderer({ canvas, antialias: true, alpha: transparent || eco }));
+    if (transparent || eco) renderer.setClearColor(0, 0);
+    renderer.autoClear = false;
+    renderer.outputColorSpace = THREE.SRGBColorSpace;
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.04;
+    renderer.debug.onShaderError = (gl, program, vertex, fragment) => {
+      throw new Error('3D 着色器编译失败：' + [gl.getProgramInfoLog(program),
+        gl.getShaderInfoLog(vertex), gl.getShaderInfoLog(fragment)].filter(Boolean).join('\n'));
+    };
+    if (!transparent && !eco) {
+      landscape = new Landscape();
+      landscape.setTimeline(state.timeline);
+    }
+    const loaded = await loadModelWithId(url, abort.signal, fraction => {
+      if (!abort.signal.aborted) reply({ kind: 'progress', fraction });
+    }, loadId);
+    if (abort.signal.aborted) {
+      loaded.dispose();
+      return;
+    }
+    disposeModel = loaded.dispose;
+    model = loaded.mesh;
+    const data = readPhysicsData(model);
+    if (data) {
+      const ammoAt = performance.now();
+      await ensureAmmoLoaded(abort.signal);
+      performance.measure('easel:stage:ammo-load', { start: ammoAt, detail: { timeline: state.timeline } });
+      abort.signal.throwIfAborted();
+      physics = new StagePhysics(loaded.mesh, data);
+      settlingPhysics = true;
+    }
+    restoreAppearance = profile('appearance', () => createAppearance(loaded.mesh, state.timeline));
+    scene.add(loaded.mesh);
+    camera = profile('framing', () => new CameraFraming(loaded.mesh, rig?.bone_aliases));
+    performanceRig = new StagePerformance(model, loaded.morphs, camera, rig, abort.signal, fail);
+    modelHit = new ModelHit(model, camera.height, rig?.bone_aliases);
+    lighting = new StageLighting(scene, camera.box);
+    lighting.setTimeline(state.timeline, eco);
+    outline = new OutlineEffect(renderer, { defaultThickness: .0022, defaultColor: [.16, .17, .23] });
+    outline.autoClear = false;
+    graphics = prepareGraphics(renderer, scene, camera.camera, loaded.mesh, outline, landscape);
+    camera.setShot(state.framing ?? 'bust', performance.now(), true);
+    prepared = true;
+    synchronize();
+  }
+
+  function stop() {
+    abort.abort();
+    touches.reset();
+    if (animation) scope.cancelAnimationFrame(animation);
+    animation = 0;
+  }
+
+  async function release() {
+    stop();
+    canvas.removeEventListener('webglcontextlost', contextLost);
+    observer.disconnect();
+    try {
+      await initialization;
+      physics?.dispose();
+      restoreAppearance?.();
+      disposeModel?.();
+      lighting?.dispose();
+      landscape?.dispose();
+      scene.clear();
+    } finally {
+      try {
+        renderer?.dispose();
+      } finally {
+        renderer?.forceContextLoss();
+      }
+    }
+  }
+
+  canvas.addEventListener('webglcontextlost', contextLost);
+  const initialization = initialize().catch(fail);
+  function receive(command: Exclude<SceneCommand, SceneInit | { kind: 'dispose' }>) {
+    if (abort.signal.aborted) return;
+    switch (command.kind) {
+      case 'state': {
+        const previous = state;
+        state = command.state;
+        if (state.timeline !== previous.timeline) {
+          landscape?.setTimeline(state.timeline);
+          lighting?.setTimeline(state.timeline, eco);
+        }
+        if (state.active !== previous.active) {
+          if (!state.active) {
+            touches.reset();
+            touchFeedback.length = 0;
+            touchReports.length = 0;
+          }
+          synchronize();
+          performance.mark('easel:stage:activity', { detail: { active: state.active, callbacks, physicsSteps, loadId } });
+        }
+        break;
+      }
+      case 'size':
+        size = command.size;
+        resizePending = true;
+        break;
+      case 'move':
+        pointer.set(command.x, command.y);
+        lastInteraction = performance.now();
+        break;
+      case 'hover':
+        hovered = command.hovered;
+        if (hovered) lastInteraction = performance.now();
+        else pointer.set(0, 0);
+        break;
+      case 'interact':
+        lastInteraction = performance.now();
+        break;
+      case 'touch-start': {
+        if (!state.active || !ready || !camera) break;
+        const zone = modelHit?.pick(command.x, command.y, camera.camera);
+        if (zone) {
+          touchX = command.x;
+          lastInteraction = performance.now();
+          touches.start(command, zone);
+        }
+        break;
+      }
+      case 'touch-end':
+        if (state.active) touches.end(command.timestamp);
+        break;
+      case 'touch-drag':
+        if (state.active) touches.drag();
+        break;
+      case 'touch-cancel':
+        touches.cancelPress();
+        break;
+      case 'touch-key':
+        if (state.active && ready && modelHit?.hasHead) {
+          touchX = 0;
+          lastInteraction = performance.now();
+          touches.key(command.inputAt, command.timestamp);
+        }
+        break;
+    }
+  }
+  return { receive, release };
+}
+
+let stage: ReturnType<typeof start> | undefined;
+scope.onmessage = ({ data }: MessageEvent<SceneCommand>) => {
+  if (data.kind === 'init') stage = start(data);
+  else if (data.kind === 'dispose') {
+    if (!stage) {
+      reply({ kind: 'released' });
+      return;
+    }
+    void stage.release().then(
+      () => reply({ kind: 'released' }),
+      cause => reply({ kind: 'released', error: errorDetails(cause) }),
+    );
+    stage = undefined;
+  } else stage?.receive(data);
+};

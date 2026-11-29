@@ -1,0 +1,12 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "stage-3d",
+  "description": "桌面伙伴窗事件、拖动和缩放",
+  "windows": ["stage-3d"],
+  "permissions": [
+    "core:event:default",
+    "core:window:allow-is-minimized",
+    "core:window:allow-start-dragging",
+    "core:window:allow-start-resize-dragging"
+  ]
+}
