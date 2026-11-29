@@ -25,7 +25,7 @@ def enter_workshop(page):
         drawer = page.locator('.session-drawer')
         if not drawer.count():
             page.locator('.letter-project').click()
-        drawer.locator('.recent-list button').filter(has_text='正午麦田').first.click()
+        drawer.locator('.recent-list button').filter(has_text='哀丽秘榭').first.click()
         visit.wait_for()
     if page.locator('.easel').get_attribute('data-stage') != 'workshop':
         visit.click()
@@ -54,7 +54,7 @@ def capture_desktop(page):
     page.set_viewport_size({'width': 1440, 'height': 900})
     if not page.locator('.pixel-visit').count():
         enter_workshop(page)
-    select_timeline(page, 'pre34', '正午麦田')
+    select_timeline(page, 'pre34', '哀丽秘榭')
     capture(page, 'desktop-noon', 1440, 900, 12, 'noon')
     page.get_by_role('button', name='传信石板', exact=True).click()
     expect(page.get_by_role('textbox', name='输入消息')).to_be_focused()

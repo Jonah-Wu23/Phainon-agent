@@ -148,17 +148,15 @@ function PartnerWindow() {
         key={JSON.stringify([stage.context.session, stage.context.assets.character_id, stage.context.url,
           stage.context.motionManifestUrl, stage.context.assets.rig_url, stage.context.timeline])} />
       : <p className="partner-status" role="alert">桌面伙伴载入失败：{stage.error}</p>}
-    <div className="partner-grip partner-grip--move" title="拖动窗口" onPointerDown={event => startGesture(event)}>
-      <GripHorizontal aria-hidden="true" size={17} />
-    </div>
     <div className="partner-actions">
+      <button className="partner-grip--move" type="button" title="拖动窗口" aria-label="拖动窗口"
+        onPointerDown={event => startGesture(event)}><GripHorizontal aria-hidden="true" size={14} /></button>
+      <button className="partner-grip--resize" type="button" title="调整窗口大小" aria-label="调整窗口大小"
+        onPointerDown={event => startGesture(event, true)}><Scaling aria-hidden="true" size={13} /></button>
       <button type="button" title="置顶" aria-label="置顶" aria-pressed={pinned} disabled={pending}
         onClick={() => void control('pin')}><Pin aria-hidden="true" size={16} /></button>
       <button type="button" title="回到窗口里" aria-label="回到窗口里" disabled={pending}
         onClick={() => void control('close')}><ArrowDownToLine aria-hidden="true" size={16} /></button>
-    </div>
-    <div className="partner-grip partner-grip--resize" title="调整窗口大小" onPointerDown={event => startGesture(event, true)}>
-      <Scaling aria-hidden="true" size={16} />
     </div>
     {windowError !== undefined ? <p className="partner-window-error" role="alert">窗口操作失败：{windowError}</p> : null}
   </main>;

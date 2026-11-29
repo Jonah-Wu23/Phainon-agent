@@ -109,7 +109,7 @@ export async function verifyPartner({ page, port, click, waitFor, connect, captu
     rows.push(row);
     await click(page, '.easel-stage-picker button', '移到桌面');
     await waitFor('主窗释放角色并显示召回入口', () => page.evaluate(() =>
-      !document.querySelector('.easel-character canvas') && !!document.querySelector('.easel-caption button:enabled')));
+      !document.querySelector('.easel-character canvas') && !!document.querySelector('.stage-partner-recall:enabled')));
     const target = await waitFor('原生伙伴 WebView', partnerTarget);
     const partner = await connect(target.webSocketDebuggerUrl);
     try {
@@ -125,14 +125,15 @@ export async function verifyPartner({ page, port, click, waitFor, connect, captu
         await waitFor('伙伴窗置顶', () => partner.evaluate(() => !!document.querySelector('[aria-label="置顶"][aria-pressed="true"]')));
         row.controls = await page.evaluate(() => {
           const picker = document.querySelector('.easel-stage-picker').getBoundingClientRect();
-          const recall = document.querySelector('.stage-partner-recall').getBoundingClientRect();
-          return { pickerHeight: picker.height, recallHeight: recall.height,
-            separated: picker.bottom <= recall.top || recall.bottom <= picker.top };
+          const recall = document.querySelector('.stage-partner-recall');
+          const { x, y, width, height } = recall.getBoundingClientRect();
+          return { pickerHeight: picker.height, recallHeight: height,
+            reachable: recall.contains(document.elementFromPoint(x + width / 2, y + height / 2)) };
         });
-        assert(row.controls.pickerHeight < 100 && row.controls.separated, '画架按钮被拉高或遮住召回入口');
+        assert(row.controls.pickerHeight < 100 && row.controls.reachable, '画签遮住了召回入口');
         await capture();
       }
-      if (index === 1) await click(page, '.easel-caption button', '请他回来');
+      if (index === 1) await click(page, '.stage-partner-recall', '请他回来');
       else await click(partner, 'button[aria-label="回到窗口里"]');
     } finally {
       partner.close();

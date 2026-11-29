@@ -23,7 +23,7 @@ import { initialState, reducer } from './state';
 import { LetterComposer, PERMISSIONS } from './LetterComposer';
 
 const TIMELINES: Record<PhainonTimeline, { title: string; era: string }> = {
-  pre34: { title: '正午麦田', era: '3.4 前' },
+  pre34: { title: '哀丽秘榭', era: '3.4 前' },
   v36_khaslana: { title: '重逢的黎明', era: '3.4 后' },
 };
 

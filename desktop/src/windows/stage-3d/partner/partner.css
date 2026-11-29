@@ -15,45 +15,44 @@ html, body, #root, .partner-window {
 
 .partner-window { position: relative; }
 
-.partner-grip, .partner-actions button, .partner-status, .partner-window-error {
-  color: var(--partner-paper);
-  background: var(--partner-ink);
-  border-radius: 8px;
-}
-
-.partner-grip, .partner-actions {
+.partner-actions {
   position: absolute;
+  top: 9px;
+  right: 9px;
+  display: flex;
+  gap: 4px;
   opacity: 0;
+  transition: opacity 160ms ease-out;
 }
+.partner-window:is(:hover, :focus-within) .partner-actions { opacity: 1; }
 
-.partner-window:hover :is(.partner-grip, .partner-actions),
-.partner-window:focus-within :is(.partner-grip, .partner-actions) { opacity: 1; }
+@media (hover: none) { .partner-actions { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .partner-actions { transition: none; } }
 
-@media (hover: none) {
-  .partner-grip, .partner-actions { opacity: 1; }
-}
-
-.partner-grip, .partner-actions button {
+.partner-actions button {
   display: grid;
   place-items: center;
-  width: 34px;
-  height: 34px;
-  border: 1px solid color-mix(in srgb, var(--partner-accent) 36%, var(--partner-ink));
-  box-sizing: border-box;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 1px solid #ab88685c;
+  border-radius: 50%;
+  color: var(--partner-ink);
+  background: color-mix(in srgb, var(--partner-paper) 79%, transparent);
+  cursor: pointer;
 }
-
-.partner-grip { touch-action: none; }
-.partner-grip--move { top: 8px; left: 8px; cursor: move; }
-.partner-grip--resize { right: 8px; bottom: 8px; cursor: nwse-resize; }
-
-.partner-actions { top: 8px; right: 8px; display: flex; gap: 5px; }
-.partner-actions button { cursor: pointer; }
+.partner-actions .partner-grip--move { cursor: move; touch-action: none; }
+.partner-actions .partner-grip--resize { cursor: nwse-resize; touch-action: none; }
 .partner-actions button:disabled { opacity: .6; cursor: wait; }
-.partner-actions button:is(:hover, [aria-pressed='true']) { color: var(--partner-accent); }
+.partner-actions button:is(:hover, [aria-pressed='true']) { background: var(--partner-paper); }
 .partner-actions button:focus-visible { outline: 2px solid var(--partner-accent); outline-offset: 2px; }
+
 
 .partner-status, .partner-window-error {
   position: absolute;
+  color: var(--partner-paper);
+  background: var(--partner-ink);
+  border-radius: 8px;
   left: 8px;
   right: 50px;
   margin: 0;

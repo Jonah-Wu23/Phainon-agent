@@ -13,7 +13,7 @@ import { fileURLToPath } from 'node:url';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const root = resolve(here, '../..');
-const artifactRoot = join(root, 'desktop/.artifacts/phase3');
+const artifactRoot = resolve(root, process.env.PHAINON_ACCEPTANCE_ARTIFACTS ?? 'desktop/.artifacts/phase3');
 const origin = 'http://tauri.localhost';
 const usage = 'node tests/integration/phase3_webview2_acceptance.mjs <Tauri exe> <隔离目录> [--third-party|--third-party-only|--touch|--wardrobe|--fallback|--partner|--shots]';
 const timelines = ['pre34', 'v36_khaslana'];
@@ -331,11 +331,11 @@ async function main(executable, isolation, mode) {
       typeof window.__TAURI_INTERNALS__?.invoke === 'function' && !!document.querySelector('.connection.connected')));
     const recent = '.letter-start .recent-list button';
     const openPre34 = async () => {
-      await click(page, recent, '正午麦田');
+      await click(page, recent, '哀丽秘榭');
       await waitFor('对话输入框', () => page.evaluate(selector => !!document.querySelector(selector + ':enabled'), composer));
       if (await page.evaluate(s => [...document.querySelectorAll(s)].some(b => b.textContent === '只看画'), stagePicker)) await click(page, stagePicker, '只看画');
     };
-    const reloadModel = () => click(page, stagePicker, '回到白厄身边');
+    const reloadModel = () => click(page, stagePicker, '近一点看他');
     const switchTimeline = async text => {
       await click(page, '.letter-name');
       await click(page, '.timeline-menu button[aria-pressed="false"]', text);
@@ -395,14 +395,14 @@ async function main(executable, isolation, mode) {
       await click(page, '[aria-label="服装抽屉"]');
       report.outfits = [];
       for (const id of ['v36_khaslana', 'pre34', 'v36_khaslana', 'pre34', 'v36_khaslana']) {
-        const since = await page.evaluate(() => performance.now());
-        await click(page, '.stage-outfits button', id);
-        const resources = await waitFor('新服装完成绘制：' + id, () => page.evaluate((id, since) => {
+        const since = await page.evaluate(() => performance.now()), name = id === 'pre34' ? '白厄 · 常服' : '卡厄斯兰那';
+        await click(page, '.stage-outfits button', name);
+        const resources = await waitFor('新服装完成绘制：' + id, () => page.evaluate((name, since) => {
           const last = performance.getEntriesByName('easel:stage:resources').at(-1);
           const selected = document.querySelector('.stage-outfits [aria-pressed="true"]')?.textContent;
-          return last?.startTime > since && selected === id && document.querySelector('.easel-character[data-visible]')
+          return last?.startTime > since && selected === name && document.querySelector('.easel-character[data-visible]')
             ? last.detail : null;
-        }, id, since));
+        }, name, since));
         await page.send('HeapProfiler.collectGarbage');
         const heap = await page.send('Runtime.getHeapUsage');
         report.outfits.push({ id, ...resources, mainHeapBytes: heap.usedSize });
@@ -433,7 +433,7 @@ async function main(executable, isolation, mode) {
       for (const timeline of [...timelines].reverse()) {
         const row = report.artwork[timeline] = {};
         try {
-          if (timeline === 'pre34') await switchTimeline('正午麦田');
+          if (timeline === 'pre34') await switchTimeline('哀丽秘榭');
           await waitFor(timeline + ' 会话', () => page.evaluate(timeline => document.querySelector('.easel-shell')?.dataset.timeline === timeline, timeline));
           await click(page, stagePicker, '只看画');
           row.file = await waitFor(timeline + ' 官图', async () => {

@@ -80,13 +80,16 @@ export function LetterTranscript({
     ));
   }
 
+  const empty = !messages.length;
+  const today = empty ? new Date().toISOString() : undefined;
   return (
-    <div className="chat-scroll" ref={chat} onScroll={event => {
+    <div className="chat-scroll" data-empty-letter={empty || undefined} ref={chat} onScroll={event => {
       const view = event.currentTarget;
       followChat.current = view.scrollHeight - view.scrollTop - view.clientHeight < 96;
     }}>
       {conversation ? (
         <div className="transcript" aria-label="会话记录">
+          {empty && <LetterDate at={today} dateOnly />}
           {messages.map((message, index) => {
             const streaming = !message.timestamp && message.message_id === streamingMessage;
             const isCharacter = message.role === 'character';
@@ -116,6 +119,7 @@ export function LetterTranscript({
         </div>
       ) : (
         <section className="letter-start">
+          <LetterDate at={today} dateOnly />
           {recentRows.length ? (
             <>
               <h2>最近会话</h2>

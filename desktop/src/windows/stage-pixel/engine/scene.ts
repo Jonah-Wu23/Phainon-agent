@@ -51,6 +51,8 @@ export interface PixelScene {
   customSprite?: DirectorSprite;
   world: Container;
   entities: Container;
+  roomLayer: Container;
+  furnishings: Container[];
   character: Sprite;
   chimera: Sprite;
   tablet: Sprite;
@@ -177,6 +179,7 @@ export async function createScene(
     const customAtlas = customData ? parse(3) : undefined;
     const layers = new Map<string, Container>();
     const sprites = new Map<string, Sprite>();
+    const furnishings: Container[] = [];
     const machineContainer = new Container({ label: 'machine' });
     const machineBody = new Sprite(frame(machineAtlas, 'machine'));
     const machineRunes = new Sprite({ texture: frame(machineAtlas, 'machine_runes'), blendMode: 'add' });
@@ -190,6 +193,7 @@ export async function createScene(
       world.addChild(layer);
       if (config.kind === 'extensions') {
         addExtensions(layer, room, roomAtlas);
+        furnishings.push(layer);
         continue;
       }
       for (const item of config.sprites) {
@@ -214,11 +218,13 @@ export async function createScene(
           place(backSprite, { ...item, height: cut, sortY: item.y + cut });
           place(frontSprite, { ...item, y: item.y + cut, height: item.height - cut });
           layer.addChild(backSprite, frontSprite);
+          furnishings.push(backSprite, frontSprite);
           continue;
         }
         const sprite = new Sprite({ texture, label: item.frame, blendMode: config.blendMode });
         place(sprite, item);
         sprites.set(item.frame, sprite);
+        if (config.id === 'entities' || config.id === 'floor_decor' || config.id === 'foreground') furnishings.push(sprite);
         layer.addChild(sprite);
       }
     }
@@ -262,7 +268,8 @@ export async function createScene(
       timeline: 'pre34', period: 'noon', flip: false });
     app.stage.addChild(world);
     attached = true;
-    return { room, sprite: actorData, customSprite: customData, world, entities, character, chimera, tablet, update, destroy,
+    return { room, sprite: actorData, customSprite: customData, world, entities, roomLayer: layers.get('room')!,
+      furnishings, character, chimera, tablet, update, destroy,
       machine: { container: machineContainer, body: machineBody, runes: machineRunes, atlas: machineAtlas } };
   } finally {
     if (!attached) destroy();

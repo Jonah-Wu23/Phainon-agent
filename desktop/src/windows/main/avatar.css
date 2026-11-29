@@ -18,6 +18,12 @@
 .avatar-rim { background: var(--accent-2, var(--gold-text)); }
 .avatar-window { inset: 1px; background: var(--paper-deep, var(--gold-soft)); }
 .avatar-window > .avatar-layer { inset: -1px; }
+.character-avatar[data-avatar-timeline] .avatar-layer :is(img, canvas) {
+  filter: sepia(.22) saturate(.63) contrast(.96);
+}
+.character-avatar[data-avatar-timeline='v36_khaslana'] .avatar-layer :is(img, canvas) {
+  filter: sepia(.40) saturate(.54) contrast(.95);
+}
 .easel-avatar .avatar-layer :is(img, canvas) { width: 100%; height: 100%; object-fit: cover; }
 .easel-avatar .avatar-layer[data-muted] { filter: saturate(.75); opacity: .85; }
 .easel-avatar[data-gaze='user'] .avatar-layer :is(img, canvas) { transform: none; }

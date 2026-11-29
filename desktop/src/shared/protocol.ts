@@ -43,7 +43,14 @@ export type PreferencePatch = Partial<Pick<DesktopPreferences,
   'gallery_dir' | 'backdrops' | 'power_saver' | 'theme' | 'motion' | 'ptt_key' | 'vad_threshold'>>;
 type StageRequest = { character_id: string; timeline_id?: TimelineId };
 type ScopedAssetUrl = `phainon-asset://localhost/${'characters' | 'bundled' | 'backdrops'}/${string}`;
-interface StageOutfit { outfit_id: string; pmx_url: ScopedAssetUrl; rig_url: ScopedAssetUrl; preview_url: ScopedAssetUrl | null }
+interface StageOutfit {
+  outfit_id: string;
+  name: string;
+  pmx_url: ScopedAssetUrl;
+  rig_url: ScopedAssetUrl;
+  rig?: NonNullable<StageAssets['rig']>;
+  preview_url: ScopedAssetUrl | null;
+}
 interface AvatarAsset { url: ScopedAssetUrl; preview_44_url?: ScopedAssetUrl; preview_96_url?: ScopedAssetUrl }
 export interface StageAssets extends StageRequest {
   theme_id: string; theme: Record<string, string> | null; pmx_url: ScopedAssetUrl | null;

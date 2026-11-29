@@ -2,6 +2,7 @@ import 'pixi.js/unsafe-eval';
 import { Application, TextureSource } from 'pixi.js';
 import type { PixelCue, TimelineId } from '../../../shared/protocol';
 import { Camera, viewport } from './camera';
+import { paintPaperEdge } from './paper-edge';
 import { RoomLighting } from './lighting';
 import { createScene, type CharacterAtlas } from './scene';
 
@@ -45,7 +46,7 @@ export async function createRenderer(host: HTMLElement, signals: () => Signals, 
     app.destroy(true, { children: true });
     throw error;
   });
-  const lighting = new RoomLighting(scene.world, scene.entities);
+  const lighting = new RoomLighting(scene);
   const camera = new Camera();
   const director = new Director(scene.room, scene.sprite, scene.customSprite);
   const actors = new WorkshopActors(scene);
@@ -66,6 +67,7 @@ export async function createRenderer(host: HTMLElement, signals: () => Signals, 
   const measure = () => viewport(host.clientWidth, host.clientHeight, window.devicePixelRatio, narrow.matches);
   let view = measure();
   let time = 0;
+  let edgeKey = '';
   let head = { x: 0, y: 0 };
   function drawFrame(dt: number) {
     const { timeline, reduced, workshop, onFrame } = signals();
@@ -107,6 +109,11 @@ export async function createRenderer(host: HTMLElement, signals: () => Signals, 
     if (canvas.width !== width || canvas.height !== height) app.renderer.resize(width, height);
     canvas.style.width = (width / view.dpr) + 'px';
     canvas.style.height = (height / view.dpr) + 'px';
+    const key = [view.width, view.height, view.scale, view.dpr, view.narrow].join(':');
+    if (key !== edgeKey) {
+      edgeKey = key;
+      paintPaperEdge(canvas, view.width, view.height, view.scale / view.dpr, view.narrow);
+    }
     scene.world.scale.set(view.scale);
     // 改变画布尺寸会清空缓冲区，在同一帧重画，避免露出画架底层。
     drawFrame(0);

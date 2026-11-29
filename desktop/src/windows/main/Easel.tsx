@@ -370,6 +370,24 @@ export function Easel({ timeline, paused, assets, workshop, workshopHidden, powe
   useLayoutEffect(() => { if (settledTimeline) onPaperTimeline(settledTimeline); }, [settledTimeline, onPaperTimeline]);
   const pixel = assets?.character_id !== 'phainon' && assets?.pixel;
   const manifestUrl = pixel ? assetUrl(pixel.manifest_url) : undefined;
+  const stageActions = <>
+      {partner.away && <button className="stage-partner-recall" type="button" disabled={partner.busy} onClick={() => void partner.recall()}>白厄在桌面上 · 请他回来</button>}
+      {partner.error && <span role="alert">伙伴窗：{partner.error}</span>}
+      {releaseError && <span role="alert">无法切换到麦田小屋：{releaseError}</span>}
+      {!suspended && showCharacter && characterStatus === 'ready' && <button type="button" onClick={() => void partner.open()}>
+        移到桌面
+      </button>}
+      {!suspended && !powerSaver && artworkOnly && !partner.away && <button type="button" onClick={() => {
+        if (work.shown) work.visit();
+        setArtworkChoice(undefined);
+      }}>近一点看他</button>}
+      {!suspended && !powerSaver && workshop.connected && workshop.session && <button type="button" className="pixel-visit" onClick={() => {
+        if (!artworkOnly || !work.shown) work.visit();
+        setArtworkChoice(undefined);
+      }}>{artworkOnly ? '去工坊看看' : work.label}</button>}
+      {!suspended && !powerSaver && !artworkOnly && <button type="button" onClick={() => setArtworkChoice({ session: workshop.session })}>只看画</button>}
+  </>;
+
   return <section className="easel" ref={area} inert={settingsOpen} aria-label="画架" data-artwork={frame?.art.file} data-pinned={pinned || undefined}
     data-artwork-timeline={frame?.timeline ?? timeline} data-stage={showWork ? 'workshop' : showCharacter && characterStatus === 'ready' ? '3d' : 'artwork'}
     data-suspended={suspended || undefined} data-reduced={reduced || undefined}
@@ -381,7 +399,7 @@ export function Easel({ timeline, paused, assets, workshop, workshopHidden, powe
           <Picture frame={picture} width={size.width} height={size.height} narrow={size.narrow} />
         </div> : null)}
     </div>
-    {showCharacter ? <EaselStage onAssetsChanged={onAssetsChanged} url={assets!.pmx_url!} assets={assets!} session={workshop.session}
+    {showCharacter ? <EaselStage actions={stageActions} onAssetsChanged={onAssetsChanged} url={assets!.pmx_url!} assets={assets!} session={workshop.session}
       timeline={timeline} suspended={suspended || !!active || !!stageSwitch}
       reduced={reduced} onStatusChange={setCharacterStatus} onOpenSettings={onOpenSettings} /> : null}
     {!powerSaver ? <PixelStage workshop={workshop} timeline={frame?.timeline ?? timeline} reduced={reduced} visible={showWork}
@@ -397,27 +415,11 @@ export function Easel({ timeline, paused, assets, workshop, workshopHidden, powe
         current={active.previous} incoming={active.next} width={size.width} height={size.height} narrowed={size.narrow} reduced={reduced}
         overWorkshop={showWork} onBrush={onBrush} onSettle={() => setVisible(active.next)} onEnd={() => setTransition(undefined)} />
     </div> : null}
-    {!partner.away && !showWork && !showCharacter && !wantsWork ? <EaselCaption assets={assets} frame={frame} unavailable={unavailable} retry={retry} pinned={pinned}
-      togglePin={() => setPinned(value => !value)} advance={advance} advancing={!!active} onOpenSettings={onOpenSettings} /> : null}
-    {partner.away && <div className="easel-label easel-caption stage-partner-recall" role="status">
-      <button type="button" disabled={partner.busy} onClick={() => void partner.recall()}>白厄在桌面上 · 请他回来</button>
+    {!showCharacter && <div className="easel-label easel-stage-picker" role="group" aria-label="选择画架舞台">
+      {!partner.away && !showWork && !wantsWork && <EaselCaption assets={assets} frame={frame} unavailable={unavailable} retry={retry} pinned={pinned}
+        togglePin={() => setPinned(value => !value)} advance={advance} advancing={!!active} onOpenSettings={onOpenSettings} />}
+      {stageActions}
     </div>}
-    <div className="easel-label easel-stage-picker" role="group" aria-label="选择画架舞台">
-      {partner.error && <span role="alert">伙伴窗：{partner.error}</span>}
-      {releaseError && <span role="alert">无法切换到麦田小屋：{releaseError}</span>}
-      {!suspended && showCharacter && characterStatus === 'ready' && <button type="button" onClick={() => void partner.open()}>
-        移到桌面
-      </button>}
-      {!suspended && !powerSaver && artworkOnly && !partner.away && <button type="button" onClick={() => {
-        if (work.shown) work.visit();
-        setArtworkChoice(undefined);
-      }}>回到白厄身边</button>}
-      {!suspended && !powerSaver && workshop.connected && workshop.session && <button type="button" className="pixel-visit" onClick={() => {
-        if (!artworkOnly || !work.shown) work.visit();
-        setArtworkChoice(undefined);
-      }}>{artworkOnly ? '去工坊看看' : work.label}</button>}
-      {!suspended && !powerSaver && !artworkOnly && <button type="button" onClick={() => setArtworkChoice({ session: workshop.session })}>只看画</button>}
-    </div>
   </section>;
 }
 
@@ -428,7 +430,7 @@ function EaselCaption({ assets, frame, unavailable, retry, pinned, togglePin, ad
   const unconfigured = !!assets && !assets.pmx_url;
   const error = unavailable;
   if (!frame && !error && !unconfigured) return null;
-  return <div className="easel-label easel-caption" data-error={error ? '' : undefined}>
+  return <div className="easel-caption" data-error={error ? '' : undefined}>
     {error ? <span role="status" title={error}>{error}</span>
       : unconfigured ? <span>还没有设置 3D 模型 · <button type="button" data-setup onClick={onOpenSettings}>去设置</button></span>
       : frame ? <span>{frame.art.title} <small>{frame.index + 1} / {frame.count}</small></span> : null}

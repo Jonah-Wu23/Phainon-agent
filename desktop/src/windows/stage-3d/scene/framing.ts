@@ -46,9 +46,12 @@ export class CameraFraming {
   readonly neck?: THREE.Bone;
   readonly chest?: THREE.Bone;
   readonly gazeBones: THREE.Bone[];
+  readonly wrists: THREE.Bone[];
+  readonly pelvis?: THREE.Bone;
+  readonly foot: THREE.Vector3;
   private crown: THREE.Vector3;
   private eye: THREE.Vector3;
-  private foot: number;
+  private soleDepth: number;
   private breast: number;
   private waist: number;
   private shot: Framing = 'bust';
@@ -80,16 +83,34 @@ export class CameraFraming {
       headPosition ? headPosition.y + size.y * .035 : this.box.max.y - size.y * .085,
       headPosition?.z ?? boxCenter.z);
     if (leftEye && rightEye) this.eye.lerp(rightEye, .5);
-    const ankle = findBone(mesh, ['左足首', '右足首', 'LeftFoot', 'foot.L']);
-    // 翼与光环可超过角色本身的高度。近景按眼睛到脚踝的距离取景。
-    this.foot = ankle ? ankle.getWorldPosition(new THREE.Vector3()).y - size.y * .016 : this.box.min.y;
+    const ankles = [findBone(mesh, ['左足首', 'LeftFoot', 'foot.L']), findBone(mesh, ['右足首', 'RightFoot', 'foot.R'])]
+      .flatMap(bone => bone ? [bone.getWorldPosition(new THREE.Vector3())] : []);
+    const ankle = ankles[0]?.clone().lerp(ankles[1] ?? ankles[0], .5);
+    // 用脚踝确定地面，避免长披风、光环和备用配件改变取景或接触影。
+    this.foot = ankle ?? new THREE.Vector3(boxCenter.x, this.box.min.y, boxCenter.z);
+    this.soleDepth = this.foot.z;
     if (ankle) {
-      const bodyHeight = (this.eye.y - ankle.getWorldPosition(new THREE.Vector3()).y) / .87;
+      const bodyHeight = (this.eye.y - ankle.y) / .87;
       if (bodyHeight > 0) this.height = Math.min(size.y, bodyHeight);
+      const pivot = ankle.clone();
+      const vertex = new THREE.Vector3();
+      const positions = mesh.geometry.getAttribute('position');
+      this.foot.y = Math.max(this.box.min.y, pivot.y - this.height * .04);
+      for (let i = 0; i < positions.count; i++) {
+        vertex.fromBufferAttribute(positions, i).applyMatrix4(mesh.matrixWorld);
+        const nearShoe = ankles.some(point => Math.abs(vertex.x - point.x) < this.height * .06 &&
+          Math.abs(vertex.z - point.z) < this.height * .11);
+        if (!nearShoe || vertex.y > pivot.y || vertex.y < pivot.y - this.height * .10) continue;
+        this.foot.y = Math.min(this.foot.y, vertex.y);
+        this.soleDepth = Math.max(this.soleDepth, vertex.z + Math.abs(vertex.x - pivot.x) * .30);
+      }
     }
+    this.pelvis = findBone(mesh, boneNames.waist);
+    this.wrists = [findBone(mesh, ['左手首', 'LeftHand', 'hand.L']), findBone(mesh, ['右手首', 'RightHand', 'hand.R'])]
+      .filter((bone): bone is THREE.Bone => !!bone);
     this.crown = findCrown(mesh, this.eye, this.height);
     this.breast = (this.chest?.getWorldPosition(new THREE.Vector3()).y ?? this.eye.y - size.y * .16) + size.y * .02;
-    const waist = findBone(mesh, boneNames.waist)?.getWorldPosition(new THREE.Vector3());
+    const waist = this.pelvis?.getWorldPosition(new THREE.Vector3());
     this.waist = waist?.y ?? this.box.min.y + size.y * .47;
     this.camera = new THREE.PerspectiveCamera(FIELD_OF_VIEW, 1, size.y * .001, size.y * 20);
     this.resize(1, 1, 0, true);
@@ -123,9 +144,12 @@ export class CameraFraming {
       z = this.eye.z;
       y = this.crown.y - .39 * (span + SPAN_PER_DISTANCE * (z - this.crown.z));
     } else {
-      span = Math.max((this.crown.y - this.foot) / .82, this.height * .42 / aspect);
-      z = this.eye.z;
-      y = this.foot + span * .42;
+      z = this.foot.z;
+      const crownDepth = SPAN_PER_DISTANCE * (this.crown.z - z);
+      const shoeDepth = SPAN_PER_DISTANCE * (this.soleDepth - z);
+      span = Math.max((this.crown.y - this.foot.y + .42 * crownDepth + .46 * shoeDepth) / .88,
+        this.height * .42 / aspect);
+      y = this.foot.y + (span - shoeDepth) * .46;
     }
     const x = this.eye.x;
     this.start.copy(this.current);
@@ -180,7 +204,7 @@ export class IdleMotion {
 
   constructor(private readonly framing: CameraFraming) {
     this.head = framing.head ?? framing.neck;
-    for (const bone of [this.head, framing.chest, ...framing.gazeBones]) {
+    for (const bone of new Set([this.head, framing.chest, framing.pelvis, ...framing.gazeBones, ...framing.wrists])) {
       if (bone) this.offsets.set(bone, new THREE.Quaternion());
     }
   }
@@ -195,7 +219,7 @@ export class IdleMotion {
   }
 
   update(now: number, seconds: number, delta: number, pointer: THREE.Vector2, reduced: boolean,
-    target: StageEmbodiment['gaze_target'], nodding: boolean) {
+    target: StageEmbodiment['gaze_target'], nodding: boolean, resting: boolean, counterYaw: number) {
     switch (target) {
       case 'desk': this.gaze.lerp(desk, 1 - Math.exp(-delta * 5)); break;
       case 'assistant': this.gaze.lerp(assistant, 1 - Math.exp(-delta * 5)); break;
@@ -208,13 +232,20 @@ export class IdleMotion {
     const gazeShare = this.framing.gazeBones.length ? .75 : 1;
     const nod = nodding && !reduced ? (1 - Math.cos(seconds * 6)) * .019 : 0;
     if (this.head) this.rotate(this.head, pitch * gazeShare + nod - touch * .035,
-      yaw * gazeShare + touch * this.touchSide * (reduced ? .032 : .080));
+      counterYaw + yaw * gazeShare + touch * this.touchSide * (reduced ? .032 : .080));
     for (const eye of this.framing.gazeBones) this.rotate(eye, pitch * .25, yaw * .25);
     if (this.framing.chest) this.rotate(this.framing.chest, reduced ? 0 : Math.sin(seconds * 1.65) * .008, 0);
+    if (reduced || !resting) return;
+    const balance = Math.sin(seconds * .69);
+    if (this.framing.pelvis) this.rotate(this.framing.pelvis, 0, 0, balance * .019);
+    this.framing.wrists.forEach((wrist, i) => {
+      const hand = Math.sin(seconds * 1.21 + i * 1.63);
+      this.rotate(wrist, hand * .032, hand * .021, balance * (i === 0 ? .014 : -.014));
+    });
   }
 
-  private rotate(bone: THREE.Bone, pitch: number, yaw: number) {
-    this.euler.set(pitch, yaw, 0, 'YXZ');
+  private rotate(bone: THREE.Bone, pitch: number, yaw: number, roll = 0) {
+    this.euler.set(pitch, yaw, roll, 'YXZ');
     bone.quaternion.multiply(this.offsets.get(bone)!.setFromEuler(this.euler));
   }
 }

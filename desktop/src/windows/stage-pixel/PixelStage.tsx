@@ -82,7 +82,7 @@ export function PixelStage({ timeline, reduced, visible, suspended, requested, o
   }, [active, error]);
 
   return <>
-    <div hidden={!requested && !visible} style={{ position: 'absolute', inset: 0, overflow: 'hidden', visibility: visible ? undefined : 'hidden' }}>
+    <div className="pixel-room-viewport" hidden={!requested && !visible} style={{ visibility: visible ? undefined : 'hidden' }}>
       <div ref={host} className="pixel-room-canvas" hidden={!!error} />
       {active && !error && <StageInteractions frame={frame} pixel={workshop.events.machineCue(workshop.session, workshop.pixel)} text={workshop.events.text(workshop.session)}
         onFocusInput={workshop.focusInput} onFocusApproval={workshop.approval} onOpenError={workshop.openFailure}

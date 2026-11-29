@@ -53,11 +53,27 @@ class VoiceRuntime:
 
         if (os.getenv('PHAINON_VOICE_BACKEND') or 'dashscope') != 'dashscope':
             raise ValueError('当前语音主链路需要 PHAINON_VOICE_BACKEND=dashscope')
-        host = os.getenv('PHAINON_DASHSCOPE_HOST') or 'dashscope.aliyuncs.com'
-        parsed = urlsplit(f'wss://{host}')
-        if not parsed.hostname or parsed.username or parsed.password or parsed.path or parsed.query or parsed.fragment:
-            raise ValueError('PHAINON_DASHSCOPE_HOST 需要 DashScope 服务主机名')
-        speech = DashScopeSpeech(os.getenv('DASHSCOPE_API_KEY') or '', f'wss://{host}/api-ws/v1/inference')
+        workspace = os.getenv('DASHSCOPE_WORKSPACE') or os.getenv('DASHSCOPE_WORKSPACE_ID') or os.getenv('WorkspaceId')
+        base_url = os.getenv('DASHSCOPE_BASE_URL')
+        if not base_url and (host := os.getenv('PHAINON_DASHSCOPE_HOST')):
+            base_url = f'https://{host}'
+        if base_url:
+            parsed = urlsplit(base_url)
+            host = parsed.hostname or ''
+            if (parsed.scheme != 'https' or parsed.username or parsed.password or parsed.query or parsed.fragment
+                    or parsed.port not in (None, 443) or not host.endswith('.maas.aliyuncs.com')):
+                raise ValueError('DASHSCOPE_BASE_URL 需要百炼工作空间的 HTTPS 地域域名')
+            labels = host.removesuffix('.maas.aliyuncs.com').split('.')
+            if len(labels) != 2 or not all(labels):
+                raise ValueError('DASHSCOPE_BASE_URL 地域域名须包含百炼工作空间')
+            if workspace and workspace != labels[0]:
+                raise ValueError('百炼工作空间与 DASHSCOPE_BASE_URL 中的工作空间不匹配')
+            workspace = labels[0]
+            base_url = f'https://{host}'
+        if not workspace:
+            raise ValueError('请设置 DASHSCOPE_WORKSPACE 或含工作空间的 DASHSCOPE_BASE_URL')
+        speech = DashScopeSpeech(os.getenv('DASHSCOPE_API_KEY') or '', workspace=workspace,
+                                region=os.getenv('DASHSCOPE_REGION') or 'cn-beijing', base_url=base_url)
         path = vad_model_path or os.getenv('PHAINON_VAD_MODEL_PATH')
         if path is None:
             path = Path(__file__).resolve().with_name('assets') / 'silero_vad_v5.onnx'

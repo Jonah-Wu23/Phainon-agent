@@ -220,7 +220,7 @@ function StagePage({ desktop }: { desktop: DesktopState }) {
         默认光线
         <select value={settings?.theme ?? 'timeline'} onChange={event => void save({ theme: event.target.value as NonNullable<typeof settings>['theme'] })}>
           <option value="timeline">跟随时间线</option>
-          <option value="pre34">3.4 前 · 正午麦田</option>
+          <option value="pre34">3.4 前 · 哀丽秘榭</option>
           <option value="v36_khaslana">3.4 后 · 重逢的黎明</option>
         </select>
       </label>

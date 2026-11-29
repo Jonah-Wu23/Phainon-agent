@@ -32,6 +32,14 @@
       },
       "prompt": "Use BOTH fixed references. Game-ready pixel sprite sheet for a 256x320 logical pixel rural Greek cottage, same front-facing three-quarter overhead view, precisely aligned equal rectangular cells with clear generous gutters, isolated on perfectly flat pure #FF00FF magenta. Restrained flat color clusters, single logical pixel dark local outline, light from upper left; crisp low-resolution details. No letters text digits labels borders shadows outside silhouettes or captions. 3 columns x 3 rows, nine distinct objects. Row 1: blue gold laurel single bed; Greek writing desk with chair scroll ink feather oil lamp; freestanding golden lyre. Row 2: rectangular navy and gold sun rug; wall shelf of scrolls; pale cyan laurel marble upright message tablet. Row 3: paired terracotta amphorae and wheat basket together; low horizontal wooden foreground fence; olive branches foreground corner. Entire objects uncropped, separate cells."
     },
+    "desk_chair": {
+      "attachment": "e5cab605e5c0ea6ee6eac8787918ae78ddf6868e38223a24dc929001f889ef21",
+      "requestedSize": [1024, 1536],
+      "inputSize": [1008, 1561],
+      "size": [20, 31],
+      "frameCount": 1,
+      "prompt": "用 gpt-image-2 编辑原木椅：保留左椅背和向右的坐板，拉顺近侧两条椅腿，每条都从坐板连续到同一地面高度。延续暖蜜橙木色和深褐边线，透明背景。"
+    },
     "pre34": {
       "attachment": "ba6ea1dddcd6373a0cc0ab0d447ce26517f87918b400bec9525d739e727256ee",
       "requestedSize": [1024, 1024],

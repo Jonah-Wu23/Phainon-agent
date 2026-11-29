@@ -89,9 +89,8 @@ export class StageLighting {
   });
   private shadow = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), this.shadowMaterial);
 
-  constructor(scene: THREE.Scene, box: THREE.Box3) {
+  constructor(scene: THREE.Scene, box: THREE.Box3, foot: THREE.Vector3, height: number, private readonly transparent = false) {
     const center = box.getCenter(new THREE.Vector3());
-    const height = box.max.y - box.min.y;
     this.key.position.set(center.x + height, center.y + height * .95, center.z + height * .9);
     this.fill.position.set(center.x - height, center.y + height * .6, center.z + height);
     this.rim.position.set(center.x - height, center.y + height, center.z - height);
@@ -100,8 +99,10 @@ export class StageLighting {
       scene.add(light, light.target);
     }
     this.shadow.rotation.x = -Math.PI / 2;
-    this.shadow.position.set(center.x, box.min.y + height * .002, center.z);
-    this.shadow.scale.set(height * .46, height * .27, 1);
+    this.shadow.position.copy(foot);
+    this.shadow.position.y += height * .003;
+    this.shadow.position.z += height * (this.transparent ? .07 : .15);
+    this.shadow.scale.set(height * .44, height * (this.transparent ? .34 : .57), 1);
     this.shadow.renderOrder = -1;
     scene.add(this.ambient, this.shadow);
   }
@@ -124,8 +125,9 @@ export class StageLighting {
       this.key.color.set('#fff2da');
       this.key.intensity = 2.1;
     }
-    this.shadowMaterial.uniforms.uColor!.value.set(dawn ? '#edb45d' : '#697f8d');
-    this.shadowMaterial.uniforms.uOpacity!.value = dawn ? .20 : .25;
+    this.shadowMaterial.uniforms.uColor!.value.set(this.transparent
+      ? (dawn ? '#edb45d' : '#697f8d') : (dawn ? '#35263c' : '#566175'));
+    this.shadowMaterial.uniforms.uOpacity!.value = this.transparent ? .24 : (dawn ? .67 : .55);
   }
 
   dispose() {

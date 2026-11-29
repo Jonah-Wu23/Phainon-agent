@@ -34,13 +34,19 @@
           "y": 134,
           "width": 42,
           "height": 16
-        },
+        }
+      ]
+    },
+    {
+      "id": "floor_decor",
+      "kind": "static",
+      "sprites": [
         {
           "frame": "rug",
-          "x": 24,
-          "y": 202,
-          "width": 80,
-          "height": 34
+          "x": 91,
+          "y": 216,
+          "width": 66,
+          "height": 27
         }
       ]
     },
@@ -76,6 +82,14 @@
           "width": 50,
           "height": 70,
           "sortY": 208
+        },
+        {
+          "frame": "desk_chair",
+          "x": 60,
+          "y": 168,
+          "width": 20,
+          "height": 31,
+          "sortY": 181
         },
         {
           "frame": "desk",
@@ -277,8 +291,8 @@
       "facing": "down"
     },
     "front": {
-      "x": 128,
-      "y": 276,
+      "x": 124,
+      "y": 210,
       "facing": "down"
     }
   },
@@ -354,10 +368,10 @@
       "layer": "entities",
       "label": "古代机械的授权铜牌",
       "rect": {
-        "x": 176,
-        "y": 26,
-        "width": 80,
-        "height": 170
+        "x": 142,
+        "y": 94,
+        "width": 28,
+        "height": 28
       },
       "states": [
         "WAITING_APPROVAL"

@@ -43,6 +43,11 @@ function start({ canvas, url, loadId, rig, motionManifestUrl, size, state, trans
   observer.observe({ entryTypes: ['mark', 'measure'] });
   const abort = new AbortController();
   const scene = new THREE.Scene();
+  const display = new THREE.Group();
+  const yaw = transparent ? 0 : THREE.MathUtils.degToRad(-17);
+  const vertical = new THREE.Vector3(0, 1, 0);
+  const pivotOffset = new THREE.Vector3();
+  scene.add(display);
   const pointer = new THREE.Vector2();
   let renderer: THREE.WebGLRenderer | undefined;
   let landscape: Landscape | undefined;
@@ -77,6 +82,7 @@ function start({ canvas, url, loadId, rig, motionManifestUrl, size, state, trans
   let lastFrame = 0;
   let lastShot: string | undefined;
   let elapsed = 0;
+  let drewSpeech = false;
   let callbacks = 0;
   let physicsSteps = 0;
 
@@ -97,6 +103,22 @@ function start({ canvas, url, loadId, rig, motionManifestUrl, size, state, trans
     reply({ kind: 'error', ...errorDetails(cause) });
   }
 
+  function withStance<T>(run: () => T): T {
+    if (!camera || !yaw) return run();
+    const { foot } = camera;
+    pivotOffset.copy(foot).applyAxisAngle(vertical, yaw);
+    display.position.copy(foot).sub(pivotOffset);
+    display.rotation.y = yaw;
+    display.updateMatrixWorld(true);
+    try { return run(); }
+    finally {
+      // Ammo 每步继续使用中立模型坐标，命中检测和画面使用同一偏转。
+      display.rotation.y = 0;
+      display.position.set(0, 0, 0);
+      display.updateMatrixWorld(true);
+    }
+  }
+
   function render(now: number) {
     if (!renderer || !camera || !outline) return;
     const delta = lastFrame ? Math.min((now - lastFrame) / 1000, .1) : 0;
@@ -109,7 +131,7 @@ function start({ canvas, url, loadId, rig, motionManifestUrl, size, state, trans
       lastShot = shot;
     }
     camera.update(now);
-    if (ready && (delta > 0 || touchFeedback.length)) performanceRig?.update(now, elapsed, delta, pointer, state);
+    if (!ready || delta > 0 || touchFeedback.length) performanceRig?.update(now, elapsed, delta, pointer, state, -yaw);
     if (physics && delta > 0) {
       physics.step(delta);
       physicsSteps++;
@@ -121,7 +143,13 @@ function start({ canvas, url, loadId, rig, motionManifestUrl, size, state, trans
       profile('landscape', () => landscape!.render(renderer!));
       renderer.clearDepth();
     }
-    profile('model-render', () => (eco ? renderer! : outline!).render(scene, camera!.camera));
+    profile('model-render', () => withStance(() => (eco ? renderer! : outline!).render(scene, camera!.camera)));
+    const speaking = state.pipeline === 'speaking';
+    if (ready && (drewSpeech ? !speaking : !!performanceRig?.lipDriven)) {
+      drewSpeech = speaking;
+      performance.mark('easel:stage:lip-frame', { detail: { speaking, lipDriven: !!performanceRig?.lipDriven,
+        renderedAt: performance.timeOrigin + performance.now() } });
+    }
     if (touchFeedback.length) {
       const renderedAt = performance.timeOrigin + performance.now();
       for (const detail of touchFeedback) performance.mark('easel:stage:touch-feedback', {
@@ -247,11 +275,11 @@ function start({ canvas, url, loadId, rig, motionManifestUrl, size, state, trans
       settlingPhysics = true;
     }
     restoreAppearance = profile('appearance', () => createAppearance(loaded.mesh, state.timeline));
-    scene.add(loaded.mesh);
+    display.add(loaded.mesh);
     camera = profile('framing', () => new CameraFraming(loaded.mesh, rig?.bone_aliases));
     performanceRig = new StagePerformance(model, loaded.morphs, camera, rig, abort.signal, fail);
     modelHit = new ModelHit(model, camera.height, rig?.bone_aliases);
-    lighting = new StageLighting(scene, camera.box);
+    lighting = new StageLighting(scene, camera.box, camera.foot, camera.height, transparent);
     lighting.setTimeline(state.timeline, eco);
     outline = new OutlineEffect(renderer, { defaultThickness: .0022, defaultColor: [.16, .17, .23] });
     outline.autoClear = false;
@@ -333,7 +361,7 @@ function start({ canvas, url, loadId, rig, motionManifestUrl, size, state, trans
         break;
       case 'touch-start': {
         if (!state.active || !ready || !camera) break;
-        const zone = modelHit?.pick(command.x, command.y, camera.camera);
+        const zone = withStance(() => modelHit?.pick(command.x, command.y, camera!.camera));
         if (zone) {
           touchX = command.x;
           lastInteraction = performance.now();

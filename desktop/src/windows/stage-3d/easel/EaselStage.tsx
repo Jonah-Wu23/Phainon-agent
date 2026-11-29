@@ -14,6 +14,7 @@ import './easel-stage.css';
 export type StageStatus = 'loading' | 'ready' | 'error';
 
 interface Props {
+  actions: ReactNode;
   onAssetsChanged: () => void;
   url: string;
   timeline: string;
@@ -45,7 +46,7 @@ export function EaselStage(props: Props) {
   </>;
 }
 
-function StageAttempt({ url, timeline, assets, session, suspended, reduced, onStatusChange, onOpenSettings, retry, drawer }: Props & { retry: () => void; drawer: boolean }) {
+function StageAttempt({ actions, url, timeline, assets, session, suspended, reduced, onStatusChange, onOpenSettings, retry, drawer }: Props & { retry: () => void; drawer: boolean }) {
   const signals = useStageSignals(session);
   const [eco, setEco] = useState(false);
   type Shot = Framing | 'auto';
@@ -129,7 +130,8 @@ function StageAttempt({ url, timeline, assets, session, suspended, reduced, onSt
     {snapshot && !error ? <StageBrush key={String(reduced)} source={snapshot} reduced={reduced} suspended={suspended}
       onReveal={() => setShown(true)} onEnd={() => { setShown(true); setSnapshot(undefined); releaseFrame(); }}
       onError={failed} /> : null}
-    <div className="easel-label easel-stage-caption" data-error={error ? '' : undefined}
+    <div className="easel-label easel-stage-picker easel-stage-caption" role="group" aria-label="选择画架舞台"
+      data-error={error ? '' : undefined}
       data-loading={!snapshot && !shown && !error ? '' : undefined}>
       {shown && <button type="button" aria-label={'切换为' + labels[next[framing]]} onClick={() => setFraming(next[framing])}>
         <Scan size={15} strokeWidth={1.5} />{labels[framing]}
@@ -145,6 +147,7 @@ function StageAttempt({ url, timeline, assets, session, suspended, reduced, onSt
       </> : <span role="status">{label}
         {!snapshot && !shown ? <progress aria-label="3D 模型载入进度" max={1} value={progress} /> : null}
       </span>}
+      {actions}
     </div>
   </>;
 }

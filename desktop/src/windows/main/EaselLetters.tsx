@@ -59,11 +59,14 @@ export function useLetterSignals(conversationId: string | undefined, approvals: 
 const clock = new Intl.DateTimeFormat('zh-CN', { hour: '2-digit', minute: '2-digit', hour12: false });
 const dateClock = new Intl.DateTimeFormat('zh-CN', { month: 'long', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false });
 
-export function LetterDate({ at, previous }: { at?: string; previous?: string }) {
+const day = new Intl.DateTimeFormat('zh-CN', { month: 'long', day: 'numeric' });
+
+export function LetterDate({ at, previous, dateOnly }: { at?: string; previous?: string; dateOnly?: boolean }) {
   if (!at) return null;
   const date = new Date(at);
   const before = previous ? new Date(previous) : undefined;
   if (!Number.isFinite(+date) || (before && +date - +before < 20 * 60_000)) return null;
-  const label = before?.toDateString() === date.toDateString() ? clock.format(date) : dateClock.format(date);
+  const label = dateOnly ? day.format(date)
+    : before?.toDateString() === date.toDateString() ? clock.format(date) : dateClock.format(date);
   return <time className="letter-date" dateTime={at}><span>{label}</span></time>;
 }

@@ -35,20 +35,23 @@ vec3 srgbToLinear(vec3 color) {
 void main() {
   vec2 uv = vUv;
   vec2 p = vec2(uv.x * uAspect, uv.y);
-  vec3 noonSky = mix(vec3(.30, .52, .62), vec3(.68, .82, .81), 1.0 - uv.y);
+  vec3 noonSky = mix(vec3(.29, .52, .67), vec3(.71, .83, .86), 1.0 - uv.y);
   vec3 dawnSky = mix(vec3(.20, .18, .35), vec3(.92, .57, .28), 1.0 - uv.y);
   vec3 color = mix(noonSky, dawnSky, uDawn);
-  float bank = cloud(p * vec2(3.8, 8.0) + vec2(.8, 2.4));
-  float clouds = smoothstep(.46, .69, bank + .11 * sin(uv.y * 19.0 + p.x));
-  vec3 cloudShade = mix(vec3(.65, .74, .76), vec3(.40, .29, .48), uDawn);
-  vec3 cloudLight = mix(vec3(.96, .94, .79), vec3(1.0, .76, .36), uDawn);
-  color = mix(color, mix(cloudShade, cloudLight, smoothstep(.48, .76, bank)),
-    clouds * smoothstep(.28, .48, uv.y) * .87);
+  float nearFigure = 1.0 - smoothstep(.12, .45, abs(uv.x - .53));
+  float cloudShape = cloud(p * vec2(4.0, 13.0) + vec2(.8, 2.4));
+  float strokesNear = cloud(p * vec2(14.0, 38.0) + vec2(2.3, .5));
+  float bank = mix(cloudShape, .48 + (strokesNear - .5) * .42, nearFigure * .56);
+  float clouds = smoothstep(.40, .68, bank + .06 * sin(uv.y * 22.0 + p.x));
+  vec3 cloudShade = mix(vec3(.64, .76, .83), vec3(.40, .29, .48), uDawn);
+  vec3 cloudLight = mix(vec3(.92, .96, .96), vec3(1.0, .76, .36), uDawn);
+  color = mix(color, mix(cloudShade, cloudLight, smoothstep(.43, .70, bank)),
+    clouds * smoothstep(.33, .51, uv.y) * mix(.77, .48, nearFigure));
   vec2 sun = vec2(.79 * uAspect, mix(.80, .55, uDawn));
   float glow = exp(-length((p - sun) * vec2(1.0, 1.4)) * 4.2);
-  color += mix(vec3(.16, .12, .025), vec3(.42, .21, .035), uDawn) * glow;
-  float horizon = .32 + .022 * sin(p.x * 4.3) + .012 * noise(p * 9.0);
-  float ground = 1.0 - smoothstep(horizon - .012, horizon + .012, uv.y);
+  color += mix(vec3(.056, .082, .09), vec3(.46, .24, .05), uDawn) * glow;
+  float horizon = .32 + .015 * sin(p.x * 4.3) + .008 * noise(p * 9.0);
+  float ground = 1.0 - smoothstep(horizon - .007, horizon + .007, uv.y);
   float strokes = cloud(vec2(p.x * 38.0 + sin(uv.y * 28.0), uv.y * 19.0));
   vec3 wheat = mix(vec3(.46, .48, .27), vec3(.84, .72, .38), strokes);
   wheat = mix(wheat, vec3(.94, .80, .47), pow(uv.y / max(horizon, .01), 2.0) * .45);

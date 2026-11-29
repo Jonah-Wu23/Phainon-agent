@@ -1,9 +1,11 @@
 import asyncio
+import math
+import sys
+from array import array
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import aclosing
 from queue import Empty, SimpleQueue
 
-import numpy as np
 import sounddevice as sd
 
 from .contracts import INPUT_RATE, OUTPUT_RATE, AudioChunk
@@ -29,6 +31,8 @@ class Microphone:
             self._queue.put_nowait(item)
 
         def open_stream() -> sd.RawInputStream:
+            import numpy as np
+
             info = sd.query_devices(self._device, 'input')
             native_rate = round(info['default_samplerate'])
             blocksize = round(native_rate / 50)
@@ -106,8 +110,11 @@ async def _play_pcm(
     async def enqueue(pcm: bytes) -> None:
         energy = 0.0
         if on_energy is not None:
-            samples = np.frombuffer(pcm, dtype='<i2').astype(np.float32)
-            energy = min(1.0, float(np.sqrt(np.mean(samples * samples))) / 8192)
+            samples = array('h')
+            samples.frombytes(pcm)
+            if sys.byteorder != 'little':
+                samples.byteswap()
+            energy = min(1.0, math.sqrt(sum(sample * sample for sample in samples) / len(samples)) / 8192)
         await slots.acquire()
         blocks.put((pcm, energy))
 

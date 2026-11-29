@@ -14,6 +14,7 @@ export class StagePerformance {
   private readonly composed = new Map<number, number>();
   private readonly center = new Vector2();
   private readonly mouth: number | undefined;
+  lipDriven = false;
   private manifest?: MotionManifest;
   private cue?: SceneState['embodiment'];
   private timeline?: string;
@@ -41,7 +42,7 @@ export class StagePerformance {
     if (url) this.vmd.play(url);
   }
 
-  update(now: number, elapsed: number, delta: number, pointer: Vector2, state: SceneState) {
+  update(now: number, elapsed: number, delta: number, pointer: Vector2, state: SceneState, counterYaw: number) {
     const pipeline = state.pipeline === 'error' ? 'idle' : state.pipeline ?? 'idle';
     this.vmd.setBaseline(this.manifest?.pipeline(state.timeline, pipeline));
     const cue = state.embodiment;
@@ -62,7 +63,7 @@ export class StagePerformance {
     this.vmd.update(delta);
     const gaze = pipeline === 'listening' || pipeline === 'vad_active' ? 'user' : cue?.gaze_target ?? 'user';
     this.pose.update(now, elapsed, delta, state.reducedMotion ? this.center : pointer, state.reducedMotion, gaze,
-      pipeline === 'vad_active');
+      pipeline === 'vad_active', pipeline === 'idle', counterYaw);
     this.updateMorphs(delta, state);
   }
 
@@ -82,7 +83,8 @@ export class StagePerformance {
     this.composed.clear();
     for (const [index, weight] of this.weights) this.composed.set(index, weight);
     // PCM 已按声卡播放时刻取样；停播时下一绘制帧直接移除口型，保留情绪表情。
-    if (mouthIndex !== undefined && energy > 0) {
+    this.lipDriven = mouthIndex !== undefined && energy > 0;
+    if (mouthIndex !== undefined && this.lipDriven) {
       this.composed.set(mouthIndex, (this.composed.get(mouthIndex) ?? 0) + energy);
     }
     this.morphs.update(this.composed);

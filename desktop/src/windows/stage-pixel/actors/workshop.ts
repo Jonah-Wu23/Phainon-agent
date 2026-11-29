@@ -24,11 +24,10 @@ interface Owl {
 }
 
 const OWL_LIMIT = 3;
-const PERCHES = [{ x: 8, y: 24 }, { x: 27, y: 21 }, { x: 69, y: 25 }];
+const PERCHES = [{ x: -42, y: 103 }, { x: -26, y: 98 }, { x: -10, y: 103 }];
 const RING = { x: 36, y: 26 };
 const GEAR = { x: 57, y: 71 };
-const AMBER = 0xffa944;
-const APPROVAL_PLAQUE = { x: 11.5, y: 74.5, rx: 11, ry: 11.5 };
+const PLAQUE_HALF_WIDTH = [3, 5, 7, 8, 9, 10, 10, 11, 11, 11, 11, 11, 11, 11, 11, 10, 10, 9, 8, 7, 5, 3];
 const APPROVAL_TABLET_RUNES = new Map([
   [0xc9c6d6, 0xd6a470], [0xa9d0e2, 0xffd268], [0x9ff3ea, 0xffe897],
   [0xdcecf2, 0xffe997], [0xf3f1f6, 0xfff8bb], [0xe9fffb, 0xfff8c1],
@@ -41,7 +40,6 @@ const MACHINE_POSES: Partial<Record<PixelState, string>> = {
   DELEGATING: 'machine_reading',
   READING: 'machine_reading',
   CODING: 'machine_coding',
-  WAITING_APPROVAL: 'machine_approval',
 };
 
 export function workshopMachineState({ cue, executionState }: WorkshopActorsInput): PixelState {
@@ -64,7 +62,7 @@ function pixel(graphics: Graphics, x: number, y: number, w: number, h: number, c
   graphics.rect(Math.round(x), Math.round(y), w, h).fill({ color, alpha });
 }
 
-function approvalTexture(texture: Texture, target: 'tablet' | 'machine'): Texture {
+function approvalTabletTexture(texture: Texture): Texture {
   const { x, y, width, height } = texture.frame;
   const canvas = document.createElement('canvas');
   canvas.width = width;
@@ -76,30 +74,11 @@ function approvalTexture(texture: Texture, target: 'tablet' | 'machine'): Textur
   const { data } = image;
   for (let i = 0; i < data.length; i += 4) {
     if (!data[i + 3]) continue;
-    const r = data[i]!, g = data[i + 1]!, b = data[i + 2]!;
-    if (target === 'tablet') {
-      // 这六种色只用于原图的刻纹，包含浅色笔画与灰蓝外缘。
-      const gold = APPROVAL_TABLET_RUNES.get((r << 16) | (g << 8) | b);
-      if (gold !== undefined) {
-        data[i] = gold >> 16;
-        data[i + 1] = (gold >> 8) & 255;
-        data[i + 2] = gold & 255;
-      }
-    } else if (g - r >= 18 && b - r >= 22) {
-      const glow = Math.max(0, Math.min(1, (g - 159) / 84));
-      data[i] = mix(216, 255, glow);
-      data[i + 1] = mix(118, 239, glow);
-      data[i + 2] = mix(35, 158, glow);
-    } else {
-      // 铜牌与机械同帧。只提亮牌面原有的铜色，保留暗线和边框。
-      const p = i / 4;
-      const plaque = APPROVAL_PLAQUE;
-      const radius = ((p % width - plaque.x) / plaque.rx) ** 2
-        + ((Math.floor(p / width) - plaque.y) / plaque.ry) ** 2;
-      const reflection = Math.max(0, Math.min(1, (1 - radius) * 4)) * Math.max(0, (r - 104) / 151);
-      data[i] = r + 65 * reflection;
-      data[i + 1] = g + 70 * reflection;
-      data[i + 2] = b + 35 * reflection;
+    const gold = APPROVAL_TABLET_RUNES.get((data[i]! << 16) | (data[i + 1]! << 8) | data[i + 2]!);
+    if (gold !== undefined) {
+      data[i] = gold >> 16;
+      data[i + 1] = (gold >> 8) & 255;
+      data[i + 2] = gold & 255;
     }
   }
   ctx.putImageData(image, 0, 0);
@@ -116,7 +95,7 @@ export class WorkshopActors {
   private readonly tabletLight = new Graphics({ label: 'tablet-light', blendMode: 'add' });
   private readonly tabletTexture: Texture;
   private readonly approvalTabletTexture: Texture;
-  private readonly approvalMachineTexture: Texture;
+  private readonly plaque = new Graphics({ label: 'workshop-approval-plaque' });
   private readonly air = new Graphics({ label: 'workshop-air' });
   private readonly owlFrames: [Texture, ...Texture[]];
   private readonly flock = new Map<string, Owl>();
@@ -131,8 +110,7 @@ export class WorkshopActors {
   constructor(private readonly scene: PixelScene) {
     const { machine, entities, tablet } = scene;
     this.tabletTexture = tablet.texture;
-    this.approvalTabletTexture = approvalTexture(tablet.texture, 'tablet');
-    this.approvalMachineTexture = approvalTexture(this.frame('machine_approval'), 'machine');
+    this.approvalTabletTexture = approvalTabletTexture(tablet.texture);
     this.ring = new Sprite({ texture: this.frame('machine_ring'), roundPixels: true });
     this.ring.pivot.set(RING.x, RING.y);
     this.ring.position.set(RING.x, RING.y);
@@ -148,7 +126,8 @@ export class WorkshopActors {
 
     this.tabletLight.zIndex = scene.tablet.zIndex + 0.1;
     this.air.zIndex = machine.container.zIndex + 0.1;
-    entities.addChild(this.tabletLight, this.air);
+    this.plaque.zIndex = 220;
+    entities.addChild(this.tabletLight, this.air, this.plaque);
     const [perched, ...flying] = machine.atlas.animations.owl ?? [];
     if (!perched) throw new Error('古代机械图集缺少铜枭动画');
     this.owlFrames = [perched, ...flying];
@@ -175,6 +154,8 @@ export class WorkshopActors {
     this.air.clear();
     this.updateMachine(state, elapsed, reduced);
     const approval = state === 'WAITING_APPROVAL';
+    this.plaque.clear();
+    if (approval) this.drawApprovalPlate(reduced ? 0 : elapsed);
     this.updateTablet(signal, time - this.signalAt, approval, reduced);
     this.updateOwls(input.cue.active_subagents, state, time, dt, reduced);
   }
@@ -182,13 +163,11 @@ export class WorkshopActors {
   destroy(): void {
     const { machine, tablet } = this.scene;
     machine.runes.mask = null;
-    if (machine.body.texture === this.approvalMachineTexture) machine.body.texture = this.frame('machine_approval');
     tablet.texture = this.tabletTexture;
-    this.approvalMachineTexture.destroy(true);
     this.approvalTabletTexture.destroy(true);
     this.dialSweep.mask = null;
     for (const sprite of [this.ring, this.gear, this.dialMask, this.dialSweep, this.runeMask,
-      this.accents, this.tabletLight, this.air, ...Array.from(this.flock.values(), owl => owl.sprite)]) {
+      this.accents, this.tabletLight, this.air, this.plaque, ...Array.from(this.flock.values(), owl => owl.sprite)]) {
       sprite.destroy();
     }
     this.flock.clear();
@@ -206,7 +185,7 @@ export class WorkshopActors {
     const { body, runes } = machine;
     const t = reduced ? 0 : elapsed;
     const pose = MACHINE_POSES[state];
-    body.texture = state === 'WAITING_APPROVAL' ? this.approvalMachineTexture : this.frame(pose ?? 'machine_body');
+    body.texture = this.frame(pose ?? 'machine_body');
     runes.texture = this.frame((pose ?? 'machine') + '_runes');
     const reveal = state === 'DELEGATING' && !reduced ? Math.min(1, elapsed / 0.9) : 1;
     if (reveal < 1) {
@@ -265,8 +244,7 @@ export class WorkshopActors {
         runes.alpha = 0.47 + 0.34 * pulse(t, 1.65);
         break;
       case 'WAITING_APPROVAL':
-        runes.tint = AMBER;
-        runes.alpha = reduced ? 0.9 : 0.8 + 0.18 * pulse(t, 0.55);
+        runes.alpha = 0.36;
         break;
       case 'CELEBRATE':
         runes.tint = GREEN;
@@ -305,6 +283,28 @@ export class WorkshopActors {
     const turn = time / seconds * TWO_PI;
     this.ring.scale.x = 0.7 + 0.3 * Math.abs(Math.cos(turn));
     this.ring.rotation = Math.sin(turn) * 0.055;
+  }
+
+  private drawApprovalPlate(time: number): void {
+    const { x, y, width, height } = this.scene.room.hotspots.machine_approval!.rect;
+    const { x: machineX, y: machineY } = this.scene.machine.container.position;
+    const swing = Math.floor(time * 2.4) % 2;
+    const cx = x + width / 2 + swing;
+    const cy = y + height / 2 - swing;
+    const edge = swing ? 0xffb550 : 0xc47b31;
+    const plate = this.plaque;
+    plate.poly([cx + 6, cy + 5, machineX + 13, machineY + 81, machineX + 13, machineY + 85, cx + 4, cy + 7])
+      .fill(0x493226);
+    for (const [row, half] of PLAQUE_HALF_WIDTH.entries()) {
+      const py = cy + row - Math.floor(PLAQUE_HALF_WIDTH.length / 2);
+      pixel(plate, cx - half, py, half * 2 + 1, 1, edge);
+      if (row > 0 && row < PLAQUE_HALF_WIDTH.length - 1) {
+        const inset = Math.min(half - 1, PLAQUE_HALF_WIDTH[row - 1]!, PLAQUE_HALF_WIDTH[row + 1]!);
+        pixel(plate, cx - inset, py, inset * 2 + 1, 1, row < 17 ? 0xe6dfce : 0xc7beac);
+      }
+    }
+    pixel(plate, cx - 1, cy - 5, 3, 7, 0x332b28);
+    pixel(plate, cx - 1, cy + 3, 3, 2, 0x332b28);
   }
 
   private drawScroll(x: number, y: number, alpha: number): void {

@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react';
 import { errorText, request } from '../../shared/protocol';
 import type { DesktopPreferences, PreferencePatch } from '../../shared/protocol';
 
-export const TIMELINE_TITLES = { pre34: '正午麦田', v36_khaslana: '重逢的黎明' } as const;
+export const TIMELINE_TITLES = { pre34: '哀丽秘榭', v36_khaslana: '重逢的黎明' } as const;
 
 export interface GalleryContents { directory: string; images: string[]; failures: [string, string][] }
 export const inspectGallery = () => invoke<GalleryContents>('inspect_gallery');

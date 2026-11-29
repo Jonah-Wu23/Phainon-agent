@@ -19,6 +19,10 @@ export function applyStellarSurface(material: MeshToonMaterial, name: string, ti
       vec3 shadow = ${face ? 'vec3(.99,.916,.878)' : dawn ? 'vec3(.52,.48,.62)' : 'vec3(.62,.63,.74)'};
       vec3 painted = diffuseColor.rgb * mix(shadow, vec3(1.0), band);
       outgoingLight = painted + totalEmissiveRadiance * .2;
+      vec3 backDir = normalize(vec3(.84, .38, -.39));
+      float backEdge = smoothstep(.15, .80, dot(normal, backDir)) * pow(edge, .75);
+      vec3 rim = ${dawn ? "vec3(.94,.40,.085)" : "vec3(.17,.42,.62)"};
+      outgoingLight += rim * backEdge * ${face ? ".16" : dawn ? ".62" : ".34"};
       ${hair ? 'outgoingLight += diffuseColor.rgb * (.217 * smoothstep(.76,.84,gloss) + .30 * edge);' : ''}
       ${metal ? 'outgoingLight += vec3(.32,.27,.20) * smoothstep(.80,.85,gloss) + diffuseColor.rgb * .22 * edge;' : ''}
     `;

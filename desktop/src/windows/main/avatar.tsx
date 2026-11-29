@@ -80,7 +80,7 @@ function portraitKey(portrait: Portrait | undefined) {
   return 'source' in portrait ? portrait.source : portrait.timeline + ':' + portrait.emotion;
 }
 
-export function CharacterAvatar({ assets, embodiment, messageId = '', streaming, latest, speaking }: AvatarProps) {
+export function CharacterAvatar({ assets, embodiment, streaming, latest, speaking }: AvatarProps) {
   const size = useSyncExternalStore(subscribeAvatarSize, avatarSize);
   const pendingEmotion = Boolean(streaming && !embodiment);
   const neutral = avatarPortrait(assets, streaming || embodiment ? 'neutral' : undefined);
@@ -92,8 +92,7 @@ export function CharacterAvatar({ assets, embodiment, messageId = '', streaming,
   useEffect(() => { if (pendingEmotion) setAwaitedEmotion(true); }, [pendingEmotion]);
   const reveal = awaitedEmotion && Boolean(embodiment) && current !== neutralKey;
   const currentError = error?.key === current ? error.message : undefined;
-  const shape = Array.from(messageId).reduce((sum, char) => (sum * 31 + char.charCodeAt(0)) >>> 0, 0) % 3;
-  return <span className="character-avatar easel-avatar" data-shape={shape} data-compact={size === 36 || undefined} data-gaze={embodiment?.gaze_target}
+  return <span className="character-avatar easel-avatar" data-shape={0} data-avatar-timeline={assets?.timeline_id ?? 'pre34'} data-compact={size === 36 || undefined} data-gaze={embodiment?.gaze_target}
     data-latest={latest || undefined} data-speaking={speaking || undefined}
     data-emotion={embodiment?.emotion} role="img" aria-label={currentError ?? '角色头像'}
     title={currentError ?? (embodiment ? EMOTIONS[embodiment.emotion] : streaming ? undefined : '这条消息没有记录神态')}>
