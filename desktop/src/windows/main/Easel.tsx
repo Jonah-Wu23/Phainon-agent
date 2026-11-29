@@ -7,8 +7,11 @@ import type { Artwork, ArtworkLayout, Frame } from './EaselArtwork';
 import { paintEdge } from './EaselEdge';
 import type { BrushFrame, BrushReport, BrushRequest, Direction } from './EaselBrush.worker';
 import { LETTER_SWEEP_CLOCK } from './EaselPaper';
-import { useWorkshopStage, Workshop } from './Workshop';
-import type { WorkshopStatus } from './Workshop';
+import { useWorkshopStage } from '../stage-pixel/workshop';
+import { assetUrl } from './avatar-paint';
+import { PixelStage } from '../stage-pixel/PixelStage';
+import type { PixelRenderer, WorkshopPreview } from '../stage-pixel/engine/renderer';
+import type { WorkshopStatus } from '../stage-pixel/workshop';
 
 interface Props {
   timeline: TimelineId; paused: boolean; assets?: StageAssets;
@@ -90,17 +93,28 @@ function Picture({ frame, width, height, narrow }: { frame: Frame; width: number
   </>;
 }
 
-function Brush({ current, incoming, width, height, narrowed, reduced, onBrush, onSettle, onEnd }: {
-  current: Frame; incoming: Frame; width: number; height: number; narrowed: boolean; reduced: boolean;
+type StageSwitch = { intoWorkshop: true; preview: WorkshopPreview } | { intoWorkshop: false; frame?: Frame };
+
+function Brush({ current, incoming, stage, width, height, narrowed, reduced, overWorkshop, onBrush, onSettle, onEnd }: {
+  current?: Frame; incoming?: Frame; stage?: StageSwitch; width: number; height: number;
+  narrowed: boolean; reduced: boolean; overWorkshop?: boolean;
   onBrush: Props['onBrush']; onSettle: () => void; onEnd: () => void;
 }) {
   const canvas = useRef<HTMLCanvasElement>(null);
+  const still = useRef<HTMLCanvasElement>(null);
+  const preview = stage?.intoWorkshop ? stage.preview : undefined;
   const phase = useRef<HTMLDivElement>(null);
   const callbacks = useRef({ onBrush, onSettle, onEnd });
   useLayoutEffect(() => { callbacks.current = { onBrush, onSettle, onEnd }; });
-  const direction: Direction = current.timeline === incoming.timeline ? 'painting'
-    : incoming.timeline === 'v36_khaslana' ? 'ember' : 'daybreak';
-  const duration = reduced ? 200 : direction === 'painting' ? 2400 : 1800;
+  const direction: Direction = stage || current?.timeline === incoming?.timeline ? 'painting'
+    : incoming?.timeline === 'v36_khaslana' ? 'ember' : 'daybreak';
+  const dissolve = reduced || (!incoming && !preview);
+  const duration = dissolve ? 200 : stage ? (narrowed ? 1200 : 1600) : direction === 'painting' ? 2400 : 1800;
+  useLayoutEffect(() => {
+    const surface = still.current;
+    if (!surface || !preview) return;
+    surface.getContext('2d')!.drawImage(preview.picture, 0, 0);
+  }, [dissolve, preview]);
   useEffect(() => {
     let cancelled = false, completed = false;
     let worker: Worker | undefined;
@@ -116,7 +130,7 @@ function Brush({ current, incoming, width, height, narrowed, reduced, onBrush, o
       if (lastRaf !== undefined) mainRafIntervalsMs.push(now - lastRaf);
       lastRaf = now;
       const elapsed = viewEnded ? duration : Math.min(duration, Math.max(0, Number(clock!.currentTime ?? 0)));
-      if (reduced) {
+      if (dissolve) {
         if (fade !== clock) fade!.currentTime = elapsed;
         if (elapsed === duration) { finish(performance.now()); return; }
       } else if (!inFlight && elapsed !== lastSent) {
@@ -144,7 +158,7 @@ function Brush({ current, incoming, width, height, narrowed, reduced, onBrush, o
         }
       }
       if (cancelled || completed) return;
-      if (reduced) fade = new Animation(new KeyframeEffect(layer, [{ opacity: 0 }, { opacity: 1 }], { duration, fill: 'both' }));
+      if (dissolve) fade = new Animation(new KeyframeEffect(layer, [{ opacity: 0 }, { opacity: 1 }], { duration, fill: 'both' }));
       if (!clock) {
         viewEnded = false;
         view = undefined;
@@ -188,8 +202,13 @@ function Brush({ current, incoming, width, height, narrowed, reduced, onBrush, o
       if (fade !== local) fade?.cancel();
       worker?.terminate();
     };
-    if (reduced) { void begin(); return cleanup; }
+    if (dissolve) { void begin(); return cleanup; }
     async function paintingPayload() {
+      if (preview) return {
+        direction: 'painting' as const, picture: await createImageBitmap(preview.picture), width, height,
+        crop: { x: 0, y: 0, width, height }, fx: preview.fx, fy: preview.fy,
+      };
+      if (!incoming) throw new Error('缺少覆笔转场画面');
       const crop = frameCrop(incoming, width, height, narrowed);
       const picture = await createImageBitmap(composeArtwork(incoming, crop, width, height) ?? incoming.image);
       return { direction: 'painting' as const, picture, width, height,
@@ -225,10 +244,14 @@ function Brush({ current, incoming, width, height, narrowed, reduced, onBrush, o
     }
     void Promise.resolve().then(startWorker).catch(cause => { if (!cancelled) abort(errorText(cause)); });
     return cleanup;
-  }, [incoming, direction, duration, reduced, width, height, narrowed]);
-  return <div ref={phase} className={'easel-brush' + (reduced ? ' reduced' : '')}
-    data-brush-artwork={incoming.art.file} aria-hidden="true">
-    {reduced ? <Picture frame={incoming} width={width} height={height} narrow={narrowed} />
+  }, [incoming, preview, direction, duration, reduced, dissolve, width, height, narrowed]);
+  return <div ref={phase} className={'easel-brush' + (dissolve ? ' reduced' : '')}
+    data-brush-artwork={incoming?.art.file} data-stage-brush={stage ? (stage.intoWorkshop ? 'workshop' : 'artwork') : undefined}
+    aria-hidden="true">
+    {dissolve ? preview
+      ? <canvas ref={still} width={preview.picture.width} height={preview.picture.height} style={{ imageRendering: 'pixelated' }} />
+      : incoming ? (!overWorkshop && <Picture frame={incoming} width={width} height={height} narrow={narrowed} />)
+        : <div className="easel-empty" />
       : <canvas ref={canvas} width={Math.ceil(width / 2)} height={Math.ceil(height / 2)} />}
   </div>;
 }
@@ -240,7 +263,11 @@ export function Easel({ timeline, paused, assets, workshop, workshopHidden, onBr
   const [hidden, setHidden] = useState(document.hidden);
   const [hovered, setHovered] = useState(false);
   const work = useWorkshopStage(workshop, hovered);
-  const showWork = work && !workshopHidden;
+  const wantsWork = work.shown && !workshopHidden;
+  const [workshopRenderer, setWorkshopRenderer] = useState<Pick<PixelRenderer, 'capture'>>();
+  const [onWorkshop, setOnWorkshop] = useState(false);
+  const [stageSwitch, setStageSwitch] = useState<StageSwitch>();
+  const showWork = onWorkshop && !!workshopRenderer && !workshopHidden;
   const [systemMotion, setSystemMotion] = useState(() => matchMedia('(prefers-reduced-motion: reduce)').matches);
   const reduced = motion === 'system' ? systemMotion : motion === 'reduce';
   const [size, setSize] = useState({ width: 0, height: 0, narrow: false });
@@ -283,30 +310,56 @@ export function Easel({ timeline, paused, assets, workshop, workshopHidden, onBr
     } else setVisible(candidate);
   }, [timeline, candidate, hidden, transition, visible, unavailable]);
   useEffect(() => {
-    if (timeline === 'default' || pinned || paused || work || hidden || reduced || transition || !visible || visible.count < 2) return;
+    if (timeline === 'default' || pinned || paused || work.shown || hidden || reduced || transition || !visible || visible.count < 2) return;
     const timer = window.setTimeout(() => setIndices(values => ({ ...values, [timeline]: visible.index + 1 })), 150_000);
     return () => window.clearTimeout(timer);
-  }, [timeline, pinned, paused, !!work, hidden, reduced, transition, visible]);
+  }, [timeline, pinned, paused, work.shown, hidden, reduced, transition, visible]);
   const frame = timeline === 'default' ? undefined : visible;
   const active = transition?.next.timeline === timeline ? transition : undefined;
+  const canSwitchStage = !!size.width && !!size.height && !hidden && !workshopHidden && !active;
+  useLayoutEffect(() => {
+    if (workshopHidden || !workshopRenderer) setOnWorkshop(false);
+    if (!canSwitchStage || !workshopRenderer || (stageSwitch && stageSwitch.intoWorkshop !== wantsWork)) {
+      if (stageSwitch) setStageSwitch(undefined);
+      return;
+    }
+    if (stageSwitch || wantsWork === showWork) return;
+    if (wantsWork) {
+      const preview = workshopRenderer.capture();
+      if (preview) setStageSwitch({ intoWorkshop: true, preview });
+    } else setStageSwitch({ intoWorkshop: false, frame });
+  }, [canSwitchStage, frame, showWork, stageSwitch, wantsWork, workshopHidden, workshopRenderer]);
   // 转场前画好新画和纸边，换画时只交换可见性。
   const nextTimelineFrame = active && active.next.timeline !== active.previous.timeline ? active.next : undefined;
   const pictures = nextTimelineFrame && nextTimelineFrame !== frame ? [frame, nextTimelineFrame] : [frame];
   const settledTimeline = frame?.timeline ?? (timeline === 'default' || unavailable ? timeline : undefined);
   useLayoutEffect(() => { if (settledTimeline) onPaperTimeline(settledTimeline); }, [settledTimeline, onPaperTimeline]);
+  const pixel = assets?.character_id !== 'phainon' && assets?.pixel;
+  const manifestUrl = pixel ? assetUrl(pixel.manifest_url) : undefined;
   return <section className="easel" ref={area} inert={settingsOpen} aria-label="画架" data-artwork={frame?.art.file} data-pinned={pinned || undefined}
     data-artwork-timeline={frame?.timeline ?? timeline} data-stage={showWork ? 'workshop' : 'artwork'} data-reduced={reduced || undefined}
     onPointerEnter={() => setHovered(true)} onPointerLeave={() => setHovered(false)}>
-    {!frame ? <div className="easel-empty" aria-hidden="true" /> : null}
-    {!!size.width && !!size.height && pictures.map(picture => picture ?
-      <div key={picture.timeline + ':' + picture.art.file} hidden={picture !== frame}>
-        <Picture frame={picture} width={size.width} height={size.height} narrow={size.narrow} />
-      </div> : null)}
-    {active && size.width && size.height ? <Brush key={active.next.timeline + ':' + active.next.art.file + ':' + size.width + ':' + size.height + ':' + reduced}
-      current={active.previous} incoming={active.next} width={size.width} height={size.height} narrowed={size.narrow} reduced={reduced}
-      onBrush={onBrush} onSettle={() => setVisible(active.next)} onEnd={() => setTransition(undefined)} /> : null}
-    {showWork ? <Workshop {...work} status={workshop} />
-      : <EaselCaption assets={assets} frame={frame} unavailable={unavailable} retry={retry} pinned={pinned}
+    <div hidden={showWork}>
+      {!frame ? <div className="easel-empty" aria-hidden="true" /> : null}
+      {!!size.width && !!size.height && pictures.map(picture => picture ?
+        <div key={picture.timeline + ':' + picture.art.file} hidden={picture !== frame}>
+          <Picture frame={picture} width={size.width} height={size.height} narrow={size.narrow} />
+        </div> : null)}
+    </div>
+    <PixelStage workshop={workshop} timeline={frame?.timeline ?? timeline} reduced={reduced} visible={showWork && !hidden}
+      requested={wantsWork && !hidden} onPrepared={setWorkshopRenderer}
+      character={manifestUrl && pixel ? { manifestUrl, imageUrl: assetUrl(pixel.sheet_url) } : undefined} />
+    {canSwitchStage && stageSwitch ? <Brush key={'stage:' + stageSwitch.intoWorkshop + ':' + size.width + ':' + size.height + ':' + reduced}
+      stage={stageSwitch} incoming={stageSwitch.intoWorkshop ? undefined : stageSwitch.frame}
+      width={size.width} height={size.height} narrowed={size.narrow} reduced={reduced}
+      onBrush={onBrush} onSettle={() => setOnWorkshop(stageSwitch.intoWorkshop)} onEnd={() => setStageSwitch(undefined)} /> : null}
+    {active && size.width && size.height ? <div hidden={showWork && !nextTimelineFrame}>
+      <Brush key={active.next.timeline + ':' + active.next.art.file + ':' + size.width + ':' + size.height + ':' + reduced}
+        current={active.previous} incoming={active.next} width={size.width} height={size.height} narrowed={size.narrow} reduced={reduced}
+        overWorkshop={showWork} onBrush={onBrush} onSettle={() => setVisible(active.next)} onEnd={() => setTransition(undefined)} />
+    </div> : null}
+    {workshop.connected && workshop.session && !workshopHidden && <button type="button" className="pixel-visit" onClick={work.visit}>{work.label}</button>}
+    {!showWork && <EaselCaption assets={assets} frame={frame} unavailable={unavailable} retry={retry} pinned={pinned}
         togglePin={() => setPinned(value => !value)} advance={advance} advancing={!!active} onOpenSettings={onOpenSettings} />}
   </section>;
 }

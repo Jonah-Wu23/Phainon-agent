@@ -1,0 +1,306 @@
+{
+  "frames": {
+    "room": {
+      "frame": {"x": 1, "y": 1, "w": 256, "h": 320}
+    },
+    "extension_left": {
+      "frame": {"x": 258, "y": 1, "w": 32, "h": 320}
+    },
+    "extension_right": {
+      "frame": {"x": 291, "y": 1, "w": 32, "h": 320}
+    },
+    "light_beam_pre34_dawn": {
+      "frame": {"x": 324, "y": 1, "w": 148, "h": 178}
+    },
+    "light_beam_pre34_noon": {
+      "frame": {"x": 473, "y": 1, "w": 148, "h": 178}
+    },
+    "light_beam_pre34_afternoon": {
+      "frame": {"x": 622, "y": 1, "w": 148, "h": 178}
+    },
+    "light_beam_pre34_dusk": {
+      "frame": {"x": 771, "y": 1, "w": 148, "h": 178}
+    },
+    "light_beam_pre34_night": {
+      "frame": {"x": 1, "y": 322, "w": 148, "h": 178}
+    },
+    "light_beam_v36_khaslana_dawn": {
+      "frame": {"x": 150, "y": 322, "w": 148, "h": 178}
+    },
+    "light_beam_v36_khaslana_noon": {
+      "frame": {"x": 299, "y": 322, "w": 148, "h": 178}
+    },
+    "light_beam_v36_khaslana_afternoon": {
+      "frame": {"x": 448, "y": 322, "w": 148, "h": 178}
+    },
+    "light_beam_v36_khaslana_dusk": {
+      "frame": {"x": 597, "y": 322, "w": 148, "h": 178}
+    },
+    "light_beam_v36_khaslana_night": {
+      "frame": {"x": 746, "y": 322, "w": 148, "h": 178}
+    },
+    "olive": {
+      "frame": {"x": 895, "y": 322, "w": 38, "h": 72}
+    },
+    "bed": {
+      "frame": {"x": 934, "y": 322, "w": 50, "h": 70}
+    },
+    "tablet": {
+      "frame": {"x": 985, "y": 322, "w": 38, "h": 66}
+    },
+    "window_view_pre34_dawn_00": {
+      "frame": {"x": 1, "y": 501, "w": 92, "h": 58}
+    },
+    "window_view_pre34_dawn_01": {
+      "frame": {"x": 94, "y": 501, "w": 92, "h": 58}
+    },
+    "window_view_pre34_dawn_02": {
+      "frame": {"x": 187, "y": 501, "w": 92, "h": 58}
+    },
+    "window_view_pre34_dawn_03": {
+      "frame": {"x": 280, "y": 501, "w": 92, "h": 58}
+    },
+    "window_view_pre34_noon_00": {
+      "frame": {"x": 373, "y": 501, "w": 92, "h": 58}
+    },
+    "window_view_pre34_noon_01": {
+      "frame": {"x": 466, "y": 501, "w": 92, "h": 58}
+    },
+    "window_view_pre34_noon_02": {
+      "frame": {"x": 559, "y": 501, "w": 92, "h": 58}
+    },
+    "window_view_pre34_noon_03": {
+      "frame": {"x": 652, "y": 501, "w": 92, "h": 58}
+    },
+    "window_view_pre34_afternoon_00": {
+      "frame": {"x": 745, "y": 501, "w": 92, "h": 58}
+    },
+    "window_view_pre34_afternoon_01": {
+      "frame": {"x": 838, "y": 501, "w": 92, "h": 58}
+    },
+    "window_view_pre34_afternoon_02": {
+      "frame": {"x": 931, "y": 501, "w": 92, "h": 58}
+    },
+    "window_view_pre34_afternoon_03": {
+      "frame": {"x": 1, "y": 560, "w": 92, "h": 58}
+    },
+    "window_view_pre34_dusk_00": {
+      "frame": {"x": 94, "y": 560, "w": 92, "h": 58}
+    },
+    "window_view_pre34_dusk_01": {
+      "frame": {"x": 187, "y": 560, "w": 92, "h": 58}
+    },
+    "window_view_pre34_dusk_02": {
+      "frame": {"x": 280, "y": 560, "w": 92, "h": 58}
+    },
+    "window_view_pre34_dusk_03": {
+      "frame": {"x": 373, "y": 560, "w": 92, "h": 58}
+    },
+    "window_view_pre34_night_00": {
+      "frame": {"x": 466, "y": 560, "w": 92, "h": 58}
+    },
+    "window_view_pre34_night_01": {
+      "frame": {"x": 559, "y": 560, "w": 92, "h": 58}
+    },
+    "window_view_pre34_night_02": {
+      "frame": {"x": 652, "y": 560, "w": 92, "h": 58}
+    },
+    "window_view_pre34_night_03": {
+      "frame": {"x": 745, "y": 560, "w": 92, "h": 58}
+    },
+    "window_view_v36_khaslana_dawn_00": {
+      "frame": {"x": 838, "y": 560, "w": 92, "h": 58}
+    },
+    "window_view_v36_khaslana_dawn_01": {
+      "frame": {"x": 931, "y": 560, "w": 92, "h": 58}
+    },
+    "window_view_v36_khaslana_dawn_02": {
+      "frame": {"x": 1, "y": 619, "w": 92, "h": 58}
+    },
+    "window_view_v36_khaslana_dawn_03": {
+      "frame": {"x": 94, "y": 619, "w": 92, "h": 58}
+    },
+    "window_view_v36_khaslana_noon_00": {
+      "frame": {"x": 187, "y": 619, "w": 92, "h": 58}
+    },
+    "window_view_v36_khaslana_noon_01": {
+      "frame": {"x": 280, "y": 619, "w": 92, "h": 58}
+    },
+    "window_view_v36_khaslana_noon_02": {
+      "frame": {"x": 373, "y": 619, "w": 92, "h": 58}
+    },
+    "window_view_v36_khaslana_noon_03": {
+      "frame": {"x": 466, "y": 619, "w": 92, "h": 58}
+    },
+    "window_view_v36_khaslana_afternoon_00": {
+      "frame": {"x": 559, "y": 619, "w": 92, "h": 58}
+    },
+    "window_view_v36_khaslana_afternoon_01": {
+      "frame": {"x": 652, "y": 619, "w": 92, "h": 58}
+    },
+    "window_view_v36_khaslana_afternoon_02": {
+      "frame": {"x": 745, "y": 619, "w": 92, "h": 58}
+    },
+    "window_view_v36_khaslana_afternoon_03": {
+      "frame": {"x": 838, "y": 619, "w": 92, "h": 58}
+    },
+    "window_view_v36_khaslana_dusk_00": {
+      "frame": {"x": 931, "y": 619, "w": 92, "h": 58}
+    },
+    "window_view_v36_khaslana_dusk_01": {
+      "frame": {"x": 1, "y": 678, "w": 92, "h": 58}
+    },
+    "window_view_v36_khaslana_dusk_02": {
+      "frame": {"x": 94, "y": 678, "w": 92, "h": 58}
+    },
+    "window_view_v36_khaslana_dusk_03": {
+      "frame": {"x": 187, "y": 678, "w": 92, "h": 58}
+    },
+    "window_view_v36_khaslana_night_00": {
+      "frame": {"x": 280, "y": 678, "w": 92, "h": 58}
+    },
+    "window_view_v36_khaslana_night_01": {
+      "frame": {"x": 373, "y": 678, "w": 92, "h": 58}
+    },
+    "window_view_v36_khaslana_night_02": {
+      "frame": {"x": 466, "y": 678, "w": 92, "h": 58}
+    },
+    "window_view_v36_khaslana_night_03": {
+      "frame": {"x": 559, "y": 678, "w": 92, "h": 58}
+    },
+    "jars": {
+      "frame": {"x": 652, "y": 678, "w": 42, "h": 52}
+    },
+    "desk": {
+      "frame": {"x": 695, "y": 678, "w": 70, "h": 50}
+    },
+    "sun_patch_pre34_dawn": {
+      "frame": {"x": 766, "y": 678, "w": 70, "h": 50}
+    },
+    "sun_patch_pre34_noon": {
+      "frame": {"x": 837, "y": 678, "w": 70, "h": 50}
+    },
+    "sun_patch_pre34_afternoon": {
+      "frame": {"x": 908, "y": 678, "w": 70, "h": 50}
+    },
+    "sun_patch_pre34_dusk": {
+      "frame": {"x": 1, "y": 737, "w": 70, "h": 50}
+    },
+    "sun_patch_pre34_night": {
+      "frame": {"x": 72, "y": 737, "w": 70, "h": 50}
+    },
+    "sun_patch_v36_khaslana_dawn": {
+      "frame": {"x": 143, "y": 737, "w": 70, "h": 50}
+    },
+    "sun_patch_v36_khaslana_noon": {
+      "frame": {"x": 214, "y": 737, "w": 70, "h": 50}
+    },
+    "sun_patch_v36_khaslana_afternoon": {
+      "frame": {"x": 285, "y": 737, "w": 70, "h": 50}
+    },
+    "sun_patch_v36_khaslana_dusk": {
+      "frame": {"x": 356, "y": 737, "w": 70, "h": 50}
+    },
+    "sun_patch_v36_khaslana_night": {
+      "frame": {"x": 427, "y": 737, "w": 70, "h": 50}
+    },
+    "lyre": {
+      "frame": {"x": 498, "y": 737, "w": 20, "h": 47}
+    },
+    "extension_top": {
+      "frame": {"x": 519, "y": 737, "w": 256, "h": 40}
+    },
+    "extension_bottom": {
+      "frame": {"x": 1, "y": 788, "w": 256, "h": 40}
+    },
+    "fence": {
+      "frame": {"x": 258, "y": 788, "w": 180, "h": 40}
+    },
+    "rug": {
+      "frame": {"x": 439, "y": 788, "w": 80, "h": 34}
+    },
+    "shelf": {
+      "frame": {"x": 520, "y": 788, "w": 42, "h": 16}
+    },
+    "window_view": {
+      "frame": {"x": 373, "y": 501, "w": 92, "h": 58}
+    },
+    "light_beam": {
+      "frame": {"x": 473, "y": 1, "w": 148, "h": 178}
+    },
+    "sun_patch": {
+      "frame": {"x": 837, "y": 678, "w": 70, "h": 50}
+    }
+  },
+  "animations": {
+    "window_view_pre34_dawn": [
+      "window_view_pre34_dawn_00",
+      "window_view_pre34_dawn_01",
+      "window_view_pre34_dawn_02",
+      "window_view_pre34_dawn_03"
+    ],
+    "window_view_pre34_noon": [
+      "window_view_pre34_noon_00",
+      "window_view_pre34_noon_01",
+      "window_view_pre34_noon_02",
+      "window_view_pre34_noon_03"
+    ],
+    "window_view_pre34_afternoon": [
+      "window_view_pre34_afternoon_00",
+      "window_view_pre34_afternoon_01",
+      "window_view_pre34_afternoon_02",
+      "window_view_pre34_afternoon_03"
+    ],
+    "window_view_pre34_dusk": [
+      "window_view_pre34_dusk_00",
+      "window_view_pre34_dusk_01",
+      "window_view_pre34_dusk_02",
+      "window_view_pre34_dusk_03"
+    ],
+    "window_view_pre34_night": [
+      "window_view_pre34_night_00",
+      "window_view_pre34_night_01",
+      "window_view_pre34_night_02",
+      "window_view_pre34_night_03"
+    ],
+    "window_view_v36_khaslana_dawn": [
+      "window_view_v36_khaslana_dawn_00",
+      "window_view_v36_khaslana_dawn_01",
+      "window_view_v36_khaslana_dawn_02",
+      "window_view_v36_khaslana_dawn_03"
+    ],
+    "window_view_v36_khaslana_noon": [
+      "window_view_v36_khaslana_noon_00",
+      "window_view_v36_khaslana_noon_01",
+      "window_view_v36_khaslana_noon_02",
+      "window_view_v36_khaslana_noon_03"
+    ],
+    "window_view_v36_khaslana_afternoon": [
+      "window_view_v36_khaslana_afternoon_00",
+      "window_view_v36_khaslana_afternoon_01",
+      "window_view_v36_khaslana_afternoon_02",
+      "window_view_v36_khaslana_afternoon_03"
+    ],
+    "window_view_v36_khaslana_dusk": [
+      "window_view_v36_khaslana_dusk_00",
+      "window_view_v36_khaslana_dusk_01",
+      "window_view_v36_khaslana_dusk_02",
+      "window_view_v36_khaslana_dusk_03"
+    ],
+    "window_view_v36_khaslana_night": [
+      "window_view_v36_khaslana_night_00",
+      "window_view_v36_khaslana_night_01",
+      "window_view_v36_khaslana_night_02",
+      "window_view_v36_khaslana_night_03"
+    ]
+  },
+  "meta": {
+    "image": "room-atlas.png",
+    "format": "RGBA8888",
+    "size": {
+      "w": 1024,
+      "h": 829
+    },
+    "scale": "1"
+  }
+}

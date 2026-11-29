@@ -226,7 +226,9 @@ impl Roots {
                         .eq(["characters", "phainon", "pixel"]);
                 let mime = if parts.as_slice() == ["vendor", "ammo.wasm"] {
                     "application/wasm"
-                } else if permitted && parts.len() > 3 {
+                } else if (permitted && parts.len() > 3)
+                    || (parts.len() == 2 && parts[0] == "pixel-room")
+                {
                     character_mime(leaf).ok_or(Status::UnsupportedMediaType)?
                 } else {
                     return Err(Status::Forbidden);

@@ -1,0 +1,51 @@
+.pixel-interaction-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+  overflow: clip;
+  --pixel-focus-color: #dfab55;
+  --pixel-paper-width: min(250px, calc(100% - 16px));
+}
+
+.pixel-interaction-layer:focus-visible,
+.pixel-interaction-hit:focus-visible {
+  outline: var(--pixel-focus-size) solid var(--pixel-focus-color);
+  outline-offset: calc(-1 * var(--pixel-focus-size));
+}
+
+.pixel-interaction-hit {
+  position: absolute;
+  top: var(--target-y);
+  left: var(--target-x);
+  width: var(--target-width);
+  height: var(--target-height);
+  display: block;
+  border: 0;
+  border-radius: 0;
+  padding: 0;
+  background: transparent;
+  pointer-events: auto;
+  cursor: pointer;
+}
+
+.pixel-interaction-paper {
+  position: absolute;
+  z-index: 1;
+  box-sizing: border-box;
+  width: max-content;
+  max-width: var(--pixel-paper-width);
+  max-height: min(116px, calc(100% - 16px));
+  left: clamp(8px, var(--target-x), calc(100% - var(--pixel-paper-width) - 8px));
+  top: clamp(8px, calc(var(--target-y) + var(--target-height)), max(8px, calc(100% - 124px)));
+  padding: 6px 10px;
+  background: var(--paper, #f5e7c9);
+  color: var(--ink, #2c2018);
+  border: 1px solid var(--line, #aa8e65);
+  box-shadow: 2px 3px 0 #2c201833;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font: 400 14px/1.55 var(--font-wenkai-gb, serif);
+  pointer-events: auto;
+}

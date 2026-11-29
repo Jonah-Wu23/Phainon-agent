@@ -1,0 +1,72 @@
+{
+  "references": [
+    "docs/design/图片/像素工坊-2026-11-29/麦田小屋-概念图.png",
+    "docs/design/图片/像素工坊-2026-11-29/白厄动作表.png"
+  ],
+  "model": "gpt-image-2",
+  "quality": "high",
+  "sources": {
+    "room": {
+      "attachment": "ebefe0bc22a0105fe02bd0224f654b488e087a196d4bf9836f3509cd5392d997",
+      "requestedSize": [1024, 1536],
+      "inputSize": [1122, 1402],
+      "size": [256, 320],
+      "frameCount": 1,
+      "prompt": "Generate ONE production game background plate for the cottage from the first reference. The second reference is used only for art direction, no character. Portrait scene 256x320 logical pixel grid rendered at 4x. Full bleed Greek wheat cottage interior, 3/4 overhead FRONT view with horizontal floorboards. Use locally darkest single logical pixel outlines, flat clusters, muted limited warm wood and ivory plaster palette, navy gold sun banner, grapevines over top left beams. Top 15% roof and beams; white plaster back wall down to y=176/320, then horizontal wood floor all the way to bottom edge. At x=26..118/256 y=60..118/320 open double wooden shutters, absolutely pure #FF00FF flat magenta rectangle in aperture for compositing the landscape. Leave floor and right wall EMPTY for separate furniture and machines. No bed desk carpet machine tablet person pet jars fence or foreground furniture. No cast window shadows. Simple handsome rustic room shell; no text digits labels symbols. Room reaches entire image edges; no isometric dollhouse, no borders, no black void. Crisp ancient rural pixel art, not a painting."
+    },
+    "furniture": {
+      "attachment": "c0b963be1f94f3ca6261f675ce177a23cad793b214b0fd56023ffd632e43fec8",
+      "requestedSize": [1024, 1024],
+      "inputSize": [1217, 1293],
+      "frameCount": 9,
+      "sizes": {
+        "bed": [50, 70],
+        "desk": [70, 50],
+        "lyre": [20, 47],
+        "rug": [80, 34],
+        "shelf": [42, 16],
+        "tablet": [38, 66],
+        "jars": [42, 52],
+        "fence": [180, 40],
+        "olive": [38, 72]
+      },
+      "prompt": "Use BOTH fixed references. Game-ready pixel sprite sheet for a 256x320 logical pixel rural Greek cottage, same front-facing three-quarter overhead view, precisely aligned equal rectangular cells with clear generous gutters, isolated on perfectly flat pure #FF00FF magenta. Restrained flat color clusters, single logical pixel dark local outline, light from upper left; crisp low-resolution details. No letters text digits labels borders shadows outside silhouettes or captions. 3 columns x 3 rows, nine distinct objects. Row 1: blue gold laurel single bed; Greek writing desk with chair scroll ink feather oil lamp; freestanding golden lyre. Row 2: rectangular navy and gold sun rug; wall shelf of scrolls; pale cyan laurel marble upright message tablet. Row 3: paired terracotta amphorae and wheat basket together; low horizontal wooden foreground fence; olive branches foreground corner. Entire objects uncropped, separate cells."
+    },
+    "pre34": {
+      "attachment": "ba6ea1dddcd6373a0cc0ab0d447ce26517f87918b400bec9525d739e727256ee",
+      "requestedSize": [1024, 1024],
+      "inputSize": [1681, 936],
+      "size": [92, 58],
+      "frameCount": 20,
+      "prompt": "Draw a game-ready tilesheet 4 columns x 5 rows separated by pure opaque #FF00FF magenta gutters. Each tile is a landscape 92x58 logical pixels, viewed from a rural Greek cottage window (world scale 256x320), NO actual window frame. Same horizon, olive trees, mountain ridge and flowing wheat from reference. Each row shows the same scene in four animation frames: wheat swaying through four sequential phases. Row one dawn mist, row two noon blue skies, row three warm golden afternoon clouds, row four orange sunset silhouettes, row five dark indigo starry moonlit field. Visually distinct times but identical geography. Each cell complete rectangular image. Simplified bold limited color pixel clusters readable at very small size with dark one logical pixel outlines. Zero text numbers labels, no people, no borders except magenta gutters. Clear separation between cells. Entire canvas exactly 4 columns x 5 rows."
+    },
+    "v36_khaslana": {
+      "attachment": "20afed643e8b6ba58cb9ff33c7d3a4e96d4405032d6d0fc85c819101c2aa19ef",
+      "requestedSize": [1024, 1536],
+      "inputSize": [1122, 1402],
+      "size": [92, 58],
+      "frameCount": 20,
+      "prompt": "Use both attached fixed references. Make a tilesheet of FOUR columns FIVE rows of independent pixel landscapes for an ancient Greek cottage window aperture of 92x58 logical pixels in a 256x320 world. Narrow pure #FF00FF magenta gutters. Identical composition of burning cliff tops above a sea of clouds in every tile; four sequential phases of flame and ember clouds per row. Row1 dawn pale smoke; row2 noon gold sky; row3 late afternoon molten gold and orange; row4 dusk dark scarlet; row5 midnight indigo with glowing cliff faces. 1px local-color outlines, flat restrained color clusters, no text, no numbers, no people or frames."
+    }
+  },
+  "derived": {
+    "extensions": {
+      "source": "room",
+      "sizes": {
+        "extension_top": [256, 40],
+        "extension_bottom": [256, 40],
+        "extension_left": [32, 320],
+        "extension_right": [32, 320]
+      },
+      "frameCount": 4
+    },
+    "lighting": {
+      "method": "按光源方向绘制阶梯形投影，用窗框分割地板上的几何光斑。",
+      "sizes": {
+        "light_beam": [148, 178],
+        "sun_patch": [70, 50]
+      },
+      "frameCount": 20
+    }
+  }
+}

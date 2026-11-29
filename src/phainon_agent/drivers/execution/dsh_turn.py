@@ -70,6 +70,10 @@ def _sandbox_diagnostic(
     return None
 
 
+def _nonempty_text(value: Any) -> str | None:
+    return value if isinstance(value, str) and value.strip() else None
+
+
 def _permission(preset: str) -> PermissionState:
     for state in _PERMISSIONS.values():
         if state.preset == preset:
@@ -101,6 +105,7 @@ class _Turn:
     message_claimed: asyncio.Event = field(default_factory=asyncio.Event)
     settled: asyncio.Event = field(default_factory=asyncio.Event)
     descendants: set[str] = field(default_factory=set)
+    pending_subagents: dict[str, tuple[str, str | None, str | None]] = field(default_factory=dict)
     prompt_id: str | None = None
     logged_message_id: str | None = None
     native_turn: int | None = None
@@ -119,8 +124,35 @@ class _Turn:
              "native_turn": self.native_turn, **payload},
         ))
 
+    def start_subagent(self, source: str, parent: str, params: JsonObject) -> None:
+        role = _nonempty_text(params.get("role"))
+        summary = _nonempty_text(params.get("taskSummary"))
+        fallback = None
+        if summary is None and (call_id := _nonempty_text(params.get("callId"))):
+            call = self.calls.get((parent, call_id))
+            if call and call[0] in ("subagent", "subagent_fork") and isinstance(call[1], dict):
+                fallback = _nonempty_text(call[1].get("description"))
+        self.pending_subagents[source] = (parent, role, fallback)
+        if summary is not None:
+            self.announce_subagent(source, summary)
+
+    def announce_subagent(self, source: str, label: str | None = None) -> None:
+        if pending := self.pending_subagents.pop(source, None):
+            parent, role, fallback = pending
+            self.emit("subagent.spawned", source, subagent_id=source, parent_session_id=parent,
+                      role=role, task_summary=label or fallback)
+
     def feed_event(self, source: str, event: JsonObject) -> None:
         kind = _str(event, "type")
+        if source in self.pending_subagents:
+            # 启动通知只有会话 ID；随后子会话的原生描述记录携带委派标题。
+            if kind == "subagent/descriptor":
+                data = _object(event.get("data"), "subagent/descriptor.data")
+                if label := _nonempty_text(data.get("label")):
+                    self.announce_subagent(source, label)
+                return
+            if kind == "turn/start":
+                self.announce_subagent(source)
         if kind in (_REPLAY_STARTED, _REPLAY_COMPLETED):
             if source == self.ref.session_id and isinstance(self.request, WorkspaceToolReplay):
                 self._feed_replay(kind, _object(event.get("data"), "tool replay"), self.request)
@@ -325,6 +357,8 @@ def _settle(
              and not turn.descendants)
     if not (ready or required or error is not None):
         return
+    for child_id in tuple(turn.pending_subagents):
+        turn.announce_subagent(child_id)
     try:
         if error is not None:
             raise error
@@ -401,9 +435,9 @@ def _consume(
     elif method == "subagent.started":
         session.child_turns[source] = turn
         turn.descendants.add(source)
-        turn.emit("subagent.spawned", source, subagent_id=source, parent_session_id=parent,
-                  role=None, task_summary=None)
+        turn.start_subagent(source, parent, params)
     elif method == "subagent.finished":
+        turn.announce_subagent(source)
         session.child_turns.pop(source, None)
         turn.descendants.discard(source)
         turn.emit("subagent.completed", source, subagent_id=source, parent_session_id=parent,

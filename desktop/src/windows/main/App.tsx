@@ -15,6 +15,7 @@ import { LetterTranscript } from './LetterTranscript';
 import { DiagnosticCard, Workbench } from './panels';
 import { Easel } from './Easel';
 import { useEaselPaper } from './EaselPaper';
+import { WorkshopEvents } from '../stage-pixel/workshop';
 import { LetterSession, useLetterSignals } from './EaselLetters';
 import { StageStatus, useStageAssets } from './stage';
 import { initialState, reducer } from './state';
@@ -90,7 +91,6 @@ export function App() {
   const directRun = activeRun && mechanicalRecipient === activeRun.id ? activeRun : undefined;
   const hasQueuedFollowup = !!activeRun && runs.some(run => run.phase === 'queued' && run.sourceTurnId === activeRun.id);
   const approvals = Object.values(conversation?.approvals ?? {});
-  const firstApprovalId = approvals[0]?.approval_id;
   const diagnostics = Object.values(conversation?.diagnostics ?? {});
   const preStage = useStageAssets('phainon', 'pre34', isConnected, assetsRevision);
   const postStage = useStageAssets('phainon', 'v36_khaslana', isConnected, assetsRevision);
@@ -103,6 +103,7 @@ export function App() {
     '--custom-shade': characterTheme.shade,
   } as CSSProperties : undefined;
   const paperDark = paper.light === 'v36_khaslana' || characterTheme?.base === 'dark';
+  const [workshopEvents] = useState(() => new WorkshopEvents());
   const signals = useLetterSignals(activeId, approvals);
 
   function nameOf(row?: ConversationRef) {
@@ -113,7 +114,7 @@ export function App() {
   useEffect(() => {
     let disposed = false;
     const subscriptions = [
-      onSidecarEvent(frame => { if (!disposed) { dispatch({ type: 'event', frame }); signals.capture(frame); } }),
+      onSidecarEvent(frame => { if (!disposed) { dispatch({ type: 'event', frame }); signals.capture(frame); workshopEvents.capture(frame); } }),
       onSidecarStatus(status => { if (!disposed) dispatch({ type: 'status', status }); }),
     ];
     void Promise.all(subscriptions).then(() => sidecarStatus()).then(status => {
@@ -435,7 +436,12 @@ export function App() {
     <Easel timeline={paper.targetLight} assets={stage?.assets} onBrush={paper.sweep} onPaperTimeline={paper.settle}
       galleryKey={desktop.galleryKey} motion={desktop.settings?.motion} settingsOpen={!!preferencesPage} onOpenSettings={() => openPreferences('studio')}
       workshop={{ session: activeId, pixel: conversation?.pixel, connected: isConnected, speaking: signals.speaking,
-        approval: firstApprovalId ? () => focusApproval(firstApprovalId) : undefined }}
+        typing: !!draft, events: workshopEvents, approval: focusApproval, openFailure: () => {
+          const turn = workshopEvents.failedTurn(activeId);
+          if (turn) openRunDetails(turn);
+          else openFailure();
+        },
+        focusInput: () => document.querySelector<HTMLTextAreaElement>('textarea[aria-label="输入消息"]')?.focus() }}
       workshopHidden={!!(shownRun || inspector || preferencesPage || desktop.settings?.power_saver)}
       paused={!!(draft || activeRun || approvals.length || shownRun || inspector || preferencesPage || desktop.settings?.power_saver)} />
     {sideMenu === 'sessions' ? <>

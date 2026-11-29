@@ -28,6 +28,9 @@
   "bundle": {
     "active": false,
     "icon": ["icons/icon.ico", "icons/icon.png"],
-    "resources": { "../../assets/characters/phainon/pixel/": "assets/characters/phainon/pixel/" }
+    "resources": {
+      "../../assets/characters/phainon/pixel/": "assets/characters/phainon/pixel/",
+      "../../assets/pixel-room/": "assets/pixel-room/"
+    }
   }
 }

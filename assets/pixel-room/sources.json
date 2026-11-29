@@ -1,0 +1,199 @@
+{
+  "model": "gpt-image-2",
+  "quality": "high",
+  "tool": "codex_image_generate",
+  "references": [
+    "docs/design/图片/像素工坊-2026-11-29/麦田小屋-概念图.png",
+    "docs/design/图片/像素工坊-2026-11-29/白厄动作表.png"
+  ],
+  "room_sources": "room-sources.json",
+  "sources": [
+    {
+      "id": "gaze_window",
+      "sha256": "58cdc5f27d942576033972b12e58f51986afabca14f51cfabf95dfec535522ef",
+      "grid": [2, 1],
+      "requested_size": "1024x1024",
+      "inputSize": [1122, 1402],
+      "generatedFrameCount": 2,
+      "targetSize": [32, 48],
+      "prompt": "Production game character animation sheet: only TWO separate full body sprites of the SAME chibi Phainon, side by side. Both poses show ONLY THE BACK of his white hair, blue gold cape and dark boots as he quietly gazes away from the viewer. First pose inhale, second exhale. No other object anywhere: no window, no frame, no wall, no ground, no shadow, no scenery, no props. Each complete silhouette in its own half with generous clear margin, matched height and baseline. Flat pure #FF00FF magenta background. Match proportions and outfit of second fixed reference; 32x48 game sprites for a 256x320 world, 3/4 overhead, single logical pixel local outline, flat limited palette, no text. First reference supplies palette only."
+    },
+    {
+      "id": "walk",
+      "sha256": "d180afd53a991a9bb2c07915e4b3d18d17f5fa91df4d8f9c625c411d433f1c39",
+      "grid": [
+        6,
+        5
+      ],
+      "requested_size": "1024x1536",
+      "prompt": "Use both attached fixed references for character and Greek cottage art direction. True limited palette pixel animation sheet for 256x320 game world. Phainon is a 2.5 head tall white-haired youth; each character cell represents 32x48 pixels, dark local-color 1px outlines, 3/4 overhead view. Match his costume, size and baseline across all cells. Full figures separated by ample perfectly flat #FF00FF magenta. No captions numbers borders labels or lettering. Each row is a different action, columns sequential animation frames. Exactly SIX columns and FIVE rows: row1 six-frame walk facing down, row2 walking away seen from behind, row3 walking right in profile, row4 walking toward us carrying a rolled parchment, row5 walking right carrying a rolled parchment.",
+      "inputSize": [
+        1003,
+        1568
+      ],
+      "generatedFrameCount": 30,
+      "targetSize": [
+        32,
+        48
+      ]
+    },
+    {
+      "id": "idle",
+      "sha256": "0d3286f71fb1f07be9e9204fa426b2f30c57d4a35cfa021932a5bd3af5602b2a",
+      "grid": [
+        4,
+        5
+      ],
+      "requested_size": "1024x1536",
+      "prompt": "Use both attached fixed references for character and Greek cottage art direction. True limited palette pixel animation sheet for 256x320 game world. Phainon is a 2.5 head tall white-haired youth; each character cell represents 32x48 pixels, dark local-color 1px outlines, 3/4 overhead view. Match his costume, size and baseline across all cells. Full figures separated by ample perfectly flat #FF00FF magenta. No captions numbers borders labels or lettering. Each row is a different action, columns sequential animation frames. Exactly FOUR columns and FIVE rows: row1 idle breathing facing down, row2 idle breathing facing away, row3 idle breathing facing right, row4 seated on an invisible chair writing with quill, row5 seated appraising a miniature brass astrolabe with a lens.",
+      "inputSize": [
+        1122,
+        1402
+      ],
+      "generatedFrameCount": 20,
+      "targetSize": [
+        32,
+        48
+      ]
+    },
+    {
+      "id": "life",
+      "sha256": "ca2de590f637ecf5ead2ac06e24fe151d747a6e2c8b02fe51a6dc1f82e511c91",
+      "grid": [
+        4,
+        6
+      ],
+      "requested_size": "1024x1536",
+      "prompt": "Pixel sprite production sheet. Use both fixed references; match the youth Phainon exactly, same 2.5-head white-haired figure in white navy gold Greek costume, 32x48 logical pixel cells in 256x320 world, 3/4 overhead and 1px local darkest outlines, limited flat chunky pixel clusters. Pure solid #FF00FF magenta background, no ground shadows. Equal rows and columns, only one complete isolated character per cell, feet same baseline, roomy gutters, absolutely no text numbers borders or captions. Each row one action from start to finish left to right. Exactly 4 columns and 6 rows. Row sequence: 1. standing playing lyre; 2. looking out window seen from behind; 3. sitting on bed reading parchment; 4. reaching upward to take scroll from shelf; 5. kneeling to pet a tiny cream chimera; 6. waking and rising from bed",
+      "inputSize": [
+        1024,
+        1536
+      ],
+      "generatedFrameCount": 24,
+      "targetSize": [
+        32,
+        48
+      ]
+    },
+    {
+      "id": "stretch",
+      "sha256": "e00861976a7607111ae39354504f98da99fb805a238886c4e3ff93a86f415d39",
+      "grid": [
+        6,
+        2
+      ],
+      "requested_size": "1024x1536",
+      "prompt": "Pixel sprite production sheet. Use both fixed references; match the youth Phainon exactly, same 2.5-head white-haired figure in white navy gold Greek costume, 32x48 logical pixel cells in 256x320 world, 3/4 overhead and 1px local darkest outlines, limited flat chunky pixel clusters. Pure solid #FF00FF magenta background, no ground shadows. Equal rows and columns, only one complete isolated character per cell, feet same baseline, roomy gutters, absolutely no text numbers borders or captions. Each row one action from start to finish left to right. Exactly 6 columns and 2 rows. Row sequence: 1. stretching both arms overhead then relaxing; 2. sleeping lying sideways on unseen mattress",
+      "inputSize": [
+        2172,
+        724
+      ],
+      "generatedFrameCount": 12,
+      "targetSize": [
+        32,
+        48
+      ]
+    },
+    {
+      "id": "tablet",
+      "sha256": "a37e88f78200880b42f3d54d24334d773f5e3ff58ac29268b72e33a352c27741",
+      "grid": [
+        4,
+        6
+      ],
+      "requested_size": "1024x1536",
+      "prompt": "Pixel sprite production sheet. Use both fixed references; match the youth Phainon exactly, same 2.5-head white-haired figure in white navy gold Greek costume, 32x48 logical pixel cells in 256x320 world, 3/4 overhead and 1px local darkest outlines, limited flat chunky pixel clusters. Pure solid #FF00FF magenta background, no ground shadows. Equal rows and columns, only one complete isolated character per cell, feet same baseline, roomy gutters, absolutely no text numbers borders or captions. Each row one action from start to finish left to right. Exactly 4 columns and 6 rows. Row sequence: 1. listening with hand pressed to upright stone outside cell; 2. thinking chin in hand; 3. replying with mouth closed and one hand on stone outside cell; 4. exact same pose as previous row but mouth visibly open; 5. offering rolled parchment right; 6. observing mechanical dial up and right",
+      "inputSize": [
+        1024,
+        1536
+      ],
+      "generatedFrameCount": 24,
+      "targetSize": [
+        32,
+        48
+      ]
+    },
+    {
+      "id": "work",
+      "sha256": "e56357ca4dc1ae803f17e3c10847ac93ec11f8ec2f87a0f842522b1e0c660b8d",
+      "grid": [
+        4,
+        6
+      ],
+      "requested_size": "1024x1536",
+      "prompt": "Pixel sprite production sheet. Use both fixed references; match the youth Phainon exactly, same 2.5-head white-haired figure in white navy gold Greek costume, 32x48 logical pixel cells in 256x320 world, 3/4 overhead and 1px local darkest outlines, limited flat chunky pixel clusters. Pure solid #FF00FF magenta background, no ground shadows. Equal rows and columns, only one complete isolated character per cell, feet same baseline, roomy gutters, absolutely no text numbers borders or captions. Each row one action from start to finish left to right. Exactly 4 columns and 6 rows. Row sequence: 1. oiling a gear using oil can; 2. standing hands clasped watching viewer awaiting permission; 3. cheering holding returned parchment; 4. worried concerned expression clutching chest; 5. fanning away smoke with folded parchment; 6. facing viewer waving once",
+      "inputSize": [
+        1024,
+        1536
+      ],
+      "generatedFrameCount": 24,
+      "targetSize": [
+        32,
+        48
+      ]
+    },
+    {
+      "id": "emotions",
+      "sha256": "8b9aa87cee4d4f521745df2de82c1c5522f0a752a0e1bd607e88f7d764300575",
+      "grid": [
+        3,
+        7
+      ],
+      "requested_size": "1024x1536",
+      "prompt": "Pixel sprite production sheet. Use both fixed references; match the youth Phainon exactly, same 2.5-head white-haired figure in white navy gold Greek costume, 32x48 logical pixel cells in 256x320 world, 3/4 overhead and 1px local darkest outlines, limited flat chunky pixel clusters. Pure solid #FF00FF magenta background, no ground shadows. Equal rows and columns, only one complete isolated character per cell, feet same baseline, roomy gutters, absolutely no text numbers borders or captions. Each row one action from start to finish left to right. Exactly 3 columns and 7 rows. Row sequence: 1. neutral breathing; 2. happy smile; 3. gentle soft smile; 4. focused determination; 5. surprised raised eyebrows; 6. sad downcast eyes; 7. worried brow",
+      "inputSize": [
+        822,
+        1914
+      ],
+      "generatedFrameCount": 21,
+      "targetSize": [
+        32,
+        48
+      ]
+    },
+    {
+      "id": "machine",
+      "sha256": "f4042408513fc6c0779d4ef03fa03c27c1f9fd400a528e6017e3b64de7d3399a",
+      "grid": [
+        2,
+        2
+      ],
+      "requested_size": "1024x1024",
+      "prompt": "Use BOTH fixed references. Game-ready pixel sprite sheet for a 256x320 logical pixel rural Greek cottage, same front-facing three-quarter overhead view, precisely aligned equal rectangular cells with clear generous gutters, isolated on perfectly flat pure #FF00FF magenta. Restrained flat color clusters, single logical pixel dark local outline, light from upper left; crisp low-resolution details. No letters text digits labels borders shadows outside silhouettes or captions. 2 columns x 2 rows. Each cell is a full identical same-scale tall bronze Antikythera mechanism on weathered marble columns, armillary sphere above large engraved dial, cogs, articulated bronze arm. Four variations in row-major order: arm folded at rest; arm holding an open scroll; arm writing with a stylus on a wax slab; arm raising an amber sun medallion high. Only cyan rune light. No character. All mechanisms identical proportions, orthographic viewpoint, one complete isolated silhouette per cell.",
+      "inputSize": [
+        1024,
+        1536
+      ],
+      "generatedFrameCount": 4,
+      "targetSize": [
+        80,
+        170
+      ]
+    },
+    {
+      "id": "companions",
+      "sha256": "791afc56d2ea28c2fd292086f58ff2c66d9f37217a59893157f74fe7b185b16b",
+      "grid": [
+        4,
+        2
+      ],
+      "requested_size": "1024x1024",
+      "prompt": "Use BOTH fixed references. Game-ready pixel sprite sheet for a 256x320 logical pixel rural Greek cottage, same front-facing three-quarter overhead view, precisely aligned equal rectangular cells with clear generous gutters, isolated on perfectly flat pure #FF00FF magenta. Restrained flat color clusters, single logical pixel dark local outline, light from upper left; crisp low-resolution details. No letters text digits labels borders shadows outside silhouettes or captions. 4 columns x 2 rows of eight full animal sprites. Top row four animation frames of one same tiny sitting cream fluffy chimera from concept art, sleeping then waking, ears lifting. Bottom row four animation frames of one same bronze mechanical owl, perched facing viewer and wings in various phases from folded to spread. Same scale and alignment within each row.",
+      "inputSize": [
+        1774,
+        887
+      ],
+      "generatedFrameCount": 8,
+      "targetSizes": {
+        "chimera": [
+          24,
+          16
+        ],
+        "owl": [
+          16,
+          16
+        ]
+      }
+    }
+  ]
+}
