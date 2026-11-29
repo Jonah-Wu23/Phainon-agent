@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { getCurrentWindow } from '@tauri-apps/api/window';
+import { observeWindowVisibility } from '../../../shared/window-visibility';
 import type { Framing } from './framing';
 import type { SceneCommand, SceneReply, SceneSize, SceneState } from './worker-protocol';
 import type { StageEmbodiment, StageLipSync, StagePipeline, StageRig, StageTouch } from './embodiment-types';
@@ -10,6 +10,8 @@ export interface StageSceneProps {
   url: string;
   timeline: string;
   active: boolean;
+  pauseToken?: string;
+  onPaused?: (token: string) => void;
   transparent?: boolean;
   eco?: boolean;
   framing?: Framing;
@@ -92,7 +94,7 @@ function restoreTimings({ timeOrigin, entries }: Extract<SceneReply, { kind: 'ti
 }
 
 export function StageScene(props: StageSceneProps) {
-  const { active, boneAliases, embodiment, framing, lipSync, motionManifestUrl, pipeline, rig, timeline, transparent = false, url } = props;
+  const { active, boneAliases, embodiment, framing, lipSync, motionManifestUrl, pauseToken, pipeline, rig, timeline, transparent = false, url } = props;
   const hostRef = useRef<HTMLDivElement>(null);
   const configure = useRef<(() => void) | undefined>(undefined);
   const latest = useRef(props);
@@ -101,27 +103,11 @@ export function StageScene(props: StageSceneProps) {
   const windowVisible = useRef(visible);
   latest.current = props;
 
-  useEffect(() => {
-    const win = getCurrentWindow();
-    let version = 0;
-    let disposed = false;
-    const changed = async () => {
-      const request = ++version;
-      const minimized = await win.isMinimized();
-      if (disposed || request !== version) return;
-      windowVisible.current = !document.hidden && !minimized;
-      setVisible(windowVisible.current);
-      configure.current?.();
-    };
-    document.addEventListener('visibilitychange', changed);
-    const subscribed = Promise.all([win.onResized(changed), win.onFocusChanged(changed)]);
-    void subscribed.then(changed);
-    return () => {
-      disposed = true;
-      document.removeEventListener('visibilitychange', changed);
-      void subscribed.then(unlisten => unlisten.forEach(stop => stop()));
-    };
-  }, []);
+  useEffect(() => observeWindowVisibility(next => {
+    windowVisible.current = next;
+    setVisible(next);
+    configure.current?.();
+  }), []);
 
   useEffect(() => {
     if (active && visible) {
@@ -171,6 +157,7 @@ export function StageScene(props: StageSceneProps) {
         const send = (message: SceneCommand, transfer: Transferable[] = []) => sceneWorker.postMessage(message, transfer);
         const getState = (): SceneState => ({
           active: latest.current.active && windowVisible.current,
+          pauseToken: latest.current.pauseToken,
           timeline: latest.current.timeline,
           framing: latest.current.framing,
           reducedMotion: reducedMotion.matches,
@@ -256,6 +243,7 @@ export function StageScene(props: StageSceneProps) {
             case 'touch': latest.current.onTouch?.(data.touch); break;
             case 'progress': latest.current.onProgress(data.fraction); break;
             case 'timing': restoreTimings(data); break;
+            case 'paused': latest.current.onPaused?.(data.token); break;
             case 'error': fail(sceneError(data)); break;
           }
         };
@@ -296,7 +284,12 @@ export function StageScene(props: StageSceneProps) {
     return dispose;
   }, [url, boneAliases, rig, motionManifestUrl, released, transparent, props.eco]);
 
-  useEffect(() => { configure.current?.(); }, [active, timeline, framing, pipeline, embodiment, lipSync]);
+  useEffect(() => { configure.current?.(); }, [active, pauseToken, timeline, framing, pipeline, embodiment, lipSync]);
+  useEffect(() => {
+    if (released && pauseToken) void awaitStageReleased().then(
+      () => latest.current.onPaused?.(pauseToken), cause => latest.current.onError(cause),
+    );
+  }, [released, pauseToken]);
 
   return <div ref={hostRef} style={stageSize} />;
 }

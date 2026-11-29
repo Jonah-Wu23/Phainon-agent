@@ -1,0 +1,26 @@
+{
+  "frames": {
+    "machine": {"frame": {"x": 1, "y": 1, "w": 80, "h": 170}, "rotated": false, "trimmed": false, "spriteSourceSize": {"x": 0, "y": 0, "w": 80, "h": 170}, "sourceSize": {"w": 80, "h": 170}, "anchor": {"x": 0.5, "y": 1.0}},
+    "machine_runes": {"frame": {"x": 82, "y": 1, "w": 80, "h": 170}, "rotated": false, "trimmed": false, "spriteSourceSize": {"x": 0, "y": 0, "w": 80, "h": 170}, "sourceSize": {"w": 80, "h": 170}, "anchor": {"x": 0.5, "y": 1.0}},
+    "machine_ring": {"frame": {"x": 163, "y": 1, "w": 80, "h": 170}, "rotated": false, "trimmed": false, "spriteSourceSize": {"x": 0, "y": 0, "w": 80, "h": 170}, "sourceSize": {"w": 80, "h": 170}, "anchor": {"x": 0.5, "y": 1.0}},
+    "machine_body": {"frame": {"x": 244, "y": 1, "w": 80, "h": 170}, "rotated": false, "trimmed": false, "spriteSourceSize": {"x": 0, "y": 0, "w": 80, "h": 170}, "sourceSize": {"w": 80, "h": 170}, "anchor": {"x": 0.5, "y": 1.0}},
+    "machine_gear": {"frame": {"x": 325, "y": 1, "w": 80, "h": 170}, "rotated": false, "trimmed": false, "spriteSourceSize": {"x": 0, "y": 0, "w": 80, "h": 170}, "sourceSize": {"w": 80, "h": 170}, "anchor": {"x": 0.5, "y": 1.0}},
+    "machine_reading": {"frame": {"x": 406, "y": 1, "w": 80, "h": 170}, "rotated": false, "trimmed": false, "spriteSourceSize": {"x": 0, "y": 0, "w": 80, "h": 170}, "sourceSize": {"w": 80, "h": 170}, "anchor": {"x": 0.5, "y": 1.0}},
+    "machine_reading_runes": {"frame": {"x": 1, "y": 172, "w": 80, "h": 170}, "rotated": false, "trimmed": false, "spriteSourceSize": {"x": 0, "y": 0, "w": 80, "h": 170}, "sourceSize": {"w": 80, "h": 170}, "anchor": {"x": 0.5, "y": 1.0}},
+    "machine_dial_mask": {"frame": {"x": 82, "y": 172, "w": 80, "h": 170}, "rotated": false, "trimmed": false, "spriteSourceSize": {"x": 0, "y": 0, "w": 80, "h": 170}, "sourceSize": {"w": 80, "h": 170}, "anchor": {"x": 0.5, "y": 1.0}},
+    "machine_coding": {"frame": {"x": 163, "y": 172, "w": 80, "h": 170}, "rotated": false, "trimmed": false, "spriteSourceSize": {"x": 0, "y": 0, "w": 80, "h": 170}, "sourceSize": {"w": 80, "h": 170}, "anchor": {"x": 0.5, "y": 1.0}},
+    "machine_coding_runes": {"frame": {"x": 244, "y": 172, "w": 80, "h": 170}, "rotated": false, "trimmed": false, "spriteSourceSize": {"x": 0, "y": 0, "w": 80, "h": 170}, "sourceSize": {"w": 80, "h": 170}, "anchor": {"x": 0.5, "y": 1.0}},
+    "machine_approval": {"frame": {"x": 325, "y": 172, "w": 80, "h": 170}, "rotated": false, "trimmed": false, "spriteSourceSize": {"x": 0, "y": 0, "w": 80, "h": 170}, "sourceSize": {"w": 80, "h": 170}, "anchor": {"x": 0.5, "y": 1.0}},
+    "machine_approval_runes": {"frame": {"x": 406, "y": 172, "w": 80, "h": 170}, "rotated": false, "trimmed": false, "spriteSourceSize": {"x": 0, "y": 0, "w": 80, "h": 170}, "sourceSize": {"w": 80, "h": 170}, "anchor": {"x": 0.5, "y": 1.0}},
+    "chimera_00": {"frame": {"x": 487, "y": 172, "w": 24, "h": 16}, "rotated": false, "trimmed": false, "spriteSourceSize": {"x": 0, "y": 0, "w": 24, "h": 16}, "sourceSize": {"w": 24, "h": 16}, "anchor": {"x": 0.5, "y": 1.0}},
+    "chimera_01": {"frame": {"x": 1, "y": 343, "w": 24, "h": 16}, "rotated": false, "trimmed": false, "spriteSourceSize": {"x": 0, "y": 0, "w": 24, "h": 16}, "sourceSize": {"w": 24, "h": 16}, "anchor": {"x": 0.5, "y": 1.0}},
+    "chimera_02": {"frame": {"x": 26, "y": 343, "w": 24, "h": 16}, "rotated": false, "trimmed": false, "spriteSourceSize": {"x": 0, "y": 0, "w": 24, "h": 16}, "sourceSize": {"w": 24, "h": 16}, "anchor": {"x": 0.5, "y": 1.0}},
+    "chimera_03": {"frame": {"x": 51, "y": 343, "w": 24, "h": 16}, "rotated": false, "trimmed": false, "spriteSourceSize": {"x": 0, "y": 0, "w": 24, "h": 16}, "sourceSize": {"w": 24, "h": 16}, "anchor": {"x": 0.5, "y": 1.0}},
+    "owl_00": {"frame": {"x": 76, "y": 343, "w": 16, "h": 16}, "rotated": false, "trimmed": false, "spriteSourceSize": {"x": 0, "y": 0, "w": 16, "h": 16}, "sourceSize": {"w": 16, "h": 16}, "anchor": {"x": 0.5, "y": 1.0}},
+    "owl_01": {"frame": {"x": 93, "y": 343, "w": 16, "h": 16}, "rotated": false, "trimmed": false, "spriteSourceSize": {"x": 0, "y": 0, "w": 16, "h": 16}, "sourceSize": {"w": 16, "h": 16}, "anchor": {"x": 0.5, "y": 1.0}},
+    "owl_02": {"frame": {"x": 110, "y": 343, "w": 16, "h": 16}, "rotated": false, "trimmed": false, "spriteSourceSize": {"x": 0, "y": 0, "w": 16, "h": 16}, "sourceSize": {"w": 16, "h": 16}, "anchor": {"x": 0.5, "y": 1.0}},
+    "owl_03": {"frame": {"x": 127, "y": 343, "w": 16, "h": 16}, "rotated": false, "trimmed": false, "spriteSourceSize": {"x": 0, "y": 0, "w": 16, "h": 16}, "sourceSize": {"w": 16, "h": 16}, "anchor": {"x": 0.5, "y": 1.0}}
+  },
+  "animations": {"chimera": ["chimera_00", "chimera_01", "chimera_02", "chimera_03"], "owl": ["owl_00", "owl_01", "owl_02", "owl_03"]},
+  "meta": {"image": "machine-atlas.png", "format": "RGBA8888", "size": {"w": 512, "h": 360}, "scale": "1"}
+}

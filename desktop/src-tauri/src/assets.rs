@@ -228,10 +228,8 @@ impl Roots {
                     || parts.as_slice() == ["vendor", "ammo.wasm.wasm"]
                 {
                     "application/wasm"
-                } else if parts.as_slice() == ["vendor", "ammo.wasm.js"] {
-                    "text/javascript"
                 } else if (permitted && parts.len() > 3)
-                    || (parts.first().is_some_and(|part| part == "pixel-room") && parts.len() > 1)
+                    || (parts.len() == 2 && parts[0] == "pixel-room")
                 {
                     character_mime(leaf).ok_or(Status::UnsupportedMediaType)?
                 } else {

@@ -1,0 +1,478 @@
+{
+  "world": {
+    "width": 256,
+    "height": 320
+  },
+  "layers": [
+    {
+      "id": "window",
+      "kind": "static",
+      "sprites": [
+        {
+          "frame": "window_view",
+          "x": 26,
+          "y": 60,
+          "width": 92,
+          "height": 58
+        }
+      ]
+    },
+    {
+      "id": "room",
+      "kind": "static",
+      "sprites": [
+        {
+          "frame": "room",
+          "x": 0,
+          "y": 0,
+          "width": 256,
+          "height": 320
+        },
+        {
+          "frame": "shelf",
+          "x": 6,
+          "y": 134,
+          "width": 42,
+          "height": 16
+        },
+        {
+          "frame": "rug",
+          "x": 24,
+          "y": 202,
+          "width": 80,
+          "height": 34
+        }
+      ]
+    },
+    {
+      "id": "lighting",
+      "kind": "static",
+      "blendMode": "add",
+      "sprites": [
+        {
+          "frame": "light_beam",
+          "x": 26,
+          "y": 60,
+          "width": 148,
+          "height": 178
+        },
+        {
+          "frame": "sun_patch",
+          "x": 91,
+          "y": 203,
+          "width": 70,
+          "height": 50
+        }
+      ]
+    },
+    {
+      "id": "entities",
+      "kind": "depth",
+      "sprites": [
+        {
+          "frame": "bed",
+          "x": 0,
+          "y": 145,
+          "width": 50,
+          "height": 70,
+          "sortY": 208
+        },
+        {
+          "frame": "desk",
+          "x": 58,
+          "y": 150,
+          "width": 70,
+          "height": 50,
+          "sortY": 199
+        },
+        {
+          "frame": "lyre",
+          "x": 108,
+          "y": 161,
+          "width": 20,
+          "height": 47,
+          "sortY": 208
+        },
+        {
+          "frame": "tablet",
+          "x": 134,
+          "y": 120,
+          "width": 38,
+          "height": 66,
+          "sortY": 186
+        },
+        {
+          "frame": "machine",
+          "x": 176,
+          "y": 26,
+          "width": 80,
+          "height": 170,
+          "sortY": 196
+        }
+      ]
+    },
+    {
+      "id": "foreground",
+      "kind": "static",
+      "sprites": [
+        {
+          "frame": "fence",
+          "x": 40,
+          "y": 280,
+          "width": 180,
+          "height": 40
+        },
+        {
+          "frame": "jars",
+          "x": 0,
+          "y": 248,
+          "width": 42,
+          "height": 52
+        },
+        {
+          "frame": "olive",
+          "x": 218,
+          "y": 248,
+          "width": 38,
+          "height": 72
+        }
+      ]
+    },
+    {
+      "id": "extensions",
+      "kind": "extensions"
+    }
+  ],
+  "footprints": {
+    "bed": {
+      "x": 0,
+      "y": 200,
+      "width": 50,
+      "height": 15
+    },
+    "desk": {
+      "x": 80,
+      "y": 176,
+      "width": 48,
+      "height": 16
+    },
+    "desk_seat": {
+      "x": 72,
+      "y": 192,
+      "width": 16,
+      "height": 8
+    },
+    "lyre": {
+      "x": 110,
+      "y": 200,
+      "width": 12,
+      "height": 8
+    },
+    "tablet": {
+      "x": 134,
+      "y": 176,
+      "width": 38,
+      "height": 10
+    },
+    "machine": {
+      "x": 176,
+      "y": 176,
+      "width": 80,
+      "height": 20
+    },
+    "jars": {
+      "x": 0,
+      "y": 264,
+      "width": 40,
+      "height": 24
+    },
+    "fence": {
+      "x": 40,
+      "y": 280,
+      "width": 180,
+      "height": 8
+    },
+    "olive": {
+      "x": 224,
+      "y": 272,
+      "width": 32,
+      "height": 16
+    }
+  },
+  "navigation": {
+    "origin": {
+      "x": 0,
+      "y": 176
+    },
+    "cellSize": 8,
+    "columns": 32,
+    "rows": 14,
+    "walkable": [
+      "11111111110000000000000000000000",
+      "11111111110000000000000000000000",
+      "11111111100111111111110000000000",
+      "00000001111110001111111111111111",
+      "00000001111111111111111111111111",
+      "11111111111111111111111111111111",
+      "11111111111111111111111111111111",
+      "11111111111111111111111111111111",
+      "11111111111111111111111111111111",
+      "11111111111111111111111111111111",
+      "11111111111111111111111111111111",
+      "00000111111111111111111111111111",
+      "00000111111111111111111111110000",
+      "00000000000000000000000000000000"
+    ],
+    "speed": 28,
+    "diagonals": true,
+    "cornerCutting": false
+  },
+  "stations": {
+    "desk_seat": {
+      "x": 78,
+      "y": 198,
+      "facing": "right",
+      "approach": {
+        "x": 76,
+        "y": 204
+      }
+    },
+    "window": {
+      "x": 70,
+      "y": 186,
+      "facing": "up"
+    },
+    "bed": {
+      "x": 26,
+      "y": 200,
+      "facing": "down",
+      "approach": {
+        "x": 28,
+        "y": 196
+      }
+    },
+    "shelf": {
+      "x": 22,
+      "y": 194,
+      "facing": "up"
+    },
+    "lyre": {
+      "x": 112,
+      "y": 214,
+      "facing": "down"
+    },
+    "tablet": {
+      "x": 150,
+      "y": 200,
+      "facing": "up"
+    },
+    "machine": {
+      "x": 196,
+      "y": 210,
+      "facing": "up_right"
+    },
+    "sun_patch": {
+      "x": 140,
+      "y": 238,
+      "facing": "down"
+    },
+    "front": {
+      "x": 128,
+      "y": 276,
+      "facing": "down"
+    }
+  },
+  "hotspots": {
+    "tablet": {
+      "layer": "entities",
+      "label": "传信石板",
+      "rect": {
+        "x": 134,
+        "y": 120,
+        "width": 38,
+        "height": 66
+      },
+      "action": "focus_input"
+    },
+    "machine_scroll": {
+      "layer": "entities",
+      "label": "委派卷轴",
+      "rect": {
+        "x": 178,
+        "y": 119,
+        "width": 26,
+        "height": 34
+      },
+      "states": [
+        "DELEGATING"
+      ],
+      "hint": "delegation_summary"
+    },
+    "machine_dial": {
+      "layer": "entities",
+      "label": "古代机械表盘",
+      "rect": {
+        "x": 197,
+        "y": 102,
+        "width": 44,
+        "height": 54
+      },
+      "states": [
+        "READING"
+      ],
+      "hint": "recent_read"
+    },
+    "machine_wax_tablet": {
+      "layer": "entities",
+      "label": "机械旁的蜡板",
+      "rect": {
+        "x": 182,
+        "y": 132,
+        "width": 35,
+        "height": 24
+      },
+      "states": [
+        "CODING"
+      ],
+      "hint": "recent_change"
+    },
+    "machine_gears": {
+      "layer": "entities",
+      "label": "古代机械齿轮",
+      "rect": {
+        "x": 219,
+        "y": 82,
+        "width": 29,
+        "height": 31
+      },
+      "states": [
+        "RUNNING_CMD"
+      ],
+      "hint": "recent_command"
+    },
+    "machine_approval": {
+      "layer": "entities",
+      "label": "古代机械的授权铜牌",
+      "rect": {
+        "x": 176,
+        "y": 26,
+        "width": 80,
+        "height": 170
+      },
+      "states": [
+        "WAITING_APPROVAL"
+      ],
+      "action": "focus_approval"
+    },
+    "machine_error": {
+      "layer": "entities",
+      "label": "冒烟的古代机械",
+      "rect": {
+        "x": 176,
+        "y": 26,
+        "width": 80,
+        "height": 170
+      },
+      "states": [
+        "ERROR_ALERT"
+      ],
+      "action": "open_error"
+    },
+    "phainon": {
+      "layer": "entities",
+      "label": "白厄",
+      "relativeTo": "phainon",
+      "rect": {
+        "x": -16,
+        "y": -48,
+        "width": 32,
+        "height": 48
+      },
+      "action": "wave"
+    },
+    "chimera": {
+      "layer": "entities",
+      "label": "奇美拉",
+      "relativeTo": "chimera",
+      "rect": {
+        "x": -12,
+        "y": -16,
+        "width": 24,
+        "height": 16
+      },
+      "action": "nuzzle"
+    },
+    "owl": {
+      "layer": "entities",
+      "label": "铜枭",
+      "relativeTo": "owl",
+      "rect": {
+        "x": -8,
+        "y": -16,
+        "width": 16,
+        "height": 16
+      },
+      "hint": "task_summary"
+    }
+  },
+  "camera": {
+    "defaultCenter": {
+      "x": 138,
+      "y": 170
+    },
+    "minScale": 2,
+    "scaleReference": {
+      "width": 160,
+      "height": 250
+    },
+    "safeArea": {
+      "coveredLeftCss": 72,
+      "left": 16,
+      "right": 16,
+      "top": 24,
+      "bottom": 40
+    },
+    "focus": {
+      "actorWeight": 0.7,
+      "stateWeight": 0.3,
+      "work": {
+        "x": 216,
+        "y": 97
+      },
+      "dialogue": {
+        "x": 153,
+        "y": 150
+      },
+      "life": "phainon"
+    },
+    "maxSpeed": 40,
+    "narrow": {
+      "belowCssWidth": 960,
+      "stageHeightVh": 24,
+      "aboveFeet": 64,
+      "belowFeet": 32
+    },
+    "extensions": {
+      "top": {
+        "frame": "extension_top",
+        "tileWidth": 256,
+        "tileHeight": 40
+      },
+      "bottom": {
+        "frame": "extension_bottom",
+        "tileWidth": 256,
+        "tileHeight": 40
+      },
+      "left": {
+        "frame": "extension_left",
+        "tileWidth": 32,
+        "tileHeight": 320
+      },
+      "right": {
+        "frame": "extension_right",
+        "tileWidth": 32,
+        "tileHeight": 320
+      }
+    }
+  }
+}

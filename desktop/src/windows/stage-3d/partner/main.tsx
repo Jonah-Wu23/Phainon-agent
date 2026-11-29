@@ -1,4 +1,5 @@
 import { invoke } from '@tauri-apps/api/core';
+import { emitTo } from '@tauri-apps/api/event';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { ArrowDownToLine, GripHorizontal, Pin, Scaling } from 'lucide-react';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
@@ -9,20 +10,31 @@ import type { StageAssets, StageTouchInput } from '../../../shared/protocol';
 import { assetUrl } from '../../main/avatar-paint';
 import type { PartnerContext } from '../easel/useStagePartner';
 import { useStageSignals } from '../easel/useStageSignals';
-import { StageScene } from '../scene/StageScene';
+import { awaitStageReleased, StageScene } from '../scene/StageScene';
 import './partner.css';
 
 type StageContext = PartnerContext & { assets: StageAssets; url: string; motionManifestUrl: string | null };
-type StageLoad = { context: StageContext } | { error: string };
+type StageLoad = { context: StageContext } | { error: string; pauseToken?: string };
+
+function acknowledgePause(token: string) {
+  void emitTo('main', 'stage-partner-paused', token).catch(cause => console.error('伙伴窗无法确认停帧', cause));
+}
+
+function useAcknowledgeAfterRelease(token?: string) {
+  useEffect(() => {
+    if (!token) return;
+    void awaitStageReleased().then(() => acknowledgePause(token), cause => console.error('伙伴窗释放舞台失败', cause));
+  }, [token]);
+}
 
 function resolveStage(context: PartnerContext, previous?: StageLoad): StageLoad {
   const { assets } = context;
-  if (!assets) return { error: '当前会话的 3D 素材不可用。' };
+  if (!assets) return { error: '当前会话的 3D 素材不可用。', pauseToken: context.pauseToken };
   const { pmx_url, motion_manifest_url } = assets;
-  if (!pmx_url) return { error: '还没有设置 3D 模型。' };
+  if (!pmx_url) return { error: '还没有设置 3D 模型。', pauseToken: context.pauseToken };
   const url = assetUrl(pmx_url);
   const motionManifestUrl = motion_manifest_url ? assetUrl(motion_manifest_url) : null;
-  if (!url || motionManifestUrl === undefined) return { error: '3D 舞台素材地址不在授权范围内。' };
+  if (!url || motionManifestUrl === undefined) return { error: '3D 舞台素材地址不在授权范围内。', pauseToken: context.pauseToken };
   const previousRig = previous && 'context' in previous ? previous.context.assets.rig : undefined;
   // 工坊暂停只切换活动状态。IPC 会重新反序列化素材，保持相同骨骼配置的引用可保留当前画布。
   const rig = JSON.stringify(previousRig) === JSON.stringify(assets.rig) ? previousRig ?? null : assets.rig;
@@ -57,10 +69,11 @@ function usePartnerStage() {
   return stage;
 }
 
-function PartnerStage({ assets, session, timeline, paused, url, motionManifestUrl }: StageContext) {
+function PartnerStage({ assets, session, timeline, paused, pauseToken, powerSaver, url, motionManifestUrl }: StageContext) {
   const signals = useStageSignals(session);
   const [ready, setReady] = useState(false);
   const [renderError, setRenderError] = useState<string>();
+  useAcknowledgeAfterRelease(powerSaver || renderError !== undefined ? pauseToken : undefined);
   const [touchError, setTouchError] = useState<string>();
   const mounted = useRef(false);
   useLayoutEffect(() => {
@@ -79,15 +92,16 @@ function PartnerStage({ assets, session, timeline, paused, url, motionManifestUr
   }
 
   return <>
-    {renderError === undefined ? <StageScene
+    {!powerSaver && renderError === undefined ? <StageScene
       {...signals} url={url} timeline={timeline} rig={assets.rig} motionManifestUrl={motionManifestUrl}
-      framing="full" transparent={true} active={!paused} onTouch={touch}
+      framing="full" transparent={true} active={!paused} onTouch={touch} pauseToken={pauseToken} onPaused={acknowledgePause}
       onReady={snapshot => { snapshot.close(); setReady(true); }}
       onError={cause => { console.error('桌面伙伴渲染失败', cause); setRenderError(errorText(cause)); }}
       onProgress={() => setReady(false)}
     /> : null}
     {renderError !== undefined ? <p className="partner-status" role="alert">3D 舞台载入失败：{renderError}</p>
-      : paused ? <p className="partner-status" role="status">画架正在显示工坊，桌面伙伴已暂停。</p>
+      : powerSaver ? <p className="partner-status" role="status">省电模式已暂停桌面伙伴。</p>
+       : paused ? <p className="partner-status" role="status">画架正在显示工坊，桌面伙伴已暂停。</p>
       : touchError ? <p className="partner-status" role="alert">触摸未送达：{touchError}</p>
       : !ready ? <p className="partner-status" role="status">正在载入 3D 舞台…</p> : null}
   </>;
@@ -95,6 +109,7 @@ function PartnerStage({ assets, session, timeline, paused, url, motionManifestUr
 
 function PartnerWindow() {
   const stage = usePartnerStage();
+  useAcknowledgeAfterRelease(stage && 'error' in stage ? stage.pauseToken : undefined);
   const [pinned, setPinned] = useState(false);
   const [pending, setPending] = useState(false);
   const [windowError, setWindowError] = useState<string>();

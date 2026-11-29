@@ -1,0 +1,387 @@
+{
+  "route": {
+    "provider": "codex-chatgpt",
+    "model": "gpt-6.2-sol"
+  },
+  "passed": true,
+  "details": {
+    "stage": "execution_ended",
+    "route_registered": true,
+    "file_unchanged_before_approval": true,
+    "worker_active_after_chat": true,
+    "target_updated": true
+  },
+  "checks": {
+    "approval": true,
+    "concurrent_dialogue": true,
+    "subagent": true,
+    "deliberate_failure": true,
+    "target_updated": true,
+    "terminal_summary": true,
+    "verdict_and_idle": true
+  },
+  "events": [
+    {
+      "sequence": 1,
+      "event": "permission.changed",
+      "preset": "read-only"
+    },
+    {
+      "sequence": 2,
+      "event": "user.message",
+      "text_present": true,
+      "concurrent_chat": false
+    },
+    {
+      "sequence": 3,
+      "event": "visual.pixel.state_changed",
+      "active_subagents": 0,
+      "approval_summary_present": false,
+      "pixel_state": "DISCUSSING"
+    },
+    {
+      "sequence": 29,
+      "event": "character.completed",
+      "text_present": true,
+      "pixel_state": "DISCUSSING"
+    },
+    {
+      "sequence": 30,
+      "event": "visual.3d.embodiment",
+      "pixel_state": "DISCUSSING"
+    },
+    {
+      "sequence": 31,
+      "event": "visual.pixel.state_changed",
+      "active_subagents": 0,
+      "approval_summary_present": false,
+      "pixel_state": "DELEGATING"
+    },
+    {
+      "sequence": 32,
+      "event": "delegation.dispatched",
+      "summary_present": true,
+      "pixel_state": "DELEGATING"
+    },
+    {
+      "sequence": 33,
+      "event": "turn.started",
+      "pixel_state": "DELEGATING"
+    },
+    {
+      "sequence": 34,
+      "event": "tool.started",
+      "summary_present": true,
+      "category": "other",
+      "tool_name": "skill",
+      "pixel_state": "DELEGATING"
+    },
+    {
+      "sequence": 35,
+      "event": "tool.completed",
+      "error_code": null,
+      "exit_code": null,
+      "ok": true,
+      "raw_error_present": false,
+      "pixel_state": "DELEGATING"
+    },
+    {
+      "sequence": 36,
+      "event": "tool.started",
+      "summary_present": true,
+      "category": "read",
+      "tool_name": "read",
+      "pixel_state": "DELEGATING",
+      "fixture": "workshop-status.txt"
+    },
+    {
+      "sequence": 37,
+      "event": "visual.pixel.state_changed",
+      "active_subagents": 0,
+      "approval_summary_present": false,
+      "pixel_state": "READING"
+    },
+    {
+      "sequence": 38,
+      "event": "tool.completed",
+      "error_code": null,
+      "exit_code": null,
+      "ok": true,
+      "raw_error_present": false,
+      "pixel_state": "READING",
+      "fixture": "workshop-status.txt"
+    },
+    {
+      "sequence": 39,
+      "event": "tool.started",
+      "summary_present": true,
+      "category": "write",
+      "tool_name": "edit",
+      "pixel_state": "READING",
+      "fixture": "workshop-status.txt"
+    },
+    {
+      "sequence": 40,
+      "event": "visual.pixel.state_changed",
+      "active_subagents": 0,
+      "approval_summary_present": false,
+      "pixel_state": "CODING"
+    },
+    {
+      "sequence": 41,
+      "event": "tool.completed",
+      "error_code": "FS_SANDBOX_DENIED",
+      "exit_code": null,
+      "ok": false,
+      "raw_error_present": true,
+      "pixel_state": "CODING",
+      "fixture": "workshop-status.txt"
+    },
+    {
+      "sequence": 68,
+      "event": "tool.started",
+      "summary_present": true,
+      "category": "write",
+      "tool_name": "edit",
+      "pixel_state": "CODING",
+      "fixture": "workshop-status.txt"
+    },
+    {
+      "sequence": 69,
+      "event": "approval.requested",
+      "summary_present": true,
+      "tool_name": "edit",
+      "pixel_state": "CODING"
+    },
+    {
+      "sequence": 70,
+      "event": "visual.pixel.state_changed",
+      "active_subagents": 0,
+      "approval_summary_present": true,
+      "pixel_state": "WAITING_APPROVAL"
+    },
+    {
+      "sequence": 71,
+      "event": "user.message",
+      "text_present": true,
+      "concurrent_chat": true,
+      "pixel_state": "WAITING_APPROVAL"
+    },
+    {
+      "sequence": 119,
+      "event": "character.completed",
+      "text_present": true,
+      "pixel_state": "WAITING_APPROVAL"
+    },
+    {
+      "sequence": 120,
+      "event": "visual.3d.embodiment",
+      "pixel_state": "WAITING_APPROVAL"
+    },
+    {
+      "sequence": 121,
+      "event": "approval.resolved",
+      "outcome": "allowed-once",
+      "pixel_state": "WAITING_APPROVAL"
+    },
+    {
+      "sequence": 122,
+      "event": "visual.pixel.state_changed",
+      "active_subagents": 0,
+      "approval_summary_present": false,
+      "pixel_state": "CODING"
+    },
+    {
+      "sequence": 123,
+      "event": "tool.completed",
+      "error_code": null,
+      "exit_code": null,
+      "ok": true,
+      "raw_error_present": false,
+      "pixel_state": "CODING",
+      "fixture": "workshop-status.txt"
+    },
+    {
+      "sequence": 124,
+      "event": "tool.started",
+      "summary_present": true,
+      "category": "other",
+      "tool_name": "subagent",
+      "pixel_state": "CODING"
+    },
+    {
+      "sequence": 125,
+      "event": "subagent.spawned",
+      "task_summary_present": true,
+      "pixel_state": "CODING"
+    },
+    {
+      "sequence": 126,
+      "event": "visual.pixel.state_changed",
+      "active_subagents": 1,
+      "approval_summary_present": false,
+      "pixel_state": "CODING"
+    },
+    {
+      "sequence": 127,
+      "event": "tool.completed",
+      "error_code": null,
+      "exit_code": null,
+      "ok": true,
+      "raw_error_present": false,
+      "pixel_state": "CODING"
+    },
+    {
+      "sequence": 128,
+      "event": "tool.started",
+      "summary_present": true,
+      "category": "read",
+      "tool_name": "read",
+      "pixel_state": "CODING",
+      "fixture": "workshop-status.txt"
+    },
+    {
+      "sequence": 129,
+      "event": "visual.pixel.state_changed",
+      "active_subagents": 1,
+      "approval_summary_present": false,
+      "pixel_state": "READING"
+    },
+    {
+      "sequence": 130,
+      "event": "tool.completed",
+      "error_code": null,
+      "exit_code": null,
+      "ok": true,
+      "raw_error_present": false,
+      "pixel_state": "READING",
+      "fixture": "workshop-status.txt"
+    },
+    {
+      "sequence": 131,
+      "event": "subagent.completed",
+      "summary_present": true,
+      "ok": true,
+      "pixel_state": "READING"
+    },
+    {
+      "sequence": 132,
+      "event": "visual.pixel.state_changed",
+      "active_subagents": 0,
+      "approval_summary_present": false,
+      "pixel_state": "READING"
+    },
+    {
+      "sequence": 165,
+      "event": "tool.started",
+      "summary_present": true,
+      "category": "other",
+      "tool_name": "wait_agent",
+      "pixel_state": "READING"
+    },
+    {
+      "sequence": 166,
+      "event": "tool.completed",
+      "error_code": null,
+      "exit_code": null,
+      "ok": true,
+      "raw_error_present": false,
+      "pixel_state": "READING"
+    },
+    {
+      "sequence": 167,
+      "event": "tool.started",
+      "summary_present": true,
+      "category": "shell",
+      "tool_name": "pwsh",
+      "pixel_state": "READING"
+    },
+    {
+      "sequence": 168,
+      "event": "visual.pixel.state_changed",
+      "active_subagents": 0,
+      "approval_summary_present": false,
+      "pixel_state": "RUNNING_CMD"
+    },
+    {
+      "sequence": 169,
+      "event": "tool.completed",
+      "error_code": null,
+      "exit_code": null,
+      "ok": true,
+      "raw_error_present": false,
+      "pixel_state": "RUNNING_CMD"
+    },
+    {
+      "sequence": 170,
+      "event": "tool.started",
+      "summary_present": true,
+      "category": "read",
+      "tool_name": "read",
+      "pixel_state": "RUNNING_CMD",
+      "fixture": "workshop-missing.txt"
+    },
+    {
+      "sequence": 171,
+      "event": "visual.pixel.state_changed",
+      "active_subagents": 0,
+      "approval_summary_present": false,
+      "pixel_state": "READING"
+    },
+    {
+      "sequence": 172,
+      "event": "tool.completed",
+      "error_code": "FS_NOT_FOUND",
+      "exit_code": null,
+      "ok": false,
+      "raw_error_present": true,
+      "pixel_state": "READING",
+      "fixture": "workshop-missing.txt"
+    },
+    {
+      "sequence": 339,
+      "event": "turn.completed",
+      "summary_present": true,
+      "work_result_present": true,
+      "pixel_state": "READING"
+    },
+    {
+      "sequence": 340,
+      "event": "visual.pixel.state_changed",
+      "active_subagents": 0,
+      "approval_summary_present": false,
+      "pixel_state": "CELEBRATE"
+    },
+    {
+      "sequence": 342,
+      "event": "visual.pixel.state_changed",
+      "active_subagents": 0,
+      "approval_summary_present": false,
+      "pixel_state": "VERDICT_SPEAKING"
+    },
+    {
+      "sequence": 375,
+      "event": "character.completed",
+      "text_present": true,
+      "pixel_state": "VERDICT_SPEAKING"
+    },
+    {
+      "sequence": 376,
+      "event": "visual.3d.embodiment",
+      "pixel_state": "VERDICT_SPEAKING"
+    },
+    {
+      "sequence": 377,
+      "event": "character.verdict.completed",
+      "text_present": true,
+      "pixel_state": "VERDICT_SPEAKING"
+    },
+    {
+      "sequence": 378,
+      "event": "visual.pixel.state_changed",
+      "active_subagents": 0,
+      "approval_summary_present": false,
+      "pixel_state": "IDLE"
+    }
+  ]
+}

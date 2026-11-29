@@ -44,7 +44,8 @@
     "icon": ["icons/icon.ico", "icons/icon.png"],
     "resources": {
       "../../assets/characters/phainon/pixel/": "assets/characters/phainon/pixel/",
-      "../../assets/vendor/": "assets/vendor/"
+      "../../assets/vendor/": "assets/vendor/",
+      "../../assets/pixel-room/": "assets/pixel-room/"
     }
   }
 }

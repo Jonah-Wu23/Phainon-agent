@@ -39,6 +39,7 @@ Python Sidecar 在 [src/phainon_agent](src/phainon_agent/)：`core/` 管领域�
   1. 3D 与像素工坊保持模块解耦且同一时刻默认仅活跃一套舞台（切换、隐藏、细节纸遮挡或省电时挂起或释放非活跃渲染，避免同时满载争抢显存）；
   2. 舞台渲染异常须就地隔离降级，不得影响对话、Diff 核查与权限审批。
 - **前端视觉与交互方案演进**：当前以 [画架信笺主窗口设计稿](docs/design/easel-letters-main-window.md) 与 [画架舞台](docs/design/easel-letters-stages.md) 为现行依据；如需继续打磨，可在用户确认后迭代更新，不以已取代的历史旧稿限制设计发挥。
+- **依赖自主安装与声明**：开发和验证过程中缺少 Python、npm 或 Cargo 依赖（含常规工具库与 OFL 字体包）时，核对为宽松开源许可（MIT / Apache-2.0 / BSD / zlib / OFL 等，避开 GPL/AGPL）后直接安装并写入 `pyproject.toml`、`desktop/package.json` 或 `desktop/src-tauri/Cargo.toml`，无需停下等用户批准。
 
 ## 常用入口
 

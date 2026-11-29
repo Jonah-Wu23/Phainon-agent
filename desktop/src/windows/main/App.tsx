@@ -16,6 +16,7 @@ import { DiagnosticCard, Workbench } from './panels';
 import { useTouchLetters } from '../stage-3d/easel/touchLetters';
 import { Easel } from './Easel';
 import { useEaselPaper } from './EaselPaper';
+import { WorkshopEvents } from '../stage-pixel/workshop';
 import { LetterSession, useLetterSignals } from './EaselLetters';
 import { StageStatus, useStageAssets } from './stage';
 import { initialState, reducer } from './state';
@@ -91,7 +92,6 @@ export function App() {
   const directRun = activeRun && mechanicalRecipient === activeRun.id ? activeRun : undefined;
   const hasQueuedFollowup = !!activeRun && runs.some(run => run.phase === 'queued' && run.sourceTurnId === activeRun.id);
   const approvals = Object.values(conversation?.approvals ?? {});
-  const firstApprovalId = approvals[0]?.approval_id;
   const diagnostics = Object.values(conversation?.diagnostics ?? {});
   const preStage = useStageAssets('phainon', 'pre34', isConnected, assetsRevision);
   const postStage = useStageAssets('phainon', 'v36_khaslana', isConnected, assetsRevision);
@@ -105,6 +105,7 @@ export function App() {
   } as CSSProperties : undefined;
   const paperDark = paper.light === 'v36_khaslana' || characterTheme?.base === 'dark';
   const touchLetters = useTouchLetters();
+  const [workshopEvents] = useState(() => new WorkshopEvents());
   const signals = useLetterSignals(activeId, approvals);
 
   function nameOf(row?: ConversationRef) {
@@ -120,6 +121,7 @@ export function App() {
         if (frame.event === 'user.touch' || frame.event === 'conversation.failed') touchLetters.capture([frame]);
         dispatch({ type: 'event', frame });
         signals.capture(frame);
+        workshopEvents.capture(frame);
       }),
       onSidecarStatus(status => { if (!disposed) dispatch({ type: 'status', status }); }),
     ];
@@ -445,8 +447,13 @@ export function App() {
     <Easel onAssetsChanged={() => setAssetsRevision(value => value + 1)} timeline={paper.targetLight} assets={stage?.assets} onBrush={paper.sweep} onPaperTimeline={paper.settle}
       galleryKey={desktop.galleryKey} motion={desktop.settings?.motion} settingsOpen={!!preferencesPage} onOpenSettings={() => openPreferences('studio')}
       workshop={{ session: activeId, pixel: conversation?.pixel, connected: isConnected, speaking: signals.speaking,
-        approval: firstApprovalId ? () => focusApproval(firstApprovalId) : undefined }}
-      workshopHidden={!!(shownRun || inspector || preferencesPage || desktop.settings?.power_saver)}
+        typing: !!draft, events: workshopEvents, approval: focusApproval, openFailure: () => {
+          const turn = workshopEvents.failedTurn(activeId);
+          if (turn) openRunDetails(turn);
+          else openFailure();
+        },
+        focusInput: () => document.querySelector<HTMLTextAreaElement>('textarea[aria-label="输入消息"]')?.focus() }}
+      workshopHidden={!!(shownRun || inspector || preferencesPage)} powerSaver={desktop.settings?.power_saver}
       paused={!!(draft || activeRun || approvals.length || shownRun || inspector || preferencesPage || desktop.settings?.power_saver)} />
     {sideMenu === 'sessions' ? <>
       <button className="session-backdrop" tabIndex={-1} aria-label="关闭会话抽屉" onClick={() => setSideMenu(undefined)} />

@@ -310,6 +310,9 @@ function start({ canvas, url, loadId, rig, motionManifestUrl, size, state, trans
           synchronize();
           performance.mark('easel:stage:activity', { detail: { active: state.active, callbacks, physicsSteps, loadId } });
         }
+        if (!state.active && state.pauseToken && (previous.active || previous.pauseToken !== state.pauseToken)) {
+          reply({ kind: 'paused', token: state.pauseToken });
+        }
         break;
       }
       case 'size':
@@ -361,8 +364,10 @@ function start({ canvas, url, loadId, rig, motionManifestUrl, size, state, trans
 
 let stage: ReturnType<typeof start> | undefined;
 scope.onmessage = ({ data }: MessageEvent<SceneCommand>) => {
-  if (data.kind === 'init') stage = start(data);
-  else if (data.kind === 'dispose') {
+  if (data.kind === 'init') {
+    stage = start(data);
+    if (!data.state.active && data.state.pauseToken) reply({ kind: 'paused', token: data.state.pauseToken });
+  } else if (data.kind === 'dispose') {
     if (!stage) {
       reply({ kind: 'released' });
       return;

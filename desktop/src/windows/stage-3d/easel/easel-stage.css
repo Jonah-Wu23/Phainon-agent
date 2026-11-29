@@ -64,15 +64,6 @@
   accent-color: var(--accent);
 }
 
-.easel[data-suspended] .workshop-stage,
-.easel[data-suspended] .workshop-stage * {
-  animation-play-state: paused;
-}
-
-.easel[data-stage='workshop'] .easel-stage-picker {
-  right: 64px;
-}
-
 .easel .stage-wardrobe {
   top: 64px;
   right: 16px;

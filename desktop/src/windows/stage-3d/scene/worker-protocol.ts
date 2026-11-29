@@ -11,6 +11,7 @@ export interface SceneSize {
 
 export interface SceneState {
   active: boolean;
+  pauseToken?: string;
   timeline: string;
   framing?: Framing;
   reducedMotion: boolean;
@@ -56,5 +57,6 @@ export type SceneReply = { kind: 'progress'; fraction: number }
   | { kind: 'ready'; snapshot: ImageBitmap }
   | { kind: 'touch'; touch: StageTouch }
   | { kind: 'error'; message: string; stack?: string }
+  | { kind: 'paused'; token: string }
   | { kind: 'released'; error?: { message: string; stack?: string } }
   | { kind: 'timing'; timeOrigin: number; entries: SceneTiming[] };
