@@ -133,21 +133,23 @@ function StageAttempt({ actions, url, timeline, assets, session, suspended, redu
     <div className="easel-label easel-stage-picker easel-stage-caption" role="group" aria-label="选择画架舞台"
       data-error={error ? '' : undefined}
       data-loading={!snapshot && !shown && !error ? '' : undefined}>
-      {shown && <button type="button" aria-label={'切换为' + labels[next[framing]]} onClick={() => setFraming(next[framing])}>
-        <Scan size={15} strokeWidth={1.5} />{labels[framing]}
-      </button>}
-      {shown && <button type="button" aria-label="省电光线" aria-pressed={eco} onClick={() => setEco(value => !value)}>
-        {eco ? '省电光线' : '时间线光线'}
-      </button>}
-      {touchError && <span role="alert">触摸未送达：{touchError}</span>}
-      {error ? <>
-        <span role="status" title={error.message}>舞台没能打开：{error.message}</span>
-        <button type="button" aria-label="重试 3D 舞台" title="重试" onClick={retry}><RotateCw size={15} /></button>
-        <button type="button" onClick={onOpenSettings}>去设置</button>
-      </> : <span role="status">{label}
-        {!snapshot && !shown ? <progress aria-label="3D 模型载入进度" max={1} value={progress} /> : null}
-      </span>}
-      {actions}
+      <div className="easel-stage-view">
+        {shown && <button type="button" aria-label={'切换为' + labels[next[framing]]} onClick={() => setFraming(next[framing])}>
+          <Scan size={15} strokeWidth={1.5} />{labels[framing]}
+        </button>}
+        {shown && <button type="button" aria-label="省电光线" aria-pressed={eco} onClick={() => setEco(value => !value)}>
+          {eco ? '省电光线' : '时间线光线'}
+        </button>}
+        {touchError && <span role="alert">触摸未送达：{touchError}</span>}
+        {error ? <>
+          <span role="status" title={error.message}>舞台没能打开：{error.message}</span>
+          <button type="button" aria-label="重试 3D 舞台" title="重试" onClick={retry}><RotateCw size={15} /></button>
+          <button type="button" onClick={onOpenSettings}>去设置</button>
+        </> : <span role="status">{label}
+          {!snapshot && !shown ? <progress aria-label="3D 模型载入进度" max={1} value={progress} /> : null}
+        </span>}
+      </div>
+      <div className="easel-stage-actions">{actions}</div>
     </div>
   </>;
 }

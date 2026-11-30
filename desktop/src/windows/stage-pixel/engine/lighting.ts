@@ -72,9 +72,9 @@ export class RoomLighting {
     this.lamp.visible = false;
     const spill = new Graphics()
       .poly([-32, -11, -22, -18, -7, -21, 14, -12, 24, 0, 22, 11, 13, 15, -28, 15, -34, 9])
-      .fill({ color: 0xf8a454, alpha: 0.15 })
+      .fill({ color: 0xf8a454, alpha: 0.05 })
       .poly([-24, -5, -14, -12, 8, -11, 16, -5, 17, 8, 10, 12, -22, 12, -29, 7])
-      .fill({ color: 0xffae55, alpha: 0.23 })
+      .fill({ color: 0xffae55, alpha: 0.17 })
       .poly([-18, 3, -8, -4, 7, -4, 13, 3, 10, 9, -16, 9, -23, 6])
       .fill({ color: 0xffcc75, alpha: 0.31 });
     spill.blendMode = 'add';

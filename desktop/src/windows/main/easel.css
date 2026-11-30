@@ -7,8 +7,8 @@
   --accent: var(--custom-accent, var(--blue)); --accent-soft: color-mix(in srgb, var(--accent) 12%, var(--paper)); --accent-ink: white;
   --gold-dawn: var(--custom-gold, var(--gold)); --gold-text: var(--gold-ink); --gold-soft: var(--paper-deep);
   --shade: var(--custom-shade, var(--paper-shade)); --pair-assistant-accent: var(--gold-dawn); --separator: var(--line); --error: var(--bad); --success: var(--ok);
-  --easel-width: 46%; --letter-width: 680px; --letter-left: clamp(32px, 6vw, 96px); --letter-right: calc(var(--easel-bleed) + 24px);
-  --send: var(--link); --send-ink: white; --easel-fade: 120px; --easel-bleed: 40px;
+  --easel-width: 46%; --letter-width: 680px; --letter-left: clamp(32px, 6vw, 96px); --letter-right: 64px;
+  --send: var(--link); --send-ink: white;
   display: grid; grid-template-areas: 'paper easel'; grid-template-columns: minmax(0, 1fr) var(--easel-width);
   grid-template-rows: minmax(0, 1fr); position: relative; isolation: isolate; color-scheme: light;
   font-family: var(--font-source-han-sans-sc, sans-serif); font-size: 13px; font-weight: 400; line-height: 1.6;
@@ -172,14 +172,15 @@
 .easel-shell .inline-error { color: var(--bad); border-left: 2px solid var(--bad); padding-block: 5px; }
 
 .easel { grid-area: easel; min-width: 0; min-height: 0; position: relative; z-index: 1; }
-.easel-art { position: absolute; inset: 0; overflow: hidden; clip-path: inset(0 0 0 var(--easel-fade)); }
+.easel-art, .easel-empty, .easel-character, .easel-brush > canvas {
+  mask: var(--easel-paper-edge) left top / var(--easel-paper-edge-size) no-repeat;
+}
+.easel-art { position: absolute; inset: 0; overflow: hidden; }
 .easel-art img { display: block; position: absolute; pointer-events: none; user-select: none; }
 .easel-art[data-extended] > canvas { display: block; width: 100%; height: 100%; }
-.easel-edge { display: block; position: absolute; left: calc(-1 * var(--easel-bleed)); top: 0; width: calc(var(--easel-bleed) + var(--easel-fade) + 1px); height: 100%; pointer-events: none; }
 .easel-empty {
   position: absolute; inset: 0;
   background: radial-gradient(ellipse at 80% 17%, #f8e6ac 0%, #e3c08000 55%), linear-gradient(169deg, #bbcad1 18%, #e8d4a4 58%, #a29368 75%, #c9af6e 100%);
-  mask-image: linear-gradient(90deg, transparent, black var(--easel-fade));
 }
 .easel-shell[data-paper='dark'] .easel[data-artwork-timeline='v36_khaslana'] .easel-empty { background: radial-gradient(ellipse at 75% 47%, #df9a56 0%, #ad603b00 55%), linear-gradient(168deg, #45415a 0%, #5c5064 46%, #795047 72%, #312e41 91%); }
 .easel[data-artwork-timeline='default'] .easel-empty { background: radial-gradient(ellipse at 83% 15%, #fff6d343, transparent 54%), linear-gradient(146deg, var(--paper-deep) 10%, color-mix(in srgb, var(--paper) 84%, var(--shade)) 58%, color-mix(in srgb, var(--paper-deep) 86%, var(--accent))); }
@@ -194,7 +195,7 @@
 .easel:focus-within .easel-label, .easel[data-pinned] .easel-label, .easel-label[data-error] { opacity: 1; transition-delay: 0s; }
 .easel-label[data-error] { color: var(--bad); }
 .easel-brush { position: absolute; inset: 0; pointer-events: none; z-index: 2; }
-.easel-brush > canvas { width: 100%; height: 100%; mask-image: linear-gradient(90deg, transparent 9px, black var(--easel-fade)); }
+.easel-brush > canvas { width: 100%; height: 100%; }
 .easel-brush:not(.reduced).is-settled { opacity: 0; transition: opacity .2s linear; }
 .easel-brush.reduced { opacity: 0; transition: opacity .2s linear; }
 .easel-brush.reduced.is-settled { opacity: 1; }
@@ -220,13 +221,9 @@
 @media (min-width: 960px) and (max-width: 1279px) { .shell.easel-shell[data-timeline] { --easel-width: 40%; --letter-width: 600px; } }
 @media (width < 960px) {
   .shell.easel-shell[data-timeline] { grid-template-areas: 'easel' 'paper'; grid-template-rows: 30vh minmax(0, 1fr); grid-template-columns: minmax(0, 1fr);
-    --letter-width: 100%; --letter-left: 16px; --letter-right: 16px; --easel-fade: 26px; --easel-bleed: 12px; }
+    --letter-width: 100%; --letter-left: 16px; --letter-right: 16px; }
   .easel-shell .letter-topbar { padding: 25px 15px 0; min-height: 74px; gap: 12px; }
   .letter-topbar :is(.letter-project-icon, .letter-project-name, .letter-project-divider, .letter-models, .connection > span) { display: none; }
-  .easel-art { clip-path: inset(0 0 var(--easel-fade)); }
-  .easel-edge { top: calc(100% + var(--easel-bleed)); left: 0; height: 100vw; transform: rotate(-90deg); transform-origin: top left; }
-  .easel-empty { mask-image: linear-gradient(0deg, transparent, black var(--easel-fade)); }
-  .easel-brush > canvas { mask-image: linear-gradient(0deg, transparent 5px, black var(--easel-fade)); }
   .easel-label { top: 8px; right: 8px; bottom: auto; }
   .easel-caption:is([data-error], :has([data-setup])) { top: auto; right: auto; bottom: 4px; left: 8px; }
   .easel-shell .transcript { --track-x: 17px; --track-top: 22px; --track-gap: 13px; --work-inset: 45px; padding-block-end: 16px; }

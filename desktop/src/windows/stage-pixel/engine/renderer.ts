@@ -2,7 +2,7 @@ import 'pixi.js/unsafe-eval';
 import { Application, TextureSource } from 'pixi.js';
 import type { PixelCue, TimelineId } from '../../../shared/protocol';
 import { Camera, viewport } from './camera';
-import { paintPaperEdge } from './paper-edge';
+import { paperEdgeMask } from './paper-edge';
 import { RoomLighting } from './lighting';
 import { createScene, type CharacterAtlas } from './scene';
 
@@ -112,7 +112,7 @@ export async function createRenderer(host: HTMLElement, signals: () => Signals, 
     const key = [view.width, view.height, view.scale, view.dpr, view.narrow].join(':');
     if (key !== edgeKey) {
       edgeKey = key;
-      paintPaperEdge(canvas, view.width, view.height, view.scale / view.dpr, view.narrow);
+      canvas.style.maskImage = paperEdgeMask(view.width, view.height, view.scale / view.dpr, view.narrow);
     }
     scene.world.scale.set(view.scale);
     // 改变画布尺寸会清空缓冲区，在同一帧重画，避免露出画架底层。

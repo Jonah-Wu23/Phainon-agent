@@ -1,12 +1,13 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { useStagePartner } from '../stage-3d/easel/useStagePartner';
 import { ArrowRight, Pin, RotateCw } from 'lucide-react';
 import { errorText } from '../../shared/protocol';
 import { observeWindowVisibility } from '../../shared/window-visibility';
 import type { PhainonTimeline, StageAssets, TimelineId } from '../../shared/protocol';
-import { BLEED, artworkLayout, composeArtwork, decodeArtwork, frameCrop, listPaintings } from './EaselArtwork';
+import { artworkLayout, composeArtwork, decodeArtwork, frameCrop, listPaintings } from './EaselArtwork';
 import type { Artwork, ArtworkLayout, Frame } from './EaselArtwork';
-import { paintEdge } from './EaselEdge';
+import { viewport } from '../stage-pixel/engine/camera';
+import { paperEdgeMask } from '../stage-pixel/engine/paper-edge';
 import type { BrushFrame, BrushReport, BrushRequest, Direction } from './EaselBrush.worker';
 import { LETTER_SWEEP_CLOCK } from './EaselPaper';
 import { EaselStage, type StageStatus } from '../stage-3d/easel/EaselStage';
@@ -71,29 +72,22 @@ function useGallery(timeline: TimelineId, index: number, layout: ArtworkLayout, 
 }
 
 function Picture({ frame, width, height, narrow }: { frame: Frame; width: number; height: number; narrow: boolean }) {
-  const edge = useRef<HTMLCanvasElement>(null);
   const artwork = useRef<HTMLCanvasElement>(null);
-  const crop = frameCrop(frame, width, height, narrow);
+  const crop = useMemo(() => frameCrop(frame, width, height, narrow), [frame, width, height, narrow]);
   useLayoutEffect(() => {
-    const nextCrop = frameCrop(frame, width, height, narrow);
     const canvas = artwork.current;
-    const bleed = nextCrop.extend ? BLEED : 0;
-    const composed = composeArtwork(frame, nextCrop, width, height, bleed);
-    if (canvas && composed) {
-      canvas.width = composed.width - bleed;
-      canvas.height = composed.height;
-      canvas.getContext('2d')!.drawImage(composed, -bleed, 0);
-    }
-    if (edge.current) paintEdge(edge.current, frame, nextCrop, width, height, narrow, composed);
-  }, [frame, width, height, narrow]);
-  return <>
-    <div className="easel-art" data-extended={crop.extend}>
-      {crop.extend ? <canvas ref={artwork} role="img" aria-label={frame.art.title} />
-        : <img alt={frame.art.title} src={frame.image.src} crossOrigin="anonymous"
-          draggable={false} style={{ left: crop.x, top: crop.y, width: crop.width, height: crop.height }} />}
-    </div>
-    <canvas ref={edge} className="easel-edge" aria-hidden="true" />
-  </>;
+    if (!canvas) return;
+    const composed = composeArtwork(frame, crop, width, height);
+    if (!composed) return;
+    canvas.width = composed.width;
+    canvas.height = composed.height;
+    canvas.getContext('2d')!.drawImage(composed, 0, 0);
+  }, [frame, crop, width, height]);
+  return <div className="easel-art" data-extended={crop.extend}>
+    {crop.extend ? <canvas ref={artwork} role="img" aria-label={frame.art.title} />
+      : <img alt={frame.art.title} src={frame.image.src} crossOrigin="anonymous"
+        draggable={false} style={{ left: crop.x, top: crop.y, width: crop.width, height: crop.height }} />}
+  </div>;
 }
 
 type StageSwitch = { intoWorkshop: true; preview: WorkshopPreview } | { intoWorkshop: false; frame?: Frame };
@@ -304,7 +298,16 @@ export function Easel({ timeline, paused, assets, workshop, workshopHidden, powe
   }, [wantsWork, partner.canRenderWorkshop]);
   const [systemMotion, setSystemMotion] = useState(() => matchMedia('(prefers-reduced-motion: reduce)').matches);
   const reduced = motion === 'system' ? systemMotion : motion === 'reduce';
-  const [size, setSize] = useState({ width: 0, height: 0, narrow: false });
+  const [size, setSize] = useState({ width: 0, height: 0, narrow: false, dpr: window.devicePixelRatio });
+  const edgeStyle = useMemo(() => {
+    if (!size.width || !size.height) return;
+    const view = viewport(size.width, size.height, size.dpr, size.narrow);
+    const pixel = view.scale / view.dpr;
+    return {
+      '--easel-paper-edge': paperEdgeMask(view.width, view.height, pixel, view.narrow),
+      '--easel-paper-edge-size': view.width * pixel + 'px ' + view.height * pixel + 'px',
+    } as CSSProperties;
+  }, [size]);
   const area = useRef<HTMLElement>(null);
   const [visible, setVisible] = useState<Frame>();
   const [transition, setTransition] = useState<{ previous: Frame; next: Frame }>();
@@ -318,13 +321,16 @@ export function Easel({ timeline, paused, assets, workshop, workshopHidden, powe
     const element = area.current!;
     const measure = () => {
       const bounds = element.getBoundingClientRect();
-      const next = { width: bounds.width, height: bounds.height, narrow: matchMedia(media).matches };
-      setSize(old => old.width === next.width && old.height === next.height && old.narrow === next.narrow ? old : next);
+      const next = { width: bounds.width, height: bounds.height, narrow: matchMedia(media).matches,
+        dpr: window.devicePixelRatio };
+      setSize(old => old.width === next.width && old.height === next.height && old.narrow === next.narrow && old.dpr === next.dpr
+        ? old : next);
     };
     const observer = new ResizeObserver(measure);
     observer.observe(element);
+    window.addEventListener('resize', measure);
     measure();
-    return () => observer.disconnect();
+    return () => { observer.disconnect(); window.removeEventListener('resize', measure); };
   }, []);
   useEffect(() => {
     const query = matchMedia('(prefers-reduced-motion: reduce)');
@@ -388,7 +394,7 @@ export function Easel({ timeline, paused, assets, workshop, workshopHidden, powe
       {!suspended && !powerSaver && !artworkOnly && <button type="button" onClick={() => setArtworkChoice({ session: workshop.session })}>只看画</button>}
   </>;
 
-  return <section className="easel" ref={area} inert={settingsOpen} aria-label="画架" data-artwork={frame?.art.file} data-pinned={pinned || undefined}
+  return <section className="easel" ref={area} style={edgeStyle} inert={settingsOpen} aria-label="画架" data-artwork={frame?.art.file} data-pinned={pinned || undefined}
     data-artwork-timeline={frame?.timeline ?? timeline} data-stage={showWork ? 'workshop' : showCharacter && characterStatus === 'ready' ? '3d' : 'artwork'}
     data-suspended={suspended || undefined} data-reduced={reduced || undefined}
     onPointerEnter={() => setHovered(true)} onPointerLeave={() => setHovered(false)}>
