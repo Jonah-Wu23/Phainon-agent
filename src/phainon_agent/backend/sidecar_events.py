@@ -21,7 +21,6 @@ class SidecarEvents:
         self.listeners = set()
 
     def persist(self, cid, event, payload):
-        self.sequence += 1
         if event.startswith('visual.'):
             channel = 'visual'
         elif event.startswith('voice.'):
@@ -30,11 +29,7 @@ class SidecarEvents:
             channel = 'conversation'
         else:
             channel = 'execution'
-        frame = {
-            'kind': 'event', 'stream_id': self.stream_id, 'sequence': self.sequence,
-            'channel': channel, 'event': event, 'timestamp': datetime.now(UTC).isoformat(),
-            'payload': payload,
-        }
+        frame = self._frame(channel, event, payload)
         if event == 'visual.3d.lip_sync':
             return frame
         if event == 'usage.updated':
@@ -56,10 +51,25 @@ class SidecarEvents:
             self.store.save_task(cid, payload['task_id'], {'event': event, **payload})
         return frame
 
+    def _frame(self, channel, event, payload):
+        self.sequence += 1
+        return {'kind': 'event', 'stream_id': self.stream_id, 'sequence': self.sequence,
+                'channel': channel, 'event': event, 'timestamp': datetime.now(UTC).isoformat(),
+                'payload': payload}
+
+    def signal(self, event, payload):
+        self.publish(self._frame('remote', event, payload))
+
     def publish(self, frame):
         self.output(frame)
         for queue in self.listeners:
-            queue.put_nowait(frame)
+            if queue.full():
+                # 远端消费者落后时，从持久游标重连补齐。
+                while not queue.empty():
+                    queue.get_nowait()
+                queue.put_nowait(None)
+            else:
+                queue.put_nowait(frame)
 
     def connect(self, port):
         ticket = secrets.token_urlsafe(32)

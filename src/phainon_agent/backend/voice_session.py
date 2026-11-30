@@ -1,9 +1,11 @@
 import asyncio
-from collections.abc import Awaitable, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import aclosing
 from typing import TYPE_CHECKING, Any
 
 from phainon_agent.voice import VoiceEvent, VoicePolicy, VoiceRuntime
+from phainon_agent.voice.contracts import CharacterSpeech
+from phainon_agent.voice.local_providers import LocalSpeech
 from phainon_agent.voice.runtime import cancel_task
 
 if TYPE_CHECKING:
@@ -30,9 +32,23 @@ class VoiceSession:
         self._play_lock = asyncio.Lock()
         self._tts: set[str] = set()
 
+    def _local(self) -> LocalSpeech | None:
+        if self._preferences is None:
+            return None
+        settings = self._preferences()
+        if settings.voice_provider != 'local':
+            return None
+        return LocalSpeech(settings.sensevoice_url, settings.gpt_sovits_url,
+                           settings.voice_reference_audio.strip(), settings.voice_reference_text.strip())
+
+    async def probe_local(self) -> None:
+        if (local := self._local()) is None:
+            raise ValueError('请先保存本地离线语音设置')
+        await local.probe()
+
     def _voice(self) -> VoiceRuntime:
         if self._runtime is None:
-            self._runtime = VoiceRuntime.from_env()
+            self._runtime = VoiceRuntime.from_env(select_local=self._local)
         return self._runtime
 
     async def _input(self, ctx: 'ConversationContext', state: str) -> None:
@@ -133,8 +149,13 @@ class VoiceSession:
     def _voice_id(self, character_id: str, timeline_id: str) -> str | None:
         return self._preferences().voice_for(character_id, timeline_id) if self._preferences else None
 
+    async def transcribe_remote(self, frames: AsyncIterator[bytes]) -> str:
+        return await self._voice().transcribe_recording(frames)
+
+    def stream_remote(self, ctx: 'ConversationContext', text: str):
+        return self._voice().speak(CharacterSpeech(text), voice_id=self._voice_id(ctx.character_id, ctx.timeline_id))
+
     async def preview(self, character_id: str, timeline_id: str) -> None:
-        from phainon_agent.voice.contracts import CharacterSpeech
         from phainon_agent.voice.devices import Speaker
 
         async with self._play_lock:

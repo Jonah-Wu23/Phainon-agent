@@ -1,7 +1,7 @@
 import { open } from '@tauri-apps/plugin-dialog';
 import { ArrowLeft, Cable, Film, Images, Mic, Palette, ScanLine, Settings2, Smartphone } from 'lucide-react';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { errorText } from '../../shared/protocol';
+import { errorText, request } from '../../shared/protocol';
 import type { PhainonTimeline, PreferencePatch, TimelineId } from '../../shared/protocol';
 import { artworkUrl, decodeArtwork, frameCrop, listPaintings, NARROW_BLEED, NARROW_FADE } from './EaselArtwork';
 import type { Frame } from './EaselArtwork';
@@ -10,7 +10,9 @@ import { ConnectionSettingsPanel } from './connections';
 import type { CardSummary } from './library';
 import { inspectGallery, TIMELINE_TITLES } from './settings-state';
 import type { useDesktopPreferences } from './settings-state';
-import { StudioPage, VoiceBinding } from './settings-studio';
+import type { PartnerLocation } from '../stage-3d/easel/useStagePartner';
+import { StudioPage, VoiceBinding, type StudioRole } from './settings-studio';
+import { RemoteSettings } from './RemoteSettings';
 import './settings.css';
 
 const PAGES = {
@@ -24,10 +26,10 @@ const PAGES = {
 export type SettingsPageId = keyof typeof PAGES;
 type DesktopState = ReturnType<typeof useDesktopPreferences>;
 
-export function SettingsView({ firstPage, timeline, characterId, connected, connectionError, desktop, close, canStart,
+export function SettingsView({ firstPage, timeline, characterId, connected, connectionError, desktop, partnerLocation, close, canStart,
   onCard, onTimeline, onAssets, onConnections }: {
   firstPage: SettingsPageId; timeline: TimelineId; characterId: string; connected: boolean; connectionError?: string;
-  desktop: DesktopState; close: () => void; canStart: boolean; onCard: (card: CardSummary) => void;
+  desktop: DesktopState; partnerLocation: PartnerLocation; close: () => void; canStart: boolean; onCard: (card: CardSummary) => void;
   onTimeline: (id: PhainonTimeline) => void; onAssets: () => void; onConnections: () => void;
 }) {
   const [page, setPage] = useState(firstPage);
@@ -63,9 +65,9 @@ export function SettingsView({ firstPage, timeline, characterId, connected, conn
               connected={connected} canStart={canStart} onStart={onCard} onTimeline={onTimeline} onAssets={onAssets} /> : null}
             {page === 'gallery' ? <GalleryPage desktop={desktop} /> : null}
             {page === 'connections' ? connected ? <ConnectionSettingsPanel onSaved={onConnections} footer={connectionFooter} /> : <p>连接 Sidecar 后读取本机设置。</p> : null}
-            {page === 'voice' ? <><VoicePage desktop={desktop} /><VoiceBinding role={role} preferences={desktop.settings} onSaved={desktop.setSettings} active={connected} /></> : null}
-            {page === 'remote' ? <RemotePage /> : null}
-            {page === 'stage' ? <StagePage desktop={desktop} /> : null}
+            {page === 'voice' ? <VoicePage desktop={desktop} role={role} connected={connected} /> : null}
+            {page === 'remote' ? <RemoteSettings connected={connected} /> : null}
+            {page === 'stage' ? <StagePage desktop={desktop} partnerLocation={partnerLocation} /> : null}
           </div>
         </section>
       </div>
@@ -192,23 +194,66 @@ function GalleryPage({ desktop }: { desktop: DesktopState }) {
   </>;
 }
 
-function VoicePage({ desktop }: { desktop: DesktopState }) {
-  const { busy, save, status } = usePreferenceAction(desktop);
+function VoicePage({ desktop, role, connected }: { desktop: DesktopState; role: StudioRole; connected: boolean }) {
+  const { busy, act, save, status } = usePreferenceAction(desktop);
+  const [draft, setDraft] = useState<PreferencePatch>({});
   const settings = desktop.settings;
-  return <fieldset className="preferences-fields" disabled={busy || !settings}>
-    <legend>识别与合成</legend>
-    <dl className="preferences-data"><dt>语音识别与合成</dt><dd>DashScope</dd><dt>服务配置</dt><dd>{!settings ? '正在读取' : !settings.voice_available ? '当前语音服务不受支持' : settings.voice_key_set ? '已配置凭据' : '未配置凭据'}</dd></dl>
-    <p>通过本机环境配置 DashScope 凭据。此页只显示配置状态。</p>
-    <label>按住说话快捷键<select value={settings?.ptt_key ?? 'off'} onChange={event => void save({ ptt_key: event.target.value as NonNullable<typeof settings>['ptt_key'] })}>
-      <option value="off">关闭全窗快捷键</option><option>F8</option><option>F9</option><option>F10</option>
-    </select></label><p>在对话窗口按住录音、松开发送。使用屏幕上的麦克风按钮时，也可以按住空格或回车。</p>
-    <label>自动聆听灵敏度<select value={settings?.vad_threshold ?? 0.45} onChange={event => void save({ vad_threshold: Number(event.target.value) })}>
-      <option value="0.3">高</option><option value="0.45">标准</option><option value="0.65">低</option>
-    </select></label><p>重新开启自动聆听后使用新灵敏度。</p>{status}
-  </fieldset>;
+  const voice = { ...settings, ...draft };
+  const dirty = Object.keys(draft).length > 0;
+  const local = voice.voice_provider === 'local';
+  const change = (patch: PreferencePatch) => setDraft(previous => ({ ...previous, ...patch }));
+  const ready = connected && !busy && !!settings;
+  return <>
+    <fieldset className="preferences-fields" disabled={!ready}>
+      <legend>识别与合成</legend>
+      <label>语音后端<select value={voice.voice_provider ?? 'dashscope'} onChange={event =>
+        change({ voice_provider: event.target.value === 'local' ? 'local' : 'dashscope' })}>
+        <option value="dashscope">云端 DashScope</option><option value="local">本地离线</option>
+      </select></label>
+      {local ? <>
+        <label>SenseVoice 服务地址<input type="url" value={voice.sensevoice_url ?? ''} onChange={event => change({ sensevoice_url: event.target.value })} /></label>
+        <label>GPT-SoVITS 服务地址<input type="url" value={voice.gpt_sovits_url ?? ''} onChange={event => change({ gpt_sovits_url: event.target.value })} /></label>
+        <label>参考音频路径<input value={voice.voice_reference_audio ?? ''} onChange={event => change({ voice_reference_audio: event.target.value })} /></label>
+        <div className="preferences-actions"><button type="button" className="button quiet" onClick={() => void act(async () => {
+          const file = await open({ title: '选择参考音频', multiple: false,
+            filters: [{ name: '音频', extensions: ['wav', 'flac', 'mp3', 'ogg'] }] });
+          if (typeof file === 'string') change({ voice_reference_audio: file });
+          return undefined;
+        })}>选择音频</button><p>填写合成服务能读取的路径。</p></div>
+        <label>参考提示文本<input value={voice.voice_reference_text ?? ''} onChange={event => change({ voice_reference_text: event.target.value })} /></label>
+      </> : <p>{settings?.voice_key_set ? '本机已配置 DashScope 凭据。' : '本机未配置 DashScope 凭据。'}</p>}
+      <div className="preferences-actions">
+        <button type="button" className="button primary" disabled={!dirty || (local && !voice.voice_reference_audio?.trim())} onClick={() => void act(async () => {
+          await desktop.save(draft); setDraft({}); return '语音后端已保存，从下一次录音或朗读生效。';
+        })}>保存语音设置</button>
+        {local && <><button type="button" className="button quiet" disabled={dirty} onClick={() => void act(async () => {
+          await request('settings.voice.probe_local', {}); return '两项本地语音接口均可连接。';
+        })}>检测连接</button><button type="button" className="button quiet" disabled={dirty} onClick={() => void act(async () => {
+          await request('settings.voice.preview', { character_id: role.id, timeline_id: role.timeline }); return '试听已播放。';
+        })}>试听</button></>}
+      </div>
+      {status}
+    </fieldset>
+    <div className="preferences-voice-column">
+      <fieldset className="preferences-fields" disabled={!ready}>
+        <legend>录音</legend>
+        <label>按住说话快捷键<select value={settings?.ptt_key ?? 'off'} onChange={event => void save({ ptt_key: event.target.value as NonNullable<typeof settings>['ptt_key'] })}>
+          <option value="off">关闭全窗快捷键</option><option>F8</option><option>F9</option><option>F10</option>
+        </select></label><p>按住录音、松开发送。聚焦麦克风按钮时也可以按住空格或回车。</p>
+        <label>自动聆听灵敏度<select value={settings?.vad_threshold ?? 0.45} onChange={event => void save({ vad_threshold: Number(event.target.value) })}>
+          <option value="0.3">高</option><option value="0.45">标准</option><option value="0.65">低</option>
+        </select></label><p>重新开启自动聆听后使用新灵敏度。</p>
+      </fieldset>
+      {!local && <VoiceBinding role={role} preferences={settings} onSaved={desktop.setSettings} active={connected} />}
+    </div>
+  </>;
 }
 
-function StagePage({ desktop }: { desktop: DesktopState }) {
+const PARTNER_LOCATION: Record<PartnerLocation, string> = {
+  easel: '未打开', opening: '正在打开', desktop: '已打开', returning: '正在返回画架',
+};
+
+function StagePage({ desktop, partnerLocation }: { desktop: DesktopState; partnerLocation: PartnerLocation }) {
   const { busy, save, status } = usePreferenceAction(desktop);
   const settings = desktop.settings;
   return <>
@@ -226,18 +271,15 @@ function StagePage({ desktop }: { desktop: DesktopState }) {
       </label>
       <label>减少动态效果<select value={settings?.motion ?? 'system'} onChange={event => void save({ motion: event.target.value as NonNullable<typeof settings>['motion'] })}>
         <option value="system">跟随系统</option><option value="reduce">始终减少</option><option value="full">保留画架转场</option>
-      </select></label>{status}
+      </select></label>
     </fieldset>
-    <section className="preferences-fields" aria-label="桌面伙伴">
-      <h3>桌面伙伴</h3><dl className="preferences-data"><dt>桌面窗口</dt><dd>尚未启用</dd><dt>工作时也让桌面上的他动起来</dt><dd>桌面伙伴可用后开放</dd></dl>
-    </section>
-  </>;
-}
-
-function RemotePage() {
-  return <>
-    <section className="preferences-fields" aria-label="手机配对"><h3>手机配对</h3><p>当前版本尚未启用远程服务。服务启动后才会显示配对二维码。</p>
-      <dl className="preferences-data"><dt>隧道状态</dt><dd>未启用</dd><dt>隧道地址</dt><dd>无</dd></dl></section>
-    <section className="preferences-fields" aria-label="已配对设备"><h3>已配对设备</h3><p>当前没有可管理的远程设备。</p></section>
+    <fieldset className="preferences-fields" disabled={busy || !settings}>
+      <legend>桌面伙伴</legend>
+      <dl className="preferences-data"><dt>桌面窗口</dt><dd>{PARTNER_LOCATION[partnerLocation]}</dd></dl>
+      <label className="preferences-check"><input type="checkbox" checked={settings?.partner_active_during_work ?? false}
+        onChange={event => void save({ partner_active_during_work: event.target.checked })} />工作时也让桌面上的他动起来</label>
+      <p>画架切到麦田小屋时，伙伴窗默认停帧。开启后以每秒 20 帧运行；省电模式仍会暂停伙伴窗。</p>
+    </fieldset>
+    {status}
   </>;
 }

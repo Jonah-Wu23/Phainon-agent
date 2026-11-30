@@ -15,18 +15,19 @@ interface Props {
   characterName: string;
   assets?: StageAssets;
   speaking?: string;
+  renderAvatar?: (message: Conversation['messages'][number]) => ReactNode;
   connected: boolean;
   busy: ReadonlySet<string>;
   recentRows: ReactNode[];
   chooseProject: () => void;
   openRun: (id: string) => void;
-  retryVerdict: (id: string) => void;
+  retryVerdict?: (id: string) => void;
   resolveApproval: (id: string, outcome: ApprovalOutcome) => void;
   directReceipt?: { turnId: string; text: string };
 }
 
 export function LetterTranscript({
-  chat, followChat, conversation, characterName, assets, speaking, connected,
+  chat, followChat, conversation, characterName, assets, speaking, renderAvatar, connected,
   busy, recentRows, chooseProject, openRun, retryVerdict, resolveApproval, directReceipt,
 }: Props) {
   const messages = conversation?.messages ?? [];
@@ -51,7 +52,7 @@ export function LetterTranscript({
               conversation={conversation}
               open={() => openRun(run.id)}
               retryDisabled={!connected || runActive || !!streamingMessage || busy.has(run.id)}
-              retryVerdict={() => retryVerdict(run.id)}
+              retryVerdict={retryVerdict && (() => retryVerdict(run.id))}
             />
             {directReceipt?.turnId === run.id ? (
               <p className="steer-receipt" role="status">已补充给古代机械 · {directReceipt.text}</p>
@@ -97,7 +98,7 @@ export function LetterTranscript({
               <Fragment key={message.message_id}>
                 <LetterDate at={message.timestamp} previous={messages[index - 1]?.timestamp} />
                 <article className={`message ${message.role}`} aria-label={isCharacter ? characterName : '你'} data-streaming={streaming || undefined}>
-                  {isCharacter ? (
+                  {isCharacter ? (renderAvatar ? renderAvatar(message) :
                     <CharacterAvatar
                       assets={assets}
                       embodiment={message.embodiment}

@@ -27,6 +27,10 @@ export type PortraitTimeline = keyof typeof PORTRAITS;
 export type Emotion = keyof typeof PORTRAITS.pre34;
 export type PortraitSize = 36 | 44 | 96;
 
+export function officialPortraitRecipes(timeline: PortraitTimeline): Readonly<Record<Emotion, Recipe>> {
+  return PORTRAITS[timeline];
+}
+
 export function assetUrl(source: string) {
   const url = URL.parse(source);
   if (!url || url.protocol !== 'phainon-asset:' || url.host !== 'localhost'

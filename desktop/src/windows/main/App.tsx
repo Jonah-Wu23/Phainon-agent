@@ -14,6 +14,7 @@ import type { CardSummary } from './library';
 import { LetterTranscript } from './LetterTranscript';
 import { DiagnosticCard, Workbench } from './panels';
 import { useTouchLetters } from '../stage-3d/easel/touchLetters';
+import type { PartnerLocation } from '../stage-3d/easel/useStagePartner';
 import { Easel } from './Easel';
 import { useEaselPaper } from './EaselPaper';
 import { WorkshopEvents } from '../stage-pixel/workshop';
@@ -21,13 +22,12 @@ import { LetterSession, useLetterSignals } from './EaselLetters';
 import { StageStatus, useStageAssets } from './stage';
 import { initialState, reducer } from './state';
 import { LetterComposer, PERMISSIONS } from './LetterComposer';
+import { useRemoteSelection } from './RemoteSettings';
 
 const TIMELINES: Record<PhainonTimeline, { title: string; era: string }> = {
   pre34: { title: '哀丽秘榭', era: '3.4 前' },
   v36_khaslana: { title: '重逢的黎明', era: '3.4 后' },
 };
-
-
 type Confirmation = { kind: 'permission'; preset: 'auto' | 'danger-full-access' } | { kind: 'repair'; diagnostic: WorkspaceDiagnostic };
 const INSPECTORS = { models: '执行模型目录' } as const;
 type Inspector = keyof typeof INSPECTORS;
@@ -58,6 +58,7 @@ export function App() {
   const [inspector, setInspector] = useState<Inspector>();
   const [modelChoice, setModelChoice] = useState<ModelRoute | null>(null);
   const [preferencesPage, setPreferencesPage] = useState<SettingsPageId>();
+  const [partnerLocation, setPartnerLocation] = useState<PartnerLocation>('easel');
   const [assetsRevision, setAssetsRevision] = useState(0);
   const [sideMenu, setSideMenu] = useState<'timeline' | 'sessions'>();
   const [cardNames, setCardNames] = useState<Record<string, string>>({});
@@ -76,6 +77,7 @@ export function App() {
     followChat.current = true;
   }, desktop.settings?.theme ?? 'timeline');
   const { id: activeId, timeline: activeTimeline } = paper.shown;
+  useRemoteSelection(activeId, activeTimeline, desktop.galleryKey, isConnected);
   const { draft, setDraft } = paper;
   const conversation = activeId ? state.conversations[activeId] : undefined;
   const characterId = conversation?.character_id ?? 'phainon';
@@ -454,6 +456,7 @@ export function App() {
         },
         focusInput: () => document.querySelector<HTMLTextAreaElement>('textarea[aria-label="输入消息"]')?.focus() }}
       workshopHidden={!!(shownRun || inspector || preferencesPage)} powerSaver={desktop.settings?.power_saver}
+      partnerActiveDuringWork={desktop.settings?.partner_active_during_work} onPartnerLocation={setPartnerLocation}
       paused={!!(draft || activeRun || approvals.length || shownRun || inspector || preferencesPage || desktop.settings?.power_saver)} />
     {sideMenu === 'sessions' ? <>
       <button className="session-backdrop" tabIndex={-1} aria-label="关闭会话抽屉" onClick={() => setSideMenu(undefined)} />
@@ -484,7 +487,7 @@ export function App() {
     </div>
 
     {preferencesPage ? <SettingsView firstPage={preferencesPage} timeline={activeTimeline} characterId={characterId}
-      connected={isConnected} connectionError={connectionError} desktop={desktop} close={closePreferences}
+      connected={isConnected} connectionError={connectionError} desktop={desktop} partnerLocation={partnerLocation} close={closePreferences}
       canStart={isConnected && !busy.has('project')} onCard={startCard} onTimeline={timeline => { closePreferences(); switchTimeline(timeline); }}
       onAssets={() => setAssetsRevision(revision => revision + 1)} onConnections={() => setModelChoice(null)} /> : null}
     {confirmation ? <ConfirmDialog title={confirmation.kind === 'repair' ? '修复工作区权限' : PERMISSIONS[confirmation.preset]}

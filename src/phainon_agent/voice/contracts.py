@@ -1,5 +1,6 @@
+from collections.abc import AsyncIterable, AsyncIterator
 from dataclasses import dataclass
-from typing import Literal
+from typing import Literal, Protocol
 
 INPUT_RATE = 16_000
 OUTPUT_RATE = 24_000
@@ -16,6 +17,14 @@ class AudioChunk:
     pcm: bytes
     sample_rate: int = OUTPUT_RATE
     channels: int = 1
+
+
+class SpeechProvider(Protocol):
+    uses_voice_id: bool
+
+    def transcribe(self, audio: AsyncIterable[bytes]) -> AsyncIterator[VoiceEvent]: ...
+
+    def synthesize(self, text: str, voice_id: str) -> AsyncIterator[AudioChunk]: ...
 
 
 @dataclass(frozen=True, slots=True)

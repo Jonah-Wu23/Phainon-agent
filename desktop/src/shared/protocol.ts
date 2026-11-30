@@ -11,6 +11,16 @@ export type VoiceInputState = 'idle' | 'recording' | 'transcribing' | 'listening
 export type VoicePlaybackState = 'idle' | 'synthesizing' | 'playing';
 type VoiceSession = { conversation_id: string };
 
+export type RemoteMode = 'off' | 'lan' | 'tunnel';
+export type RemotePortrait = readonly [file: string, crop: readonly [number, number, number], gain?: number];
+export interface RemoteArtwork { title: string; fx: number; fy: number; stripX?: number; stripY?: number; stripZoom?: number }
+export interface RemoteDevice { device_id: string; name: string; paired_at: string; last_seen_at: string }
+export interface RemoteStatus {
+  mode: RemoteMode; state: 'off' | 'starting' | 'ready' | 'failed'; address: string | null; error: string | null;
+  lan_ip: string | null; interfaces: { name: string; ip: string }[]; devices: RemoteDevice[];
+  pairing: { code: string; expires_at: string; qr: string } | null;
+}
+
 export interface RpcError { code: string | number; message: string }
 export interface SidecarStatus { connected: boolean; error: RpcError | null }
 export interface Embodiment {
@@ -35,12 +45,15 @@ type Probe = { target?: ConnectionTarget; channel?: ConnectionChannel; dsh_exe?:
 export type LightPreference = 'timeline' | PhainonTimeline;
 export interface DesktopPreferences {
   gallery_dir: string; backdrops: Partial<Record<PhainonTimeline, string>>;
-  power_saver: boolean; theme: LightPreference;
+  power_saver: boolean; partner_active_during_work: boolean; theme: LightPreference;
   motion: 'system' | 'reduce' | 'full'; ptt_key: 'off' | 'F8' | 'F9' | 'F10'; vad_threshold: number;
-  voices_set: string[]; voice_provider: string; voice_available: boolean; voice_key_set: boolean; default_voice_set: boolean;
+  voice_provider: 'dashscope' | 'local'; sensevoice_url: string; gpt_sovits_url: string;
+  voice_reference_audio: string; voice_reference_text: string;
+  voices_set: string[]; voice_available: boolean; voice_key_set: boolean; default_voice_set: boolean;
 }
 export type PreferencePatch = Partial<Pick<DesktopPreferences,
-  'gallery_dir' | 'backdrops' | 'power_saver' | 'theme' | 'motion' | 'ptt_key' | 'vad_threshold'>>;
+  'gallery_dir' | 'backdrops' | 'power_saver' | 'partner_active_during_work' | 'theme' | 'motion' | 'ptt_key' | 'vad_threshold'
+  | 'voice_provider' | 'sensevoice_url' | 'gpt_sovits_url' | 'voice_reference_audio' | 'voice_reference_text'>>;
 type StageRequest = { character_id: string; timeline_id?: TimelineId };
 type ScopedAssetUrl = `phainon-asset://localhost/${'characters' | 'bundled' | 'backdrops'}/${string}`;
 interface StageOutfit {
@@ -98,6 +111,8 @@ export interface StageTouchInput {
 }
 export interface LipEnergy { message_id: string; energy: number }
 interface Payloads {
+  'remote.status.changed': Record<never, never>;
+  'remote.artwork.changed': { revision: number };
   'user.touch': StageTouchInput & { message_id: string; character_id: string; count: number };
   'usage.updated': { turn_id: string; input_tokens: number; output_tokens: number; session_total_tokens: number; new_milestones: number[] };
   'user.message': { message_id: string; text: string };
@@ -141,12 +156,18 @@ export type SidecarEvent = { [K in keyof Payloads]: Envelope & {
 type ExecutionInput = { conversation_id: string; turn_id: string; text: string };
 
 interface Methods extends LibraryMethods {
+  'remote.status': [Record<string, never>, RemoteStatus];
+  'remote.configure': [{ mode: RemoteMode; lan_ip?: string }, RemoteStatus];
+  'remote.issue': [Record<string, never>, RemoteStatus];
+  'remote.revoke': [{ device_id: string }, RemoteStatus];
+  'remote.select': [{ conversation_id: string | null; artwork?: RemoteArtwork & { file: string }; portraits?: Readonly<Record<string, RemotePortrait>> }, { selected: true }];
   'interaction.3d.touch': [StageTouchInput & { conversation_id: string; character_id: string },
     { accepted: true; message_id: string; count: number }];
   'settings.desktop.get': [Record<string, never>, DesktopPreferences];
   'settings.desktop.save': [PreferencePatch, DesktopPreferences];
   'settings.voice.bind': [Required<StageRequest> & { voice: string }, DesktopPreferences];
   'settings.voice.preview': [Required<StageRequest>, { played: true }];
+  'settings.voice.probe_local': [Record<string, never>, { reachable: true }];
   'settings.connections.get': [Record<string, never>, ConnectionSettings];
   'settings.connections.save': [{ dsh_exe?: string; share_dialogue?: boolean; dialogue?: ProfilePatch; execution?: ProfilePatch }, ConnectionSettings & { effective_after_active_turn: boolean }];
   'settings.connections.models': [Probe, ModelRoute[]];

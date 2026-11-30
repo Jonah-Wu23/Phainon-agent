@@ -36,6 +36,7 @@ export function VoiceBinding({ role, preferences, onSaved, active }: {
       return value ? '角色音色已保存。' : '已恢复应用默认音色。';
     });
   }
+  if (preferences?.voice_provider === 'local') return null;
   return <fieldset className="preferences-fields" disabled={!active || busy || !preferences}>
     <legend>角色音色</legend>
     <p>{bound ? '已绑定专属音色。' : preferences?.default_voice_set ? '使用应用默认音色。' : '尚未绑定音色。'}先在 DashScope 完成音色复刻，再绑定得到的 ID。</p>

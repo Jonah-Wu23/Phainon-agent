@@ -41,6 +41,7 @@ class Sidecar:
         self.repairing = set()
         self.engine = None
         self.voice = None
+        self.remote = None
         self.turn_tasks = SidecarTasks(self.emit, self.connections.redact_error, self.refresh_route)
 
     @property
@@ -151,11 +152,13 @@ class Sidecar:
     def history(self, ctx):
         return self.store.dialogue_history(ctx.conversation_id)
 
-    async def enqueue(self, ctx, text):
+    async def enqueue(self, ctx, text, *, guard=None):
         cid = ctx.conversation_id
         if cid in self.repairing:
             raise ValueError('正在为原工具调用修复权限')
         await self.refresh_route()
+        if guard is not None:
+            guard()
         slot = ('message', uuid4().hex) if cid in self.tasks else None
         self.turn_tasks.start(ctx, slot, self.orchestrator(ctx).send, text, history=lambda: self.history(ctx))
         return {'accepted':True}
@@ -232,6 +235,12 @@ class Sidecar:
     async def dispatch(self, method, p):
         return await dispatch(self, method, p)
 
+    def remote_service(self):
+        if self.remote is None:
+            from .remote import RemoteService
+            self.remote = RemoteService(self)
+        return self.remote
+
     def voice_session(self):
         if self.voice is None:
             from .voice_session import VoiceSession
@@ -302,6 +311,8 @@ class Sidecar:
                         message = '\n'.join((message, f'returncode={exc.returncode}', *exc.stderr))
                     self.output({'id':rid,'error':{'code':type(exc).__name__,'message':self.connections.redact_error(message)}})
         finally:
+            if self.remote:
+                await self.remote.close()
             if self.voice:
                 await self.voice.aclose()
             await self.turn_tasks.aclose()

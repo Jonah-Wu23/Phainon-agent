@@ -80,11 +80,19 @@ function start({ canvas, url, loadId, rig, motionManifestUrl, size, state, trans
   let hovered = false;
   let lastInteraction = performance.now();
   let lastFrame = 0;
+  let nextCappedFrame = 0;
   let lastShot: string | undefined;
   let elapsed = 0;
   let drewSpeech = false;
   let callbacks = 0;
+  let frames = 0;
   let physicsSteps = 0;
+
+  function recordActivity(active: boolean, released = false) {
+    performance.mark('easel:stage:activity', { detail: {
+      active, released, fpsLimit: state.fpsLimit ?? null, callbacks, frames, physicsSteps, loadId,
+    } });
+  }
 
   function profile<T>(phase: string, run: () => T): T {
     if (ready) return run();
@@ -144,6 +152,7 @@ function start({ canvas, url, loadId, rig, motionManifestUrl, size, state, trans
       renderer.clearDepth();
     }
     profile('model-render', () => withStance(() => (eco ? renderer! : outline!).render(scene, camera!.camera)));
+    frames++;
     const speaking = state.pipeline === 'speaking';
     if (ready && (drewSpeech ? !speaking : !!performanceRig?.lipDriven)) {
       drewSpeech = speaking;
@@ -202,11 +211,15 @@ function start({ canvas, url, loadId, rig, motionManifestUrl, size, state, trans
       } else {
         // Ammo 在原始 PMX 姿态中构建关节，预热完再放下手臂。
         if (!ready && model) profile('arm-pose', () => relaxArms(model!));
-        const resized = resizePending;
-        if (resized) profile('resize', () => resize(now));
         const engaged = hovered || state.pipeline === 'speaking' || state.pipeline === 'listening' || state.pipeline === 'vad_active';
-        const interval = 1000 / (engaged ? 60 : 30);
-        if (!ready || resized || now - lastFrame >= interval - 1) render(now);
+        const interval = 1000 / (state.fpsLimit ?? (engaged ? 60 : 30));
+        const due = state.fpsLimit ? now >= nextCappedFrame - 1 : resizePending || now - lastFrame >= interval - 1;
+        if (!ready || due) {
+          if (resizePending) profile('resize', () => resize(now));
+          render(now);
+          // 以固定周期推进时钟，避免刷新率不整除时逐帧丢掉剩余时间。
+          if (state.fpsLimit) nextCappedFrame = Math.max(nextCappedFrame, now - interval / 2) + interval;
+        }
         if (!ready) {
           ready = true;
           void captureFirstFrame().catch(fail);
@@ -223,6 +236,7 @@ function start({ canvas, url, loadId, rig, motionManifestUrl, size, state, trans
     if (animation) scope.cancelAnimationFrame(animation);
     animation = 0;
     lastFrame = 0;
+    nextCappedFrame = 0;
     if (prepared && state.active && !abort.signal.aborted) animation = scope.requestAnimationFrame(tick);
   }
 
@@ -298,6 +312,8 @@ function start({ canvas, url, loadId, rig, motionManifestUrl, size, state, trans
 
   async function release() {
     stop();
+    recordActivity(false, true);
+    relayTimings(observer.takeRecords());
     canvas.removeEventListener('webglcontextlost', contextLost);
     observer.disconnect();
     try {
@@ -336,8 +352,10 @@ function start({ canvas, url, loadId, rig, motionManifestUrl, size, state, trans
             touchReports.length = 0;
           }
           synchronize();
-          performance.mark('easel:stage:activity', { detail: { active: state.active, callbacks, physicsSteps, loadId } });
+        } else if (state.fpsLimit !== previous.fpsLimit) {
+          nextCappedFrame = state.fpsLimit ? lastFrame + 1000 / state.fpsLimit : 0;
         }
+        if (state.active !== previous.active || state.fpsLimit !== previous.fpsLimit) recordActivity(state.active);
         if (!state.active && state.pauseToken && (previous.active || previous.pauseToken !== state.pauseToken)) {
           reply({ kind: 'paused', token: state.pauseToken });
         }

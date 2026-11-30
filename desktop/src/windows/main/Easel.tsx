@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
-import { useStagePartner } from '../stage-3d/easel/useStagePartner';
+import { useStagePartner, type PartnerLocation } from '../stage-3d/easel/useStagePartner';
 import { ArrowRight, Pin, RotateCw } from 'lucide-react';
 import { errorText } from '../../shared/protocol';
 import { observeWindowVisibility } from '../../shared/window-visibility';
@@ -20,6 +20,7 @@ interface Props {
   onAssetsChanged: () => void;
   timeline: TimelineId; paused: boolean; assets?: StageAssets;
   workshop: WorkshopStatus; workshopHidden?: boolean; powerSaver?: boolean;
+  partnerActiveDuringWork?: boolean; onPartnerLocation: (location: PartnerLocation) => void;
   galleryKey?: string; motion?: 'system' | 'reduce' | 'full'; settingsOpen?: boolean; onOpenSettings?: () => void;
   onBrush: (direction: Direction, duration: number) => ViewTransition | undefined;
   onPaperTimeline: (timeline: TimelineId) => void;
@@ -262,7 +263,7 @@ function Brush({ current, incoming, stage, width, height, narrowed, reduced, ove
 }
 
 export function Easel({ timeline, paused, assets, workshop, workshopHidden, powerSaver, onBrush, onPaperTimeline,
-  galleryKey = '', motion = 'system', settingsOpen, onOpenSettings, onAssetsChanged }: Props) {
+  galleryKey = '', motion = 'system', settingsOpen, onOpenSettings, onAssetsChanged, partnerActiveDuringWork, onPartnerLocation }: Props) {
   const [indices, setIndices] = useState({ pre34: 0, v36_khaslana: 0 });
   const [pinned, setPinned] = useState(false);
   const [hidden, setHidden] = useState(document.hidden);
@@ -280,7 +281,8 @@ export function Easel({ timeline, paused, assets, workshop, workshopHidden, powe
   const [stageReleased, setStageReleased] = useState(false);
   const [releaseError, setReleaseError] = useState<string>();
   const showWork = !powerSaver && onWorkshop && !!workshopRenderer;
-  const partner = useStagePartner(assets, timeline, !!powerSaver || wantsWork || showWork, workshop.session, powerSaver);
+  const partner = useStagePartner(assets, timeline, wantsWork || showWork, workshop.session, powerSaver, partnerActiveDuringWork);
+  useLayoutEffect(() => onPartnerLocation(partner.location), [partner.location, onPartnerLocation]);
   const showCharacter = !partner.away && !powerSaver && !artworkOnly && !wantsWork && !showWork && !!assets?.pmx_url;
   useEffect(() => {
     setStageReleased(false);
@@ -409,7 +411,7 @@ export function Easel({ timeline, paused, assets, workshop, workshopHidden, powe
       timeline={timeline} suspended={suspended || !!active || !!stageSwitch}
       reduced={reduced} onStatusChange={setCharacterStatus} onOpenSettings={onOpenSettings} /> : null}
     {!powerSaver ? <PixelStage workshop={workshop} timeline={frame?.timeline ?? timeline} reduced={reduced} visible={showWork}
-      suspended={suspended || !wantsWork || !!active} requested={wantsWork && partner.canRenderWorkshop && stageReleased && !suspended}
+      suspended={suspended || !wantsWork || !partner.canRenderWorkshop || !!active} requested={wantsWork && partner.canRenderWorkshop && stageReleased && !suspended}
       onPrepared={setWorkshopRenderer}
       character={manifestUrl && pixel ? { manifestUrl, imageUrl: assetUrl(pixel.sheet_url) } : undefined} /> : null}
     {canSwitchStage && stageSwitch ? <Brush key={'stage:' + stageSwitch.intoWorkshop + ':' + size.width + ':' + size.height + ':' + reduced}

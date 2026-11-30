@@ -11,6 +11,7 @@ export interface SceneSize {
 
 export interface SceneState {
   active: boolean;
+  fpsLimit?: 20;
   pauseToken?: string;
   timeline: string;
   framing?: Framing;

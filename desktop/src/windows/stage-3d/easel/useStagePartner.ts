@@ -4,28 +4,33 @@ import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import { errorText, type StageAssets, type TimelineId } from '../../../shared/protocol';
 
-type Location = 'easel' | 'opening' | 'desktop' | 'returning';
+export type PartnerLocation = 'easel' | 'opening' | 'desktop' | 'returning';
 
 export interface PartnerContext {
   assets: StageAssets | null;
   timeline: TimelineId;
   paused: boolean;
+  fpsLimit?: 20;
   pauseToken?: string;
   powerSaver?: boolean;
   session?: string;
 }
 
-export function useStagePartner(assets: StageAssets | undefined, timeline: TimelineId, paused: boolean, session?: string, powerSaver = false) {
-  const [location, setLocation] = useState<Location>('easel');
+export function useStagePartner(assets: StageAssets | undefined, timeline: TimelineId, working: boolean,
+  session?: string, powerSaver = false, activeDuringWork = false) {
+  const paused = powerSaver || (working && !activeDuringWork);
+  const fpsLimit = working && !paused ? 20 : undefined;
+  const [location, setLocation] = useState<PartnerLocation>('easel');
   const [error, setError] = useState('');
   const [acknowledged, setAcknowledged] = useState<string>();
   const pauseToken = useMemo(() => paused && location === 'desktop' ? crypto.randomUUID() : undefined, [paused, location]);
-  const canRenderWorkshop = location === 'easel' || (!!pauseToken && acknowledged === pauseToken);
+  const canRenderWorkshop = location === 'easel' || (location === 'desktop' &&
+    (fpsLimit === 20 || (!!pauseToken && acknowledged === pauseToken)));
   const subscriptions = useRef<Promise<(() => void)[]> | undefined>(undefined);
-  const latest = useRef<PartnerContext>({ assets: assets ?? null, timeline, paused, session, powerSaver });
+  const latest = useRef<PartnerContext>({ assets: assets ?? null, timeline, paused, session, powerSaver, fpsLimit });
   useLayoutEffect(() => {
-    latest.current = { assets: assets ?? null, timeline, paused, session, powerSaver, pauseToken };
-  }, [assets, timeline, paused, session, powerSaver, pauseToken]);
+    latest.current = { assets: assets ?? null, timeline, paused, session, powerSaver, fpsLimit, pauseToken };
+  }, [assets, timeline, paused, session, powerSaver, fpsLimit, pauseToken]);
   useEffect(() => {
     const listeners = [listen('stage-partner-closed', () => setLocation('easel'), { target: 'main' }),
       listen<string>('stage-partner-paused', ({ payload }) => {
@@ -39,7 +44,7 @@ export function useStagePartner(assets: StageAssets | undefined, timeline: Timel
     if (location !== 'desktop') return;
     void invoke('stage_partner_update', { context: latest.current })
       .catch(cause => setError(errorText(cause)));
-  }, [location, assets, timeline, paused, session, powerSaver, pauseToken]);
+  }, [location, assets, timeline, paused, session, powerSaver, fpsLimit, pauseToken]);
   useEffect(() => {
     if (!pauseToken || canRenderWorkshop) return;
     const timeout = window.setTimeout(() => setError('未收到桌面伙伴停止绘制的回执。'), 6000);
@@ -70,5 +75,5 @@ export function useStagePartner(assets: StageAssets | undefined, timeline: Timel
       setLocation('desktop');
     }
   }
-  return { canRenderWorkshop, away: location !== 'easel', busy: location === 'opening' || location === 'returning', error, open, recall };
+  return { location, canRenderWorkshop, away: location !== 'easel', busy: location === 'opening' || location === 'returning', error, open, recall };
 }

@@ -9,17 +9,31 @@ if TYPE_CHECKING:
     from phainon_agent.core.orchestrator import ConversationContext, Emit, Orchestrator, TouchBatch
 
 
-async def dispatch(sidecar: 'Sidecar', method, p):
+async def dispatch(sidecar: 'Sidecar', method, p, *, guard=None):
     if method == 'conversation.open':
         opened = sidecar.open(p)
         await sidecar.recover_verdicts(sidecar.contexts[opened['conversation_id']], opened['messages'])
         return opened
     if method == 'library.models.list':
         return await sidecar.connections.list_models({'channel': 'dsh_subscription'})
+    if method == 'remote.status':
+        return sidecar.remote_service().status()
+    if method == 'remote.configure':
+        return await sidecar.remote_service().configure(p['mode'], p.get('lan_ip'))
+    if method == 'remote.issue':
+        return sidecar.remote_service().issue()
+    if method == 'remote.revoke':
+        return await sidecar.remote_service().revoke(p['device_id'])
+    if method == 'remote.select':
+        await sidecar.remote_service().select(p.get('conversation_id'), p.get('artwork'), p.get('portraits'))
+        return {'selected': True}
     if method == 'settings.desktop.get':
         return sidecar.desktop_preferences.read().public()
     if method == 'settings.desktop.save':
         return sidecar.desktop_preferences.save(p).public()
+    if method == 'settings.voice.probe_local':
+        await sidecar.voice_session().probe_local()
+        return {'reachable': True}
     if method in ('settings.voice.bind', 'settings.voice.preview'):
         character = sidecar.library.resolve_character(p['character_id'], p.get('timeline_id'))
         character_id, timeline = p['character_id'], character.timeline_id
@@ -91,6 +105,8 @@ async def dispatch(sidecar: 'Sidecar', method, p):
         return await sidecar.voice_session().dispatch(ctx, method, p)
     await sidecar.refresh_route()
     async with sidecar.route_lock:
+        if guard is not None:
+            guard()
         if method == 'conversation.verdict.retry':
             return await sidecar.retry_verdict(ctx, p['turn_id'])
         if method == 'workspace.permission.repair':

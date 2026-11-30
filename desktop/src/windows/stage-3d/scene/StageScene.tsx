@@ -10,6 +10,7 @@ export interface StageSceneProps {
   url: string;
   timeline: string;
   active: boolean;
+  fpsLimit?: 20;
   pauseToken?: string;
   onPaused?: (token: string) => void;
   transparent?: boolean;
@@ -54,6 +55,7 @@ function releaseWorker(worker: Worker) {
   const release = new Promise<void>((resolve, reject) => {
     worker.onmessage = ({ data }: MessageEvent<SceneReply>) => {
       if (data.kind === 'ready') data.snapshot.close();
+      else if (data.kind === 'timing') restoreTimings(data);
       else if (data.kind === 'released') {
         if (data.error) reject(sceneError(data.error));
         else {
@@ -94,7 +96,7 @@ function restoreTimings({ timeOrigin, entries }: Extract<SceneReply, { kind: 'ti
 }
 
 export function StageScene(props: StageSceneProps) {
-  const { active, boneAliases, embodiment, framing, lipSync, motionManifestUrl, pauseToken, pipeline, rig, timeline, transparent = false, url } = props;
+  const { active, boneAliases, embodiment, fpsLimit, framing, lipSync, motionManifestUrl, pauseToken, pipeline, rig, timeline, transparent = false, url } = props;
   const hostRef = useRef<HTMLDivElement>(null);
   const configure = useRef<(() => void) | undefined>(undefined);
   const latest = useRef(props);
@@ -157,6 +159,7 @@ export function StageScene(props: StageSceneProps) {
         const send = (message: SceneCommand, transfer: Transferable[] = []) => sceneWorker.postMessage(message, transfer);
         const getState = (): SceneState => ({
           active: latest.current.active && windowVisible.current,
+          fpsLimit: latest.current.fpsLimit,
           pauseToken: latest.current.pauseToken,
           timeline: latest.current.timeline,
           framing: latest.current.framing,
@@ -284,7 +287,7 @@ export function StageScene(props: StageSceneProps) {
     return dispose;
   }, [url, boneAliases, rig, motionManifestUrl, released, transparent, props.eco]);
 
-  useEffect(() => { configure.current?.(); }, [active, pauseToken, timeline, framing, pipeline, embodiment, lipSync]);
+  useEffect(() => { configure.current?.(); }, [active, fpsLimit, pauseToken, timeline, framing, pipeline, embodiment, lipSync]);
   useEffect(() => {
     if (released && pauseToken) void awaitStageReleased().then(
       () => latest.current.onPaused?.(pauseToken), cause => latest.current.onError(cause),

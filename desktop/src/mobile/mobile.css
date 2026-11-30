@@ -1,0 +1,71 @@
+.shell.easel-shell.remote-shell[data-timeline] {
+  --letter-left: 16px; --letter-right: 16px;
+  display: grid; grid-template: minmax(0, 24vh) minmax(0, 1fr) / minmax(0, 1fr);
+  grid-template-areas: 'easel' 'paper'; min-width: 0; height: 100dvh; overflow: hidden;
+  color: var(--ink); background: var(--paper);
+}
+.remote-shell .letter-paper { overflow: hidden; }
+.shell.remote-shell .letter-topbar { gap: 10px; padding: 0 16px; min-height: 46px; }
+.mobile-letter-title { color: var(--ink-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mobile-top-end { display: flex; gap: 8px; align-items: center; }
+.mobile-menu > summary { width: 28px; height: 32px; display: grid; place-items: center; color: var(--ink-2); cursor: pointer; list-style: none; }
+.mobile-menu > summary::-webkit-details-marker { display: none; }
+.mobile-menu .letter-menu { inset: calc(100% - 1px) 16px auto auto; z-index: 5; }
+.mobile-visually-hidden { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+.mobile-stage { grid-area: easel; position: relative; margin: 0; overflow: hidden; background: var(--paper); }
+.mobile-stage-image { position: absolute; inset: 0; overflow: hidden; mask-size: 100% 100%; mask-repeat: no-repeat; }
+.mobile-stage-image > img { width: 100%; height: 100%; display: block; object-fit: cover; }
+.mobile-stage figcaption { position: absolute; right: 16px; bottom: 22px; padding: 4px 8px; color: var(--ink-2);
+  background: color-mix(in srgb, var(--paper) 90%, transparent); font-size: 11px; }
+.mobile-stage-blank { display: grid; justify-items: center; align-content: center; gap: 7px; height: 100%; color: var(--gold-ink);
+  background: radial-gradient(ellipse at 50% 14%, var(--paper-deep), var(--paper) 73%);
+  font: 600 18px/1.3 var(--font-source-han-serif-sc, serif); }
+.mobile-avatar .avatar-window > img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.mobile-avatar-initial { display: grid; place-items: center; height: 100%; color: var(--gold-ink); }
+
+.remote-shell .chat-scroll { flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; }
+.remote-shell .transcript { --track-top: 20px; --track-gap: 14px; --work-inset: 45px; --track-x: 18px; }
+.remote-shell .message.character { grid-template-columns: 36px minmax(0, 1fr); gap: 9px; }
+.remote-shell .message.character > .message-markdown { font-size: 16px; text-wrap: pretty; }
+.remote-shell .message :is(pre, table), .remote-shell .workbench :is(pre, table) { max-width: 100%; }
+.remote-shell .work-letters, .remote-shell .work-slip, .remote-shell .approval-copy, .remote-shell .workbench-scroll { min-width: 0; overflow-wrap: anywhere; }
+.remote-shell .approval-actions { flex-wrap: wrap; }
+.remote-shell .composer-area { flex: none; position: relative; overflow: visible; margin-block: 0 env(safe-area-inset-bottom, 0px); }
+.shell.remote-shell .composer { grid-template-columns: minmax(0, 1fr); gap: 4px; padding: 8px 10px 6px; }
+.remote-shell .composer textarea { width: 100%; font-size: 16px; padding-inline: 2px; }
+.remote-shell .composer .composer-bottom { grid-column: 1; }
+.remote-shell .composer .permission-picker { padding-block: 0; }
+.remote-shell .composer .work-recipient { grid-column: 1; }
+.remote-shell .composer .voice-caption { position: absolute; clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden; }
+.remote-shell .composer-actions { gap: 5px; }
+.remote-shell .permission-picker { justify-self: start; }
+.remote-shell .composer-bottom > small:empty { display: none; }
+.remote-shell .composer-bottom .composer-actions { margin-inline-start: auto; }
+.remote-shell .voice-key { min-width: 32px; min-height: 32px; }
+.remote-shell .composer-actions .voice-key > span:not(.mobile-visually-hidden) { display: none; }
+.mobile-connection-error { flex: none; max-height: 7em; margin: 0 16px 6px; overflow: auto; overflow-wrap: anywhere; }
+.remote-pet { position: absolute; z-index: 2; right: 19px; bottom: calc(100% - 12px); display: block;
+  border: 0; padding: 0; background: transparent; width: 56px; height: 56px; overflow: hidden; }
+.remote-pet img { width: 60px; max-width: none; height: 90px; position: absolute; left: -2px; bottom: -12px;
+  image-rendering: pixelated; pointer-events: none; }
+@media (prefers-reduced-motion: reduce) { .remote-pet { display: none; } }
+
+.mobile-pairing { margin: 24px 16px; padding: 18px; border: 1px solid var(--line); background: var(--paper-deep); overflow: auto; }
+.mobile-pairing h1 { font: 600 24px/1.25 var(--font-source-han-serif-sc, serif); margin: 7px 0 10px; }
+.mobile-pairing p { color: var(--ink-2); line-height: 1.75; text-wrap: pretty; }
+.mobile-pairing-title { display: flex; align-items: center; gap: 9px; color: var(--gold-ink); font-size: 12px; letter-spacing: .12em; }
+.mobile-pairing form { display: grid; gap: 12px; margin-block: 16px 10px; }
+.mobile-pairing label { display: grid; gap: 5px; }
+.mobile-pairing input { min-width: 0; width: 100%; border: 1px solid var(--line); border-radius: 2px; color: var(--ink);
+  background: var(--paper); padding: 8px; font-size: 16px; }
+.mobile-pairing button { justify-self: start; padding-inline: 15px; min-height: 38px; }
+
+.remote-shell .mobile-workbench { position: fixed; inset: auto 0 0; margin: 0; padding: 0; width: 100%; max-width: 100%;
+  height: 88vh; max-height: 88vh; border: 0; border-top: 1px solid var(--line); color: var(--ink); background: var(--paper); }
+.remote-shell .mobile-workbench::backdrop { background: #12152172; }
+.remote-shell .mobile-workbench[open] { animation: mobile-paper-rise 220ms ease-out; }
+.remote-shell .mobile-workbench .workbench { background: var(--paper); width: 100%; height: 100%; position: static; inset: auto; transform: none; }
+.remote-shell .workbench .workbench-scroll { padding-bottom: max(14px, env(safe-area-inset-bottom)); }
+@keyframes mobile-paper-rise { from { transform: translateY(22px); opacity: .55; } }
+@media (prefers-reduced-motion: reduce) { .remote-shell .mobile-workbench[open] { animation: none; } }

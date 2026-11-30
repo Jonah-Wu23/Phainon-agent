@@ -45,6 +45,16 @@
 .preferences-sheet :is(h3, legend) { margin: 0; font: 650 17px/1.4 var(--font-source-han-serif-sc, serif); }
 .preferences-grid, .preferences-connections-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 22px; align-items: start; }
 .preferences-grid[data-page='connections'] { display: block; }
+.preferences-remote-data dd { overflow-wrap: anywhere; }
+.preferences-pairing { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
+.preferences-pairing img { border: 1px solid var(--line); background: white; }
+.preferences-pairing div, .preferences-remote-devices li > div:first-child { display: grid; gap: 3px; }
+.preferences-pairing strong { font-size: 24px; letter-spacing: .18em; }
+.preferences-remote-devices { list-style: none; margin: 0; padding: 0; }
+.preferences-remote-devices li { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px;
+  border-block-end: 1px solid var(--line); padding: 9px 0; overflow-wrap: anywhere; }
+.preferences-voice-column { display: grid; gap: 22px; min-width: 0; }
+.preferences-fields .preferences-note { overflow-wrap: anywhere; }
 .preferences-studio, .preferences-editor, .preferences-connections { display: grid; gap: 14px; min-width: 0; }
 .preferences-fields, .preferences-sheet .connection-settings fieldset { display: grid; align-content: start; min-width: 0; gap: 10px;
   margin: 0; padding: 14px 15px; border: 1px solid var(--line); border-radius: 0; background: color-mix(in srgb, var(--paper) 75%, var(--paper-deep)); }

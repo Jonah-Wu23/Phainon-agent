@@ -69,7 +69,7 @@ function usePartnerStage() {
   return stage;
 }
 
-function PartnerStage({ assets, session, timeline, paused, pauseToken, powerSaver, url, motionManifestUrl }: StageContext) {
+function PartnerStage({ assets, session, timeline, paused, fpsLimit, pauseToken, powerSaver, url, motionManifestUrl }: StageContext) {
   const signals = useStageSignals(session);
   const [ready, setReady] = useState(false);
   const [renderError, setRenderError] = useState<string>();
@@ -94,7 +94,7 @@ function PartnerStage({ assets, session, timeline, paused, pauseToken, powerSave
   return <>
     {!powerSaver && renderError === undefined ? <StageScene
       {...signals} url={url} timeline={timeline} rig={assets.rig} motionManifestUrl={motionManifestUrl}
-      framing="full" transparent={true} active={!paused} onTouch={touch} pauseToken={pauseToken} onPaused={acknowledgePause}
+      framing="full" transparent={true} active={!paused} fpsLimit={fpsLimit} onTouch={touch} pauseToken={pauseToken} onPaused={acknowledgePause}
       onReady={snapshot => { snapshot.close(); setReady(true); }}
       onError={cause => { console.error('桌面伙伴渲染失败', cause); setRenderError(errorText(cause)); }}
       onProgress={() => setReady(false)}

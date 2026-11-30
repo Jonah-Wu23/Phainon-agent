@@ -1,4 +1,5 @@
 import { ArrowUp, ChevronDown, Shield, Square } from 'lucide-react';
+import type { ReactNode } from 'react';
 import type { PermissionPreset } from '../../shared/protocol';
 import { VoiceControls } from './voice';
 
@@ -22,7 +23,9 @@ interface Props {
   queued: boolean;
   settingsOpen: boolean;
   shortcut?: 'off' | 'F8' | 'F9' | 'F10';
-  choosePermission: (preset: PermissionPreset) => void;
+  choosePermission?: (preset: PermissionPreset) => void;
+  voice?: ReactNode;
+  mobile?: boolean;
   chooseRecipient: (direct: boolean) => void;
   send: () => void;
   cancel: () => void;
@@ -30,12 +33,12 @@ interface Props {
 
 export function LetterComposer({
   conversationId, characterName, draft, setDraft, permission, connected, busy, running,
-  direct, queued, settingsOpen, shortcut, choosePermission, chooseRecipient, send, cancel,
+  direct, queued, settingsOpen, shortcut, choosePermission, voice, mobile, chooseRecipient, send, cancel,
 }: Props) {
   const hasDraft = !!draft.trim();
   const canSend = !!conversationId && connected && !busy.has('send') && !busy.has('run-input') && hasDraft;
   const placeholder = direct ? '补充给古代机械' : conversationId ? '和' + characterName + '说点什么' : '打开项目后开始对话';
-  const cue = queued ? '追发已排队，当前回合结束后执行' : running ? '古代机械正在执行' : 'Enter 发送 · Shift + Enter 换行';
+  const cue = queued ? '追发已排队，当前回合结束后执行' : running ? '古代机械正在执行' : mobile ? '' : 'Enter 发送 · Shift + Enter 换行';
 
   return (
     <form className="composer" data-running={running || undefined} data-has-draft={hasDraft || undefined} onSubmit={event => {
@@ -46,7 +49,7 @@ export function LetterComposer({
         <label className="permission-picker">
           <Shield size={13} aria-hidden="true" />
           <span aria-hidden="true">{PERMISSIONS[permission]}</span>
-          <ChevronDown size={12} aria-hidden="true" />
+          {choosePermission && <><ChevronDown size={12} aria-hidden="true" />
           <select
             aria-label="执行权限"
             value={permission}
@@ -56,7 +59,7 @@ export function LetterComposer({
             {Object.entries(PERMISSIONS).map(([id, label]) => (
               <option key={id} value={id}>{id === 'auto' ? label + ' · EXP' : label}</option>
             ))}
-          </select>
+          </select></>}
         </label>
       ) : null}
       {running ? (
@@ -78,7 +81,7 @@ export function LetterComposer({
         disabled={!conversationId || !connected}
         onChange={event => setDraft(event.target.value)}
         onKeyDown={event => {
-          if (event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing) return;
+          if (mobile || event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing) return;
           event.preventDefault();
           send();
         }}
@@ -87,10 +90,10 @@ export function LetterComposer({
       <div className="composer-bottom">
         <small role="status">{cue}</small>
         <div className="composer-actions">
-          {conversationId ? (
+          {voice ?? (conversationId ? (
             <VoiceControls key={conversationId} conversationId={conversationId} shortcut={shortcut}
               enabled={connected && !busy.has('send') && !settingsOpen} />
-          ) : null}
+          ) : null)}
           {running ? (
             <button type="button" className="button quiet cancel" disabled={!connected || busy.has('cancel')} onClick={cancel}>
               <Square size={13} />停止
