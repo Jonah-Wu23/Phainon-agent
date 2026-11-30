@@ -10,6 +10,8 @@ export interface ToolRecord {
   summary: string;
   category: ToolCategory;
   args?: unknown;
+  operationId?: string;
+  requestedElevation?: boolean;
   output: { stream: 'stdout' | 'stderr'; text: string }[];
   result?: unknown;
   diff?: unknown;
@@ -198,10 +200,11 @@ function updateConversation(current: Conversation, frame: SidecarEvent, historic
     case 'turn.cancelled':
       return setRun(frame.payload.turn_id, { phase: 'cancelled' });
     case 'tool.started': {
-      const { tool_call_id, turn_id, tool_name, category, summary, args } = frame.payload;
+      const { tool_call_id, turn_id, tool_name, category, summary, args, operation_id, requested_elevation } = frame.payload;
       const previous = current.tools[tool_call_id];
       return { ...current, tools: { ...current.tools, [tool_call_id]: {
         id: tool_call_id, turnId: turn_id, name: tool_name, category, summary, args,
+        operationId: operation_id, requestedElevation: requested_elevation,
         output: previous?.output ?? [], startedAt: frame.storage_cursor,
         sandboxInterception: previous?.sandboxInterception,
       } } };
