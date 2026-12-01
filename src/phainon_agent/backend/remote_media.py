@@ -52,9 +52,9 @@ async def artwork(gallery: str, name: str) -> web.Response:
     return web.Response(body=data, content_type='image/jpeg')
 
 
-def _portrait(recipe) -> bytes:
+def _portrait(gallery_dir: str, recipe) -> bytes:
     file, (x, y, scale), *gain = recipe
-    with Image.open(_artwork_file('', file)) as opened:
+    with Image.open(_artwork_file(gallery_dir, file)) as opened:
         image = ImageOps.exif_transpose(opened).convert('RGB')
         width, height = image.size
         length = min(width, height, height * scale)
@@ -68,13 +68,13 @@ def _portrait(recipe) -> bytes:
         return result.getvalue()
 
 
-async def avatar(library, character_id: str, timeline: str, emotion: str, recipe) -> web.Response:
+async def avatar(library, character_id: str, timeline: str, emotion: str, recipe, gallery_dir: str) -> web.Response:
     source = library.stage_assets(character_id, timeline)['avatar']
     entry = source['emotions'].get(emotion, {})
     uri = entry.get('preview_96_url') or entry.get('url') or source['static_url']
     if not uri:
         if character_id == 'phainon' and recipe:
-            return web.Response(body=await asyncio.to_thread(_portrait, recipe), content_type='image/jpeg')
+            return web.Response(body=await asyncio.to_thread(_portrait, gallery_dir, recipe), content_type='image/jpeg')
         raise FileNotFoundError('当前角色没有配置远程头像')
     scope, _, file = unquote(urlsplit(uri).path.lstrip('/')).partition('/')
     if scope != 'characters':

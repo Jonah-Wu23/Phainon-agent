@@ -127,7 +127,7 @@ interface Payloads {
   'delegation.dispatched': { turn_id: string; task_id: string; summary: string; source_turn_id?: string };
   'turn.started': { turn_id: string; task_id: string; model: string; permission_preset: PermissionPreset };
   'assistant.delta': { turn_id: string; delta: string };
-  'tool.started': { turn_id: string; tool_call_id: string; tool_name: string; category: ToolCategory; summary: string; args?: unknown; operation_id?: string; requested_elevation?: boolean };
+  'tool.started': { turn_id: string; tool_call_id: string; tool_name: string; category: ToolCategory; summary: string; args: unknown };
   'tool.output': { turn_id: string; tool_call_id: string; stream: 'stdout' | 'stderr'; chunk: string };
   'tool.completed': { turn_id: string; tool_call_id: string; ok: boolean; error_code?: string; exit_code?: number; diff_summary?: unknown; result?: unknown; raw_error?: unknown };
   'execution.followup.failed': { source_turn_id: string; turn_id?: string; code: string; message: string };

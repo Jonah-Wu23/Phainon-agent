@@ -1,11 +1,18 @@
 import hashlib
 import json
 from datetime import datetime, timedelta, timezone
+from io import BytesIO
 from pathlib import Path
+from uuid import uuid4
 
 import pytest
+from aiohttp.test_utils import TestClient, TestServer
+from PIL import Image
 
+from phainon_agent.backend.connections import ConnectionService
 from phainon_agent.backend.remote_devices import PROFILE_ID, PairingError, RemoteDevices
+from phainon_agent.backend.remote_events import RemoteEventView
+from phainon_agent.backend.sidecar import Sidecar
 from phainon_agent.storage.sqlite import SQLiteStore
 
 
@@ -107,3 +114,73 @@ def test_event_stream_passive_checks_do_not_extend_device_authorization(tmp_path
         record['last_seen_at'] = recent.isoformat()
         store.save_driver_profile(PROFILE_ID, state)
         assert RemoteDevices(store).authorize(token, touch=False) is None
+
+
+def test_remote_diff_keeps_normal_project_files_and_filters_credential_paths(tmp_path):
+    allowed = ['config/settings.json', '.gitignore', '.github/workflows/ci.yml']
+    blocked = ['.env', 'config/.env.local', 'config/worker.pem', '.git/config', 'id_ed25519']
+    with SQLiteStore(tmp_path / 'remote.sqlite3') as store:
+        view = RemoteEventView(ConnectionService(store))
+        files = allowed + blocked
+        completed = view.frame({'event': 'turn.completed', 'payload': {
+            'conversation_id': 'letter', 'changed_files': files,
+        }}, 'letter', tmp_path)
+        assert completed['payload']['changed_files'] == allowed
+        changes = [{'path': path, 'oldText': '前', 'newText': '后'} for path in files]
+        tool = view.frame({'event': 'tool.completed', 'payload': {
+            'conversation_id': 'letter', 'diff_summary': changes,
+        }}, 'letter', tmp_path)
+        assert tool['payload']['diff_summary'] == changes[:len(allowed)]
+
+
+def test_remote_tool_diagnostics_keep_shape_and_redact_credentials(tmp_path, monkeypatch):
+    credential = uuid4().hex
+    monkeypatch.setenv('PHAINON_TEST_API_KEY', credential)
+    hidden = '[凭据已保护]'
+    examples = [
+        ('tool.started', 'args', {'command': f'read {credential}', 'nested': [f'env={credential}']},
+         {'command': f'read {hidden}', 'nested': [f'env={hidden}']}),
+        ('tool.output', 'chunk', f'stdout {credential}\n', f'stdout {hidden}\n'),
+        ('tool.completed', 'result', [f'内容 {credential}', 12], [f'内容 {hidden}', 12]),
+        ('tool.completed', 'raw_error', {'message': f'tool failed: {credential}'},
+         {'message': f'tool failed: {hidden}'}),
+        ('turn.failed', 'raw_error', f'turn failed: {credential}', f'turn failed: {hidden}'),
+    ]
+    with SQLiteStore(tmp_path / 'remote.sqlite3') as store:
+        view = RemoteEventView(ConnectionService(store))
+        for event, field, original, expected in examples:
+            frame = {'event': event, 'payload': {'conversation_id': 'letter', field: original}}
+            assert view.frame(frame, 'letter', tmp_path)['payload'][field] == expected
+            assert view.frame(frame, 'another-letter', tmp_path) is None
+
+
+@pytest.mark.asyncio
+async def test_paired_avatar_uses_custom_gallery_and_request_origin(tmp_path):
+    gallery = tmp_path / 'gallery'
+    gallery.mkdir()
+    Image.new('RGB', (320, 240), (40, 88, 164)).save(gallery / 'portrait.png')
+    with SQLiteStore(tmp_path / 'remote.sqlite3') as store:
+        sidecar = Sidecar(store, lambda _frame: None, tmp_path / 'library')
+        sidecar.desktop_preferences.save({'gallery_dir': str(gallery)})
+        cid = sidecar.open({'project_path': str(tmp_path), 'character_id': 'phainon', 'timeline_id': 'pre34'})[
+            'conversation_id']
+        remote = sidecar.remote_service()
+        await remote.select(cid, None, {'neutral': ['portrait.png', [.5, .5, .85]]})
+        async with TestClient(TestServer(remote._app())) as client:
+            remote._url = str(client.make_url('/')).rstrip('/')
+            code = remote.issue()['pairing']['code']
+            proxy = {'Host': 'letters.example.test', 'X-Forwarded-Proto': 'https',
+                     'Origin': 'https://letters.example.test'}
+            pair = await client.post('/remote/pair', json={'code': code, 'name': '手机'}, headers=proxy)
+            assert pair.status == 200
+            async with client.ws_connect('/remote/events', headers=proxy) as socket:
+                assert (await socket.receive_json(timeout=2))['kind'] == 'ready'
+                assert (await socket.receive_json(timeout=2))['kind'] == 'replay-complete'
+            avatar = await client.get(f'/remote/avatar/neutral?conversation_id={cid}', headers=proxy)
+            assert avatar.status == 200
+            with Image.open(BytesIO(await avatar.read())) as portrait:
+                assert portrait.size == (160, 160)
+                assert all(abs(a - b) < 3 for a, b in zip(portrait.getpixel((80, 80)), (40, 88, 164), strict=True))
+            for origin in ('https://other.example.test', 'http://letters.example.test'):
+                wrong = await client.get('/remote/session', headers={**proxy, 'Origin': origin})
+                assert wrong.status == 403

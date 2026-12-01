@@ -1,7 +1,4 @@
-import hmac
-import json
 import os
-import secrets
 from pathlib import Path
 
 _FIELDS = {
@@ -18,9 +15,10 @@ _FIELDS = {
     'turn.started': ('turn_id', 'task_id', 'model', 'permission_preset'),
     'turn.completed': ('turn_id', 'task_id', 'summary', 'changed_files'),
     'turn.cancelled': ('turn_id', 'task_id'),
-    'turn.failed': ('turn_id', 'task_id', 'error_code'),
-    'tool.started': ('turn_id', 'tool_call_id', 'tool_name', 'category', 'summary'),
-    'tool.completed': ('turn_id', 'tool_call_id', 'ok', 'error_code', 'exit_code'),
+    'turn.failed': ('turn_id', 'task_id', 'error_code', 'raw_error'),
+    'tool.started': ('turn_id', 'tool_call_id', 'tool_name', 'category', 'summary', 'args'),
+    'tool.output': ('turn_id', 'tool_call_id', 'stream', 'chunk'),
+    'tool.completed': ('turn_id', 'tool_call_id', 'ok', 'error_code', 'exit_code', 'result', 'raw_error'),
     'approval.requested': ('approval_id', 'turn_id', 'call_id', 'tool_name', 'summary', 'reason', 'command_or_path'),
     'approval.resolved': ('approval_id', 'turn_id', 'outcome'),
     'permission.changed': ('preset',),
@@ -28,7 +26,7 @@ _FIELDS = {
     'subagent.spawned': ('turn_id', 'subagent_id', 'role', 'task_summary'),
     'subagent.completed': ('turn_id', 'subagent_id', 'ok', 'summary'),
 }
-_PRIVATE_PARTS = {'credentials', 'secrets', 'config', 'appdata', 'id_rsa', 'id_ed25519'}
+_PRIVATE_PARTS = {'.env', '.git', 'id_rsa', 'id_ed25519'}
 _PRIVATE_SUFFIXES = {'.key', '.pem', '.p12', '.pfx', '.kdbx'}
 
 
@@ -40,7 +38,7 @@ def safe_project_path(workspace: Path, value: object) -> str | None:
         return None
     path = candidate.relative_to(workspace)
     if not path.parts or path.suffix.lower() in _PRIVATE_SUFFIXES or any(
-        part.startswith('.') or part.lower() in _PRIVATE_PARTS for part in path.parts
+        part in _PRIVATE_PARTS or part.startswith('.env.') for part in map(str.lower, path.parts)
     ):
         return None
     return path.as_posix()
@@ -62,7 +60,6 @@ def _changes(workspace: Path, value: object) -> list[dict]:
 class RemoteEventView:
     def __init__(self, connections) -> None:
         self.connections = connections
-        self._operation_secret = secrets.token_bytes(32)
         self._env_secrets = tuple(sorted({value for key, value in os.environ.items()
                                          if value and ('API_KEY' in key.upper()
                                                        or key.upper() == 'ANTHROPIC_AUTH_TOKEN')},
@@ -90,12 +87,6 @@ class RemoteEventView:
         if event == 'turn.completed':
             selected['changed_files'] = [path for item in payload.get('changed_files', [])
                                          if (path := safe_project_path(workspace, item))]
-        if event == 'tool.started' and isinstance(args := payload.get('args'), dict):
-            # 保留操作关联，工具参数和授权理由继续留在电脑。
-            operation = {key: value for key, value in args.items() if key not in ('sandbox_permissions', 'justification')}
-            encoded = json.dumps([payload['tool_name'], operation], sort_keys=True, separators=(',', ':')).encode()
-            selected['operation_id'] = hmac.digest(self._operation_secret, encoded, 'sha256').hex()
-            selected['requested_elevation'] = args.get('sandbox_permissions') in ('workspace-write', 'danger-full-access')
         if event == 'tool.completed' and (diff := _changes(workspace, payload.get('diff_summary'))):
             selected['diff_summary'] = diff
         return {**frame, 'payload': self.clean({**selected, 'conversation_id': cid})}

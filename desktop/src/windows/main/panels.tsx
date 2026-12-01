@@ -58,7 +58,6 @@ function FileChanges({ value }: { value: unknown }) {
 }
 
 function operationKey(tool: ToolRecord) {
-  if (tool.operationId) return tool.operationId;
   const { args } = tool;
   if (!args || typeof args !== 'object' || Array.isArray(args)) return;
   // 原生提权重试额外携带授权方式和理由，其余参数必须一致。
@@ -102,9 +101,8 @@ function pendingApprovalTools(tools: ToolRecord[], approvals: Approval[]) {
     if (retry.completedAt !== undefined || retry.startedAt === undefined) continue;
     pending.add(retry.id);
     const args = retry.args;
-    const requestsElevation = retry.requestedElevation ?? (args && typeof args === 'object' && 'sandbox_permissions' in args
-      && (args.sandbox_permissions === 'workspace-write' || args.sandbox_permissions === 'danger-full-access'));
-    if (!requestsElevation) continue;
+    if (!args || typeof args !== 'object' || !('sandbox_permissions' in args)
+      || (args.sandbox_permissions !== 'workspace-write' && args.sandbox_permissions !== 'danger-full-access')) continue;
     const key = operationKey(retry);
     const startedAt = retry.startedAt;
     if (!key) continue;

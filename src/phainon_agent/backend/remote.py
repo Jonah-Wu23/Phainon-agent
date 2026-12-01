@@ -198,8 +198,15 @@ class RemoteService:
             try:
                 # 内网和公网均不接受来自其它页面的凭据请求，包括 WebSocket。
                 origin = request.headers.get('Origin')
-                if origin and origin != self.address:
-                    raise web.HTTPForbidden(text='只接受当前信笺页面的请求')
+                if origin:
+                    scheme = request.scheme
+                    if request.remote in ('127.0.0.1', '::1'):
+                        # 本机反代保留 Host，可转发 TLS 终止前的协议。
+                        forwarded = request.headers.get('X-Forwarded-Proto')
+                        if forwarded in ('http', 'https'):
+                            scheme = forwarded
+                    if origin != f'{scheme}://{request.host}':
+                        raise web.HTTPForbidden(text='只接受当前信笺页面的请求')
                 response = await handler(request)
             except web.HTTPException as exc:
                 response = web.json_response({'code': exc.status, 'message': exc.text}, status=exc.status)
@@ -303,33 +310,25 @@ class RemoteService:
 
         token = request.cookies[_COOKIE]
 
-        async def authorized():
-            if self.address and self.devices.authorize(token, touch=False) == device:
-                return True
-            await ws.close(code=4401, message=b'authorization expired')
-            return False
+        async def watch_authorization():
+            while True:
+                await asyncio.sleep(20)
+                if not self.address or self.devices.authorize(token, touch=False) != device:
+                    await ws.close(code=4401, message=b'authorization expired')
+                    return
 
         async def send():
             await ws.send_json({'kind': 'ready', 'stream_id': events.stream_id,
                                 'conversation_id': cid, 'storage_cursor': cursor})
             last = cursor
             for frame in replay:
-                if not await authorized():
-                    return
                 last = frame['storage_cursor']
                 if view := self.event_view.frame(frame, cid, workspace):
                     await ws.send_str(encode(view))
-            if not await authorized():
-                return
             await ws.send_json({'kind': 'replay-complete', 'stream_id': events.stream_id,
                                 'conversation_id': cid, 'storage_cursor': last})
-            while await authorized():
-                try:
-                    frame = await asyncio.wait_for(queue.get(), 20)
-                except TimeoutError:
-                    continue
-                if not await authorized():
-                    return
+            while True:
+                frame = await queue.get()
                 if frame is None:
                     await ws.close(code=1013, message=b'resync')
                     break
@@ -342,10 +341,9 @@ class RemoteService:
                 elif view := self.event_view.frame(frame, cid, workspace):
                     await ws.send_str(encode(view))
 
-        sender = asyncio.create_task(send())
-        reader = asyncio.create_task(ws.receive())
+        tasks = tuple(asyncio.create_task(coro) for coro in (send(), ws.receive(), watch_authorization()))
         try:
-            done, _ = await asyncio.wait((sender, reader), return_when=asyncio.FIRST_COMPLETED)
+            done, _ = await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
             for task in done:
                 task.result()
         finally:
@@ -353,9 +351,9 @@ class RemoteService:
             sockets.discard(ws)
             if not sockets:
                 self._sockets.pop(device, None)
-            for task in (sender, reader):
+            for task in tasks:
                 task.cancel()
-            await asyncio.gather(sender, reader, return_exceptions=True)
+            await asyncio.gather(*tasks, return_exceptions=True)
             await ws.close()
         return ws
 
@@ -372,12 +370,12 @@ class RemoteService:
         emotion = request.match_info['emotion']
         portraits = self._portraits or {}
         recipe = portraits.get(emotion) or portraits.get('neutral')
-        return await remote_media.avatar(self.sidecar.library, ctx.character_id, ctx.timeline_id, emotion, recipe)
+        gallery_dir = self.sidecar.desktop_preferences.read().gallery_dir
+        return await remote_media.avatar(self.sidecar.library, ctx.character_id, ctx.timeline_id, emotion, recipe, gallery_dir)
 
     async def _message(self, request):
         self._authorize(request)
         data = await request.json()
-        self._authorize(request)
         text = data['text']
         if not isinstance(text, str) or not text.strip() or len(text) > 40_000:
             raise ValueError('请发送 1–40000 个字符的信笺')
@@ -391,7 +389,6 @@ class RemoteService:
             raise web.HTTPNotFound(text='手机端不提供该操作')
         method, keys = _CONTROL[action]
         data = await request.json()
-        self._authorize(request)
         ctx = self._context(data['conversation_id'])
         params = {key: data[key] for key in keys}
         if action == 'approve' and params['outcome'] not in ('allowed-once', 'rejected', 'cancelled'):
@@ -405,7 +402,6 @@ class RemoteService:
         cid = request.query.get('conversation_id')
         self._context(cid)
         text = await remote_media.accept_recording(request, self.sidecar.voice_session().transcribe_remote)
-        self._authorize(request)
         result = await self.sidecar.enqueue(self._context(cid), text, guard=self._guard(request, cid))
         return web.json_response({**result, 'text': self.event_view.clean(text)})
 

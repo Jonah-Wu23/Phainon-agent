@@ -2,13 +2,16 @@ import wave
 from array import array
 from io import BytesIO
 
+import httpx
 import pytest
+from aiohttp import web
+from aiohttp.test_utils import TestServer
 from pydantic import ValidationError
 
 from phainon_agent.backend.desktop_preferences import DesktopPreferenceStore
 from phainon_agent.storage.sqlite import SQLiteStore
 from phainon_agent.voice.contracts import INPUT_RATE, OUTPUT_RATE
-from phainon_agent.voice.local_providers import _speaker_pcm, pcm_wav
+from phainon_agent.voice.local_providers import LocalSpeech, LocalVoiceHTTPError, _speaker_pcm, pcm_wav
 
 
 def test_local_voice_preferences_round_trip(tmp_path):
@@ -45,3 +48,24 @@ def test_wav_wire_format_and_pcm_rate():
         assert parsed.readframes(parsed.getnframes()) == pcm
     assert _speaker_pcm(pcm_wav(pcm, OUTPUT_RATE)) == pcm
     assert len(_speaker_pcm(pcm_wav(pcm, 32000))) == 1200 * 2
+
+
+@pytest.mark.asyncio
+async def test_probe_reaches_voice_services_without_openapi_and_preserves_failures():
+    async def transcription(request):
+        return web.Response(status=405)
+
+    async def unavailable(request):
+        return web.Response(status=503)
+
+    app = web.Application()
+    app.router.add_head('/api/v1/asr', transcription)
+    app.router.add_head('/offline/tts', unavailable)
+    async with TestServer(app) as server:
+        base = str(server.make_url('')).rstrip('/')
+        await LocalSpeech(base, base, 'reference.wav', '').probe()
+        with pytest.raises(LocalVoiceHTTPError, match='GPT-SoVITS HTTP 503') as error:
+            await LocalSpeech(base, base + '/offline', 'reference.wav', '').probe()
+        assert error.value.status_code == 503
+    with pytest.raises(httpx.ConnectError, match='SenseVoice'):
+        await LocalSpeech(base, base, 'reference.wav', '').probe()

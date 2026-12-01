@@ -45,7 +45,6 @@ function App() {
   const [busy, setBusy] = useState(new Set<string>());
   const [draft, setDraft] = useState('');
   const [direct, setDirect] = useState(false);
-  const [queued, setQueued] = useState<string>();
   const [receipt, setReceipt] = useState<{ turnId: string; text: string }>();
   const [showRun, setShowRun] = useState<string>();
   const chat = useRef<HTMLDivElement>(null);
@@ -65,7 +64,7 @@ function App() {
     if (!detail && dialog.current?.open) dialog.current.close();
   }, [detail]);
   useLayoutEffect(() => {
-    setShowRun(undefined); setReceipt(undefined); setQueued(undefined); setDirect(false); setDraft('');
+    setShowRun(undefined); setReceipt(undefined); setDirect(false); setDraft('');
     followChat.current = true;
   }, [id]);
 
@@ -89,14 +88,10 @@ function App() {
     const text = draft.trim();
     if (!id || !ready || !text || busy.has('send')) return;
     void act('send', async () => {
-      if (!activity) await post('message', { text });
-      else if (direct) {
+      if (activity && direct) {
         await post('action/steer', { turn_id: activity.id, text });
         setReceipt({ turnId: activity.id, text });
-      } else {
-        await post('action/followup', { turn_id: activity.id, text });
-        setQueued(activity.id);
-      }
+      } else await post('message', { text });
       followChat.current = true;
       setDraft(current => current.trim() === text ? '' : current);
     });
@@ -138,7 +133,7 @@ function App() {
           <MobilePet conversation={conversation} connected={ready} onApproval={focusApproval} onError={setFailure} />
           <LetterComposer key={id} conversationId={id} characterName="白厄" draft={draft} setDraft={setDraft}
             permission={conversation.permission_preset} connected={ready} busy={busy} running={!!activity}
-            direct={!!activity && direct} queued={!!activity && queued === activity.id} settingsOpen={false} mobile
+            direct={!!activity && direct} queued={false} settingsOpen={false} mobile
             voice={<RemoteVoice key={id} conversationId={conversation.conversation_id} messageId={latest?.message_id}
               disabled={!ready} onError={setFailure} />}
             chooseRecipient={setDirect} send={send}

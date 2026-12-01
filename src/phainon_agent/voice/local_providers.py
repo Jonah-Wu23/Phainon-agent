@@ -111,6 +111,8 @@ class LocalSpeech:
     async def probe(self) -> None:
         async with httpx.AsyncClient(timeout=5, trust_env=False) as client:
             for service, base, route in (('SenseVoice', self._asr, _ASR), ('GPT-SoVITS', self._tts, _TTS)):
-                response = await _request(client, service, 'GET', base + '/openapi.json')
-                if 'post' not in response.json()['paths'].get(route, {}):
-                    raise ValueError(f'{service} 未提供 POST {route}')
+                try:
+                    await _request(client, service, 'HEAD', base + route)
+                except LocalVoiceHTTPError as exc:
+                    if exc.status_code not in (404, 405):
+                        raise
