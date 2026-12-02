@@ -160,6 +160,10 @@ class RemoteService:
         else:
             self.sidecar.events.signal('remote.artwork.changed', {'conversation_id': cid, 'revision': self._revision})
 
+    async def remove_conversation(self, cid: str) -> None:
+        if cid == self._scope:
+            await self.select(None, None)
+
     def _all_sockets(self) -> tuple[web.WebSocketResponse, ...]:
         return tuple(ws for sockets in self._sockets.values() for ws in sockets)
 

@@ -32,6 +32,12 @@ class VoiceSession:
         self._play_lock = asyncio.Lock()
         self._tts: set[str] = set()
 
+    def using_conversation(self, cid: str) -> bool:
+        return cid in (self._ptt_owner, self._vad_owner, self._play_owner)
+
+    def forget_conversation(self, cid: str) -> None:
+        self._tts.discard(cid)
+
     def _local(self) -> LocalSpeech | None:
         if self._preferences is None:
             return None

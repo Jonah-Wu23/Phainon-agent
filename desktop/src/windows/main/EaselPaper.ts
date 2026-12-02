@@ -77,5 +77,10 @@ export function useEaselPaper(onConversationChange: () => void, preference: Ligh
     sweep,
     draft: shown.id ? drafts[shown.id] ?? '' : '',
     setDraft,
+    forgetDraft: (id: string) => setDrafts(values => {
+      const next = { ...values };
+      delete next[id];
+      return next;
+    }),
   };
 }

@@ -88,6 +88,8 @@ async def dispatch(sidecar: 'Sidecar', method, p, *, guard=None):
         return sidecar.library.export_card(p['card_id'], Path(p['path']))
     if method == 'conversation.list':
         return sidecar.store.list_conversations()
+    if method == 'conversation.delete':
+        return await sidecar.delete_conversation(p['conversation_id'])
     if method == 'events.connect':
         return sidecar.events.connect(sidecar.port)
 

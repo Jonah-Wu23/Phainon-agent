@@ -224,7 +224,16 @@
   background: var(--paper); border-inline-end: 1px solid var(--line); animation: open-drawer .23s ease both;
 }
 .session-drawer .recent-list { min-height: 0; overflow: auto; }
-.easel-shell .recent-list button { border: 0; border-bottom: 1px solid var(--line); border-radius: 0; }
+.easel-shell .recent-row { display: grid; grid-template-columns: minmax(0, 1fr) 34px; border-bottom: 1px solid var(--line); }
+.easel-shell .recent-list button { border: 0; border-radius: 0; }
+.easel-shell .recent-list .recent-remove { justify-content: center; color: var(--ink-3); padding: 0; }
+.easel-shell .recent-list .recent-remove:hover:not(:disabled) { color: var(--bad); background: color-mix(in srgb, var(--bad) 9%, var(--paper)); }
+.confirm-dialog[data-danger] { padding: 22px; border-radius: 4px; border-top: 2px solid var(--bad); }
+.confirm-dialog[data-danger] h2 { font: 600 20px var(--font-source-han-serif-sc, serif); margin: 9px 0 12px; }
+.confirm-dialog[data-danger] .dialog-mark { color: var(--bad); background: color-mix(in srgb, var(--bad) 9%, var(--paper)); }
+.delete-conversation-label { margin-bottom: 9px; font-weight: 600; color: var(--ink); }
+.confirm-dialog .confirm-delete { color: var(--bad); border-color: currentColor; background: transparent; }
+.confirm-dialog .confirm-delete:hover { background: color-mix(in srgb, var(--bad) 10%, var(--paper)); }
 @keyframes open-drawer { from { transform: translateX(-100%); } to { transform: translateX(0); } }
 .easel-details { position: absolute; z-index: 4; inset: 0 0 0 auto; width: min(44%, 640px); pointer-events: none; }
 .easel-details > :is(.inspector, .workbench) { height: 100%; pointer-events: auto; box-shadow: -10px 0 23px #14203224; animation: open-details .32s cubic-bezier(.17,.84,.27,1) both; }

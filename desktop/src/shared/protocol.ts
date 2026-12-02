@@ -183,6 +183,7 @@ interface Methods extends LibraryMethods {
   'library.pixel.bind': [{ character_id: string; path: string }, StageAssets];
   'library.pet.bind': [{ character_id: string; path: string }, StageAssets];
   'conversation.list': [Record<string, never>, ConversationRef[]];
+  'conversation.delete': [{ conversation_id: string }, { deleted: true }];
   'conversation.open': [{ project_path: string; timeline_id: TimelineId; character_id: string; conversation_id?: string; model_override?: ModelRoute }, OpenConversation];
   'events.list': [{ conversation_id: string; after?: number }, SidecarEvent[]];
   'conversation.send': [{ conversation_id: string; text: string }, { accepted: boolean }];

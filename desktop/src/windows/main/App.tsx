@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useReducer, useRef, useState } from 'react';
-import type { CSSProperties, ReactNode } from 'react';
+import type { CSSProperties } from 'react';
 import { open } from '@tauri-apps/plugin-dialog';
-import { Check, ChevronDown, CircleAlert, CircuitBoard, Folder, FolderOpen, Plus, Settings2, Shield, X } from 'lucide-react';
+import { Check, ChevronDown, CircleAlert, CircuitBoard, FolderOpen, Plus, Settings2, X } from 'lucide-react';
 import {
   errorText, onSidecarEvent, onSidecarStatus, request, sidecarStatus,
 } from '../../shared/protocol';
@@ -23,33 +23,19 @@ import { StageStatus, useStageAssets } from './stage';
 import { initialState, reducer } from './state';
 import { LetterComposer, PERMISSIONS } from './LetterComposer';
 import { useRemoteSelection } from './RemoteSettings';
+import { ConfirmDialog } from './ConfirmDialog';
+import { RecentConversation } from './RecentConversation';
 
 const TIMELINES: Record<PhainonTimeline, { title: string; era: string }> = {
   pre34: { title: '哀丽秘榭', era: '3.4 前' },
   v36_khaslana: { title: '重逢的黎明', era: '3.4 后' },
 };
-type Confirmation = { kind: 'permission'; preset: 'auto' | 'danger-full-access' } | { kind: 'repair'; diagnostic: WorkspaceDiagnostic };
+type Confirmation = { kind: 'permission'; preset: 'auto' | 'danger-full-access' } | { kind: 'repair'; diagnostic: WorkspaceDiagnostic } | { kind: 'delete'; id: string; label: string };
 const INSPECTORS = { models: '执行模型目录' } as const;
 type Inspector = keyof typeof INSPECTORS;
 
 function projectName(path: string) {
   return path.split(/[/\\]/).filter(Boolean).at(-1) ?? path;
-}
-
-function ConfirmDialog({ title, children, close, confirm }: {
-  title: string; children: ReactNode; close: () => void; confirm: () => void;
-}) {
-  const dialog = useRef<HTMLDialogElement>(null);
-  useEffect(() => { dialog.current?.showModal(); }, []);
-  return <dialog className="confirm-dialog" ref={dialog} onClose={close} aria-labelledby="confirm-title">
-    <div className="dialog-mark"><Shield size={22} /></div>
-    <h2 id="confirm-title">{title}</h2>
-    <div className="dialog-copy">{children}</div>
-    <div className="dialog-actions">
-      <button className="button quiet" onClick={close} autoFocus>返回</button>
-      <button className="button amber" onClick={confirm}>确认</button>
-    </div>
-  </dialog>;
 }
 
 export function App() {
@@ -280,8 +266,21 @@ export function App() {
   }
 
   function acceptConfirmation() {
-    if (!confirmation || !activeId) return;
+    if (!confirmation) return;
     setConfirmation(undefined);
+    if (confirmation.kind === 'delete') {
+      const { id } = confirmation;
+      void act('project', async () => {
+        await request('conversation.delete', { conversation_id: id });
+        setRecent(rows => rows?.filter(row => row.conversation_id !== id));
+        dispatch({ type: 'delete', conversationId: id });
+        paper.forgetDraft(id);
+        setDetailRun(current => current?.conversationId === id ? undefined : current);
+        if (id === activeId) { setSideMenu(undefined); paper.select({ timeline: activeTimeline }); }
+      });
+      return;
+    }
+    if (!activeId) return;
     if (confirmation.kind === 'permission') { applyPermission(confirmation.preset); return; }
     const { diagnostic_id } = confirmation.diagnostic;
     void act(diagnostic_id, async () => {
@@ -290,8 +289,6 @@ export function App() {
       setRepaired(old => new Set(old).add(diagnostic_id));
     });
   }
-
-
   const boundModel = conversation?.engine_session?.model ?? conversation?.model_override;
   function openRunDetails(turnId: string) {
     if (!activeId) return;
@@ -328,14 +325,14 @@ export function App() {
     window.addEventListener('keydown', onShortcut);
     return () => window.removeEventListener('keydown', onShortcut);
   }, []);
-
   const recentRows = (recent ?? []).map(row => {
     const preview = state.conversations[row.conversation_id]?.messages.find(message => message.role === 'user' && message.text.trim())?.text.trim().slice(0, 24);
     const name = row.timeline_id === 'default' ? nameOf(row) : TIMELINES[row.timeline_id].title;
-    return <button key={row.conversation_id} aria-current={row.conversation_id === activeId ? 'page' : undefined}
-      title={[row.project_path, name, preview].filter(Boolean).join(' · ')} disabled={!isConnected || busy.has('project')} onClick={() => reopen(row)}>
-      <Folder size={14} /><span>{projectName(row.project_path)}<small>{name}{preview ? ' · ' + preview : ''}</small></span>
-    </button>;
+    const cached = state.conversations[row.conversation_id];
+    return <RecentConversation key={row.conversation_id} path={row.project_path} project={projectName(row.project_path)}
+      name={name} preview={preview} active={row.conversation_id === activeId} disabled={!isConnected || busy.has('project')}
+      running={!!cached?.characterStream || Object.values(cached?.runs ?? {}).some(run => run.phase === 'running')}
+      open={() => reopen(row)} remove={label => setConfirmation({ kind: 'delete', id: row.conversation_id, label })} />;
   });
   const settingsTrigger = useRef<HTMLButtonElement>(null);
   function openPreferences(page: SettingsPageId = 'studio') {
@@ -490,9 +487,10 @@ export function App() {
       connected={isConnected} connectionError={connectionError} desktop={desktop} partnerLocation={partnerLocation} close={closePreferences}
       canStart={isConnected && !busy.has('project')} onCard={startCard} onTimeline={timeline => { closePreferences(); switchTimeline(timeline); }}
       onAssets={() => setAssetsRevision(revision => revision + 1)} onConnections={() => setModelChoice(null)} /> : null}
-    {confirmation ? <ConfirmDialog title={confirmation.kind === 'repair' ? '修复工作区权限' : PERMISSIONS[confirmation.preset]}
-      close={() => setConfirmation(undefined)} confirm={acceptConfirmation}>
-      {confirmation.kind === 'repair' ? <><p>确认后，当前 Windows 账户将获得下列目录及其继承权限的文件和子目录的完全控制权。随后仅重试此前失败的那一次工具调用。</p><code>{confirmation.diagnostic.project_path}</code></>
+    {confirmation ? <ConfirmDialog title={confirmation.kind === 'delete' ? '删除这段对话？' : confirmation.kind === 'repair' ? '修复工作区权限' : PERMISSIONS[confirmation.preset]}
+      close={() => setConfirmation(undefined)} confirm={acceptConfirmation} danger={confirmation.kind === 'delete'}>
+      {confirmation.kind === 'delete' ? <><p className="delete-conversation-label">{confirmation.label}</p><p>这段对话的聊天记录、执行记录和由它产生的记忆会一起删除。本地项目文件夹会保留。</p></>
+        : confirmation.kind === 'repair' ? <><p>确认后，当前 Windows 账户将获得下列目录及其继承权限的文件和子目录的完全控制权。随后仅重试此前失败的那一次工具调用。</p><code>{confirmation.diagnostic.project_path}</code></>
         : confirmation.preset === 'auto' ? <p>实验模式：DSH 会逐项审查工具调用，通过的操作将在完整访问权限下执行，需要人工裁决的操作会显示审批条。</p>
         : <p>DSH 工具将拥有完整文件访问权限。请确认这个会话需要这档权限。</p>}
     </ConfirmDialog> : null}

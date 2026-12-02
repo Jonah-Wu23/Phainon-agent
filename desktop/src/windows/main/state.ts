@@ -74,6 +74,7 @@ export const initialState: State = { status: null, stream: null, sequence: -1, c
 export type Action =
   | { type: 'status'; status: SidecarStatus }
   | { type: 'open'; conversation: OpenConversation }
+  | { type: 'delete'; conversationId: string }
   | { type: 'history-start'; conversationId: string }
   | { type: 'history'; conversationId: string; frames: SidecarEvent[] }
   | { type: 'history'; conversationId: string; error: string }
@@ -310,6 +311,11 @@ export function reducer(state: State, action: Action): State {
       return { ...state, conversations: { ...state.conversations, [incoming.conversation_id]: {
         ...emptyConversation(incoming), ...existing, ...incoming, pendingHistory: [],
       } } };
+    }
+    case 'delete': {
+      const conversations = { ...state.conversations };
+      delete conversations[action.conversationId];
+      return { ...state, conversations };
     }
     case 'history-start': {
       const current = state.conversations[action.conversationId];

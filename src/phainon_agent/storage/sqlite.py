@@ -199,6 +199,14 @@ class SQLiteStore:
     def list_conversations(self) -> list[Document]:
         return self._list("SELECT data FROM conversations ORDER BY rowid")
 
+    def delete_conversation(self, conversation_id: str) -> bool:
+        args = (conversation_id,)
+        with self._db:
+            self._db.execute('DELETE FROM memories WHERE source_conversation_id = ?', args)
+            for table in ('messages', 'tasks', 'events', 'usage_turns', 'conversation_usage'):
+                self._db.execute(f'DELETE FROM {table} WHERE conversation_id = ?', args)
+            return self._db.execute('DELETE FROM conversations WHERE id = ?', args).rowcount == 1
+
     def append_message(self, conversation_id: str, data: Document) -> int:
         return self._append("messages", conversation_id, data)
 

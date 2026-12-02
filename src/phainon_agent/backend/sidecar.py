@@ -124,6 +124,20 @@ class Sidecar:
         return {**self.store.get_conversation(cid), 'event_stream_id': self.events.stream_id,
                 'messages': self.store.list_messages(cid)}
 
+    async def delete_conversation(self, cid):
+        if cid in self.tasks or cid in self.repairing or (self.voice and self.voice.using_conversation(cid)):
+            raise ValueError('请等当前对话的执行、权限修复或语音活动结束后再删除。')
+        if not self.store.delete_conversation(cid):
+            raise ValueError('这段对话已不存在。')
+        self.contexts.pop(cid, None)
+        self.engines.pop(cid, None)
+        self.diagnostics = {key: value for key, value in self.diagnostics.items() if value[0] != cid}
+        if self.voice:
+            self.voice.forget_conversation(cid)
+        if self.remote:
+            await self.remote.remove_conversation(cid)
+        return {'deleted': True}
+
     async def emit(self, ctx, event, payload):
         cid = ctx.conversation_id
         payload = {**payload, 'conversation_id': cid}

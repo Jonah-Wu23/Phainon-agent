@@ -48,6 +48,7 @@ async fn sidecar_request(
     match method.as_str() {
         "conversation.open"
         | "conversation.list"
+        | "conversation.delete"
         | "conversation.send"
         | "interaction.3d.touch"
         | "conversation.verdict.retry"
