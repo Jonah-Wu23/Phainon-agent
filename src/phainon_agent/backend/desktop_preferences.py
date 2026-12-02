@@ -1,10 +1,21 @@
 import os
+from pathlib import Path
 from typing import Literal
 from urllib.parse import urlsplit
 
-from pydantic import BaseModel, ConfigDict, Field, SecretStr, field_validator, model_validator
+from pydantic import (
+    BaseModel, ConfigDict, Field, PrivateAttr, SecretStr, ValidationError, field_validator,
+    model_validator,
+)
 
+from phainon_agent.backend.windows_credentials import protect_key, recover_key
 from phainon_agent.storage.sqlite import SQLiteStore
+from phainon_agent.voice.dashscope import parse_dashscope_base_url, resolve_dashscope_endpoint
+
+_PROFILE_ID = 'application.desktop'
+_KEY_REF = 'dashscope_api_key'
+_KEY_SCOPE = f'{_PROFILE_ID}:{_KEY_REF}'
+_PHAINON_TIMELINES = ('pre34', 'v36_khaslana')
 
 
 class DesktopPreferences(BaseModel):
@@ -24,6 +35,9 @@ class DesktopPreferences(BaseModel):
     voice_reference_audio: str = ''
     voice_reference_text: str = ''
     voices: dict[str, SecretStr] = Field(default_factory=dict)
+    dashscope_base_url: str = ''
+    dashscope_api_key: SecretStr | None = Field(default=None, exclude=True, repr=False)
+    _bundled_phainon_voice_path: Path | None = PrivateAttr(default=None)
 
     @field_validator('theme', mode='before')
     @classmethod
@@ -59,6 +73,12 @@ class DesktopPreferences(BaseModel):
             raise ValueError('语音服务地址需要不带凭据、查询参数或片段的 HTTP(S) URL')
         return value.strip().rstrip('/')
 
+    @field_validator('dashscope_base_url')
+    @classmethod
+    def dashscope_endpoint(cls, value: str) -> str:
+        value = value.strip()
+        return parse_dashscope_base_url(value).base_url if value else ''
+
     @model_validator(mode='after')
     def local_reference(self) -> 'DesktopPreferences':
         if self.voice_provider == 'local' and not self.voice_reference_audio.strip():
@@ -70,43 +90,113 @@ class DesktopPreferences(BaseModel):
         return selected.get_secret_value() if selected else None
 
     def public(self) -> dict:
+        bundled_voice = self._bundled_phainon_voice_path
         return {
             **self.model_dump(exclude={'voices'}),
             'voices_set': list(self.voices),
             'voice_available': True,
-            'voice_key_set': bool(os.getenv('DASHSCOPE_API_KEY')),
+            'dashscope_api_key_set': bool(self.dashscope_api_key),
+            'voice_key_set': bool(self.dashscope_api_key or os.getenv('DASHSCOPE_API_KEY')),
+            'voice_base_url_set': bool(self.dashscope_base_url) or _env_endpoint_available(),
             'default_voice_set': bool(os.getenv('PHAINON_VOICE_ID')),
+            'bundled_phainon_voice_available': bundled_voice is not None and bundled_voice.is_file(),
         }
 
 
-class DesktopPreferenceStore:
-    _id = 'application.desktop'
+def _env_endpoint_available() -> bool:
+    try:
+        resolve_dashscope_endpoint()
+    except ValueError:
+        return False
+    return True
 
-    def __init__(self, store: SQLiteStore) -> None:
+
+def _stored_key(credentials: dict[str, bytes]) -> SecretStr | None:
+    return SecretStr(recover_key(credentials[_KEY_REF], _KEY_SCOPE)) if _KEY_REF in credentials else None
+
+
+class DesktopPreferenceStore:
+    def __init__(self, store: SQLiteStore, *, bundled_root: Path | None = None) -> None:
         self._store = store
+        self.bundled_phainon_voice_path = (
+            bundled_root / 'characters/phainon/voice/phainon_concat.wav'
+            if bundled_root is not None else None
+        )
+
+    def _validate(self, data: dict, key: SecretStr | None) -> DesktopPreferences:
+        try:
+            preferences = DesktopPreferences.model_validate({**data, _KEY_REF: key})
+        except ValidationError as exc:
+            # 保留验证类型和提示，避免异常回显提交的字段名或内容。
+            errors = exc.errors(include_input=False, include_url=False)
+            for error in errors:
+                if error['loc']:
+                    field = error['loc'][0]
+                    error['loc'] = (field if field in DesktopPreferences.model_fields else '未知字段',)
+            raise ValidationError.from_exception_data(
+                'DesktopPreferences', errors, hide_input=True,
+            ) from None
+        preferences._bundled_phainon_voice_path = self.bundled_phainon_voice_path
+        return preferences
+
+    def _snapshot(self) -> tuple[DesktopPreferences, dict[str, bytes]]:
+        data, credentials = self._store.get_connection_profile(_PROFILE_ID) or ({}, {})
+        return self._validate(data, _stored_key(credentials)), credentials
 
     def read(self) -> DesktopPreferences:
-        return DesktopPreferences.model_validate(self._store.get_driver_profile(self._id) or {})
+        return self._snapshot()[0]
 
     def save(self, patch: dict) -> DesktopPreferences:
         if 'voices' in patch:
             raise ValueError('请使用音色设置保存角色音色')
-        current = self.read()
-        return self._save(DesktopPreferences.model_validate({**current.model_dump(), **patch}))
+        values = dict(patch)
+        key = values.pop(_KEY_REF, '')
+        clear = values.pop('clear_dashscope_api_key', False)
+        if not isinstance(key, str) or not isinstance(clear, bool):
+            raise ValueError('语音 API 密钥需要字符串，清除选项需要布尔值')
+        current, credentials = self._snapshot()
+        key = key.strip()
+        api_key = current.dashscope_api_key
+        if clear:
+            api_key = None
+            credentials.pop(_KEY_REF, None)
+        elif key:
+            api_key = SecretStr(key)
+        preferences = self._validate({**current.model_dump(), **values}, api_key)
+        if key and not clear:
+            credentials[_KEY_REF] = protect_key(key, _KEY_SCOPE)
+        return self._save(preferences, credentials)
 
-    def set_voice(self, character_id: str, timeline_id: str, value: str) -> DesktopPreferences:
-        current = self.read()
+    def set_voice(
+        self, character_id: str, timeline_id: str, value: str, *, apply_both_timelines: bool = False,
+    ) -> DesktopPreferences:
+        current, credentials = self._snapshot()
         voices = dict(current.voices)
-        key = f'{character_id}:{timeline_id}'
-        if value := value.strip():
-            voices[key] = SecretStr(value)
-        else:
-            voices.pop(key, None)
-        return self._save(current.model_copy(update={'voices': voices}))
+        timelines = (timeline_id,)
+        if apply_both_timelines and character_id == 'phainon' and timeline_id in _PHAINON_TIMELINES:
+            timelines = _PHAINON_TIMELINES
+        value = value.strip()
+        for timeline in timelines:
+            binding = f'{character_id}:{timeline}'
+            if value:
+                voices[binding] = SecretStr(value)
+            else:
+                voices.pop(binding, None)
+        return self._save(current.model_copy(update={'voices': voices}), credentials)
 
-    def _save(self, preferences: DesktopPreferences) -> DesktopPreferences:
-        self._store.save_driver_profile(self._id, {
+    def _save(
+        self, preferences: DesktopPreferences, credentials: dict[str, bytes],
+    ) -> DesktopPreferences:
+        self._store.save_connection_profile(_PROFILE_ID, {
             **preferences.model_dump(exclude={'voices'}),
-            'voices': {key: value.get_secret_value() for key, value in preferences.voices.items()},
-        })
+            'voices': {name: voice.get_secret_value() for name, voice in preferences.voices.items()},
+        }, credentials)
         return preferences
+
+    def redact_error(self, message: str) -> str:
+        _, credentials = self._store.get_connection_profile(_PROFILE_ID) or ({}, {})
+        stored = _stored_key(credentials)
+        secrets = {stored.get_secret_value() if stored else '', os.getenv('DASHSCOPE_API_KEY') or ''}
+        for secret in sorted(secrets - {''}, key=len, reverse=True):
+            message = message.replace(secret, '[凭据已保护]')
+        return message

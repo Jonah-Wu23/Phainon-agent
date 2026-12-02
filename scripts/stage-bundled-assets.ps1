@@ -1,7 +1,8 @@
 #Requires -Version 7.0
 param([Parameter(Mandatory)][string]$BackdropsDir,
       [Parameter(Mandatory)][string]$PhainonAssetsDir,
-      [switch]$AllBackdrops)
+      [switch]$AllBackdrops,
+      [string]$PhainonVoiceSample = 'E:/AI/HSR Partner Harness/assets/reference_voices/白厄/phainon_concat.wav')
 
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot -Parent
@@ -108,6 +109,16 @@ if (Test-Path -LiteralPath $avatar) {
         Add-Asset $file "characters/phainon/$name" ($images + '.json')
     }
 }
+$voice = Get-PlainItem $PhainonVoiceSample
+Add-Asset $voice 'characters/phainon/voice/phainon_concat.wav' '.wav'
+$stream = [IO.File]::OpenRead($voice.FullName)
+try {
+    $header = [byte[]]::new(12)
+    if ($stream.Read($header, 0, 12) -ne 12 -or [Text.Encoding]::ASCII.GetString($header, 0, 4) -cne 'RIFF' -or
+        [Text.Encoding]::ASCII.GetString($header, 8, 4) -cne 'WAVE') {
+        throw "白厄参考语音的 RIFF/WAVE 文件头无效：$($voice.Name)"
+    }
+} finally { $stream.Dispose() }
 $null = Get-PlainItem (Split-Path $destination -Parent)
 if (Test-Path -LiteralPath $destination) {
     $old = Get-PlainItem $destination
@@ -121,4 +132,4 @@ foreach ($entry in $entries) {
     New-Item -ItemType Directory -Path (Split-Path $target -Parent) -Force | Out-Null
     Copy-Item -LiteralPath $entry.Source -Destination $target
 }
-Write-Host "已暂存 $($entries.Count) 个官图、3D、动作和头像文件。"
+Write-Host "已暂存 $($entries.Count) 个官图、3D、动作、头像和参考语音文件。"

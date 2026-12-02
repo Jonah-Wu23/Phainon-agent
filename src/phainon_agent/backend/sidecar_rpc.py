@@ -30,13 +30,37 @@ async def dispatch(sidecar: 'Sidecar', method, p, *, guard=None):
     if method == 'settings.desktop.get':
         return sidecar.desktop_preferences.read().public()
     if method == 'settings.desktop.save':
-        return sidecar.desktop_preferences.save(p).public()
+        saved = sidecar.desktop_preferences.save(p)
+        if sidecar.voice is not None:
+            sidecar.voice.invalidate_cloud()
+        return saved.public()
+    if method == 'settings.voice.probe_cloud':
+        await sidecar.voice_session().cloud().probe()
+        return {'reachable': True}
     if method == 'settings.voice.probe_local':
         await sidecar.voice_session().probe_local()
         return {'reachable': True}
-    if method in ('settings.voice.bind', 'settings.voice.preview'):
+    if method in ('settings.voice.bind', 'settings.voice.preview', 'settings.voice.enroll'):
         character = sidecar.library.resolve_character(p['character_id'], p.get('timeline_id'))
         character_id, timeline = p['character_id'], character.timeline_id
+        if method == 'settings.voice.enroll':
+            if p['source'] == 'bundled_phainon':
+                if character_id != 'phainon':
+                    raise ValueError('内置白厄样本仅可用于白厄。')
+                path = sidecar.desktop_preferences.bundled_phainon_voice_path
+                if path is None or not path.is_file():
+                    raise FileNotFoundError('未找到内置白厄参考音频 phainon_concat.wav。')
+            elif p['source'] == 'file':
+                if not p.get('path'):
+                    raise ValueError('请选择 WAV 格式参考音频')
+                path = Path(p['path'])
+            else:
+                raise ValueError('请选择内置白厄样本或本地 WAV 音频。')
+            voice_id = await sidecar.voice_session().cloud().enroll(path)
+            saved = sidecar.desktop_preferences.set_voice(
+                character_id, timeline, voice_id, apply_both_timelines=p.get('apply_both_timelines', True),
+            )
+            return {'preferences': saved.public(), 'voice_id': voice_id}
         if method == 'settings.voice.bind':
             return sidecar.desktop_preferences.set_voice(character_id, timeline, p['voice']).public()
         await sidecar.voice_session().preview(character_id, timeline)

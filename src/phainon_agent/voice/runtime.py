@@ -3,7 +3,6 @@ import os
 from collections import deque
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import aclosing, suppress
-from functools import cache
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -47,16 +46,16 @@ class VoiceRuntime:
     def from_env(
         cls, *, voice_id: str | None = None, vad_model_path: Path | str | None = None,
         input_device: int | str | None = None, select_local: Callable[[], SpeechProvider | None] | None = None,
+        select_cloud: Callable[[], SpeechProvider] | None = None,
     ) -> 'VoiceRuntime':
-        @cache
-        def cloud() -> SpeechProvider:
+        def env_cloud() -> SpeechProvider:
             from .dashscope import DashScopeSpeech
 
             return DashScopeSpeech.from_env()
 
         def speech() -> SpeechProvider:
             local = select_local() if select_local is not None else None
-            return local if local is not None else cloud()
+            return local if local is not None else (select_cloud or env_cloud)()
 
         path = vad_model_path or os.getenv('PHAINON_VAD_MODEL_PATH')
         if path is None:

@@ -31,7 +31,7 @@ class Sidecar:
         self.contexts = {}
         self.diagnostics = {}
         self.connections = ConnectionService(store)
-        self.desktop_preferences = DesktopPreferenceStore(store)
+        self.desktop_preferences = DesktopPreferenceStore(store, bundled_root=self.library.bundled_root)
         self.engines = {}
         self.route_pending = False
         self.route_lock = asyncio.Lock()
@@ -39,7 +39,10 @@ class Sidecar:
         self.engine = None
         self.voice = None
         self.remote = None
-        self.turn_tasks = SidecarTasks(self.emit, self.connections.redact_error, self.refresh_route)
+        self.turn_tasks = SidecarTasks(self.emit, self.redact_error, self.refresh_route)
+
+    def redact_error(self, message: str) -> str:
+        return self.desktop_preferences.redact_error(self.connections.redact_error(message))
 
     @property
     def tasks(self):
@@ -138,8 +141,8 @@ class Sidecar:
     async def emit(self, ctx, event, payload):
         cid = ctx.conversation_id
         payload = {**payload, 'conversation_id': cid}
-        if event in ('execution.followup.failed', 'conversation.failed', 'character.verdict.failed') and 'message' in payload:
-            payload['message'] = self.connections.redact_error(payload['message'])
+        if event in ('execution.followup.failed', 'conversation.failed', 'character.verdict.failed', 'voice.failed') and 'message' in payload:
+            payload['message'] = self.redact_error(payload['message'])
         frame = self.events.persist(cid, event, payload)
         if frame is None:
             return
@@ -313,7 +316,7 @@ class Sidecar:
                     message = str(exc)
                     if isinstance(exc, DshProcessError):
                         message = '\n'.join((message, f'returncode={exc.returncode}', *exc.stderr))
-                    self.output({'id':rid,'error':{'code':type(exc).__name__,'message':self.connections.redact_error(message)}})
+                    self.output({'id':rid,'error':{'code':type(exc).__name__,'message':self.redact_error(message)}})
         finally:
             if self.remote:
                 await self.remote.close()

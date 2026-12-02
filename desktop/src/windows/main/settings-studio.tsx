@@ -1,66 +1,21 @@
 import { open, save } from '@tauri-apps/plugin-dialog';
-import { Box, Download, Eye, EyeOff, ImagePlus, Palette, Plus, Shirt, Upload } from 'lucide-react';
+import { Box, Download, ImagePlus, Palette, Plus, Shirt, Upload } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { errorText, request } from '../../shared/protocol';
-import type { DesktopPreferences, Embodiment, StageAssets, TimelineId } from '../../shared/protocol';
+import type { Embodiment, StageAssets, TimelineId } from '../../shared/protocol';
 import { assetUrl } from './avatar-paint';
 import type { CardSummary } from './library';
 import { TIMELINE_TITLES } from './settings-state';
+import type { DesktopState, StudioRole } from './settings-state';
+import { VoiceBinding } from './voice-settings';
 import { AvatarCrop, avatarFileContent } from './settings-avatar-crop';
 import type { AvatarCropBox } from './settings-avatar-crop';
 
 const EMOTIONS: Record<Embodiment['emotion'], string> = {
   neutral: '平静', happy: '高兴', gentle: '温柔', focused: '专注', surprised: '惊讶', sad: '难过', worried: '担心',
 };
-export type StudioRole = { id: string; timeline: TimelineId };
-
-export function VoiceBinding({ role, preferences, onSaved, active }: {
-  role: StudioRole; preferences?: DesktopPreferences; onSaved: (value: DesktopPreferences) => void; active: boolean;
-}) {
-  const [voice, setVoice] = useState('');
-  const [showVoice, setShowVoice] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const [notice, setNotice] = useState<{ text: string; error?: boolean }>();
-  const params = { character_id: role.id, timeline_id: role.timeline };
-  const bound = preferences?.voices_set.includes(role.id + ':' + role.timeline);
-  async function act(action: () => Promise<string>) {
-    setBusy(true); setNotice(undefined);
-    try { setNotice({ text: await action() }); }
-    catch (cause) { setNotice({ text: errorText(cause), error: true }); }
-    finally { setBusy(false); }
-  }
-  function bind(value: string) {
-    return act(async () => {
-      onSaved(await request('settings.voice.bind', { ...params, voice: value }));
-      setVoice(''); setShowVoice(false);
-      return value ? '角色音色已保存。' : '已恢复应用默认音色。';
-    });
-  }
-  if (preferences?.voice_provider === 'local') return null;
-  return <fieldset className="preferences-fields" disabled={!active || busy || !preferences}>
-    <legend>角色音色</legend>
-    <p>{bound ? '已绑定专属音色。' : preferences?.default_voice_set ? '使用应用默认音色。' : '尚未绑定音色。'}先在 DashScope 完成音色复刻，再绑定得到的 ID。</p>
-    <div className="preferences-voice-id">
-      <label>已有音色 ID<input type={showVoice ? 'text' : 'password'} value={voice} autoComplete="new-password"
-        placeholder="输入待绑定的音色 ID" onChange={event => setVoice(event.target.value)} /></label>
-      <button type="button" className="button quiet" aria-label={showVoice ? '隐藏音色 ID' : '显示音色 ID'}
-        title={showVoice ? '隐藏音色 ID' : '显示音色 ID'} onClick={() => setShowVoice(value => !value)}>
-        {showVoice ? <EyeOff size={16} aria-hidden="true" /> : <Eye size={16} aria-hidden="true" />}
-      </button>
-    </div>
-    <div className="preferences-actions">
-      <button className="button primary" disabled={!voice.trim()} onClick={() => void bind(voice)}>绑定音色</button>
-      {bound ? <button className="button quiet" onClick={() => void bind('')}>恢复默认音色</button> : null}
-      <button className="button quiet" disabled={!preferences?.voice_available || !preferences.voice_key_set || (!bound && !preferences.default_voice_set)} onClick={() => void act(async () => {
-        await request('settings.voice.preview', params); return '试听已播放。';
-      })}>{busy ? '正在处理…' : '试听已保存的音色'}</button>
-    </div>
-    {notice ? <p role={notice.error ? 'alert' : 'status'}>{notice.text}</p> : null}
-  </fieldset>;
-}
-
-export function StudioPage({ current, preferences, onSaved, connected, canStart, onStart, onTimeline, onAssets }: {
-  current: StudioRole; preferences?: DesktopPreferences; onSaved: (value: DesktopPreferences) => void;
+export function StudioPage({ current, desktop, connected, canStart, onStart, onTimeline, onAssets }: {
+  current: StudioRole; desktop: DesktopState;
   connected: boolean; canStart: boolean; onStart: (card: CardSummary) => void;
   onTimeline: (timeline: Exclude<TimelineId, 'default'>) => void; onAssets: () => void;
 }) {
@@ -137,7 +92,7 @@ export function StudioPage({ current, preferences, onSaved, connected, canStart,
         {selected.has_png ? <button className="button quiet" disabled={busy} onClick={() => void exportCard(selected, 'png')}><Download size={14} />导出 PNG</button> : null}
       </div> : null}
       <RoleAssets key={role.id + ':' + role.timeline} role={role} active={connected} onAssets={onAssets} />
-      <VoiceBinding key={'voice:' + role.id + ':' + role.timeline} role={role} preferences={preferences} onSaved={onSaved} active={connected} />
+      <VoiceBinding key={'voice:' + role.id + ':' + role.timeline} role={role} desktop={desktop} active={connected} />
     </section>
   </>;
 }

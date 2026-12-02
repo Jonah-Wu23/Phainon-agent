@@ -5,7 +5,8 @@ param(
     [string]$SidecarPython = $Python,
     [string]$BackdropsDir = 'E:/Photo/白厄/官图',
     [string]$PhainonAssetsDir = (Join-Path $env:LOCALAPPDATA 'PhainonAgent/characters/phainon'),
-    [switch]$AllBackdrops
+    [switch]$AllBackdrops,
+    [string]$PhainonVoiceSample = 'E:/AI/HSR Partner Harness/assets/reference_voices/白厄/phainon_concat.wav'
 )
 
 $ErrorActionPreference = 'Stop'
@@ -111,6 +112,11 @@ function Assert-FrozenResources {
     }
 }
 
+if (!$CheckOnly) {
+    $BackdropsDir = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($BackdropsDir)
+    $PhainonAssetsDir = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($PhainonAssetsDir)
+    $PhainonVoiceSample = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($PhainonVoiceSample)
+}
 Push-Location -LiteralPath $root
 $oldTemp = $env:TEMP
 $oldTmp = $env:TMP
@@ -131,7 +137,18 @@ try {
 
     Assert-CleanMain
     $commit = git rev-parse HEAD
-    & (Join-Path $PSScriptRoot 'stage-bundled-assets.ps1') -BackdropsDir $BackdropsDir -PhainonAssetsDir $PhainonAssetsDir -AllBackdrops:$AllBackdrops
+    $stageArgs = @{
+        BackdropsDir = $BackdropsDir; PhainonAssetsDir = $PhainonAssetsDir
+        PhainonVoiceSample = $PhainonVoiceSample; AllBackdrops = $AllBackdrops
+    }
+    & (Join-Path $PSScriptRoot 'stage-bundled-assets.ps1') @stageArgs
+    $voiceResource = 'assets/characters/phainon/voice/phainon_concat.wav'
+    $voiceDir = Join-Path $root 'desktop/src-tauri/resources/bundled-assets/characters/phainon/voice'
+    $voiceFiles = @(Get-BundleFiles $voiceDir)
+    if ($voiceFiles.Count -ne 1 -or $voiceFiles[0].Name -cne 'phainon_concat.wav' -or
+        $voiceFiles[0].Directory.FullName -ne (Get-Item -LiteralPath $voiceDir).FullName -or $voiceFiles[0].Length -eq 0) {
+        throw "安装资源须包含且只包含白厄参考语音：$voiceResource"
+    }
     $output = 'desktop/src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis'
     $record = Join-Path $output 'release-manifest.json'
     if (Test-Path -LiteralPath $record) { Copy-Item -LiteralPath $record -Destination (Join-Path $output 'release-manifest.prev.json') -Force }
@@ -148,6 +165,7 @@ try {
     $release = [ordered]@{
         version = $version; commit = $commit; path = [IO.Path]::GetRelativePath($root, $installer.FullName).Replace('\', '/')
         bytes = $installer.Length; sha256 = (Get-FileHash -LiteralPath $installer.FullName).Hash.ToLowerInvariant()
+        voiceSample = $voiceResource
     }
     $release | ConvertTo-Json | Set-Content -LiteralPath $record -Encoding utf8
     $release | ConvertTo-Json

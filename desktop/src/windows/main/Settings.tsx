@@ -1,6 +1,6 @@
 import { open } from '@tauri-apps/plugin-dialog';
 import { ArrowLeft, Cable, Film, Images, Mic, Palette, ScanLine, Settings2, Smartphone } from 'lucide-react';
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { errorText, request } from '../../shared/protocol';
 import type { PhainonTimeline, PreferencePatch, TimelineId } from '../../shared/protocol';
 import { artworkUrl, decodeArtwork, frameCrop, listPaintings, NARROW_BLEED, NARROW_FADE } from './EaselArtwork';
@@ -9,9 +9,10 @@ import { paintEdge } from './EaselEdge';
 import { ConnectionSettingsPanel } from './connections';
 import type { CardSummary } from './library';
 import { inspectGallery } from './settings-state';
-import type { useDesktopPreferences } from './settings-state';
+import type { DesktopState, StudioRole } from './settings-state';
 import type { PartnerLocation } from '../stage-3d/easel/useStagePartner';
-import { StudioPage, VoiceBinding, type StudioRole } from './settings-studio';
+import { StudioPage } from './settings-studio';
+import { VoiceBinding, VoiceSecretInput } from './voice-settings';
 import { RemoteSettings } from './RemoteSettings';
 import './settings.css';
 
@@ -24,7 +25,6 @@ const PAGES = {
   stage: { title: '舞台', icon: Film, lead: '调整画架用电、信纸光色和界面动效。' },
 } as const;
 export type SettingsPageId = keyof typeof PAGES;
-type DesktopState = ReturnType<typeof useDesktopPreferences>;
 
 export function SettingsView({ firstPage, timeline, characterId, connected, connectionError, desktop, partnerLocation, close, canStart,
   onCard, onTimeline, onAssets, onConnections }: {
@@ -61,7 +61,7 @@ export function SettingsView({ firstPage, timeline, characterId, connected, conn
           {!connected && connectionError ? <p role="alert" className="preferences-service-error">{connectionError}</p> : null}
           {desktop.error ? <p role="alert" className="preferences-service-error">{desktop.error} <button className="button quiet" onClick={desktop.retry}>重试读取设置</button></p> : null}
           <div className="preferences-grid" data-page={page}>
-            {page === 'studio' ? <StudioPage current={role} preferences={desktop.settings} onSaved={desktop.setSettings}
+            {page === 'studio' ? <StudioPage current={role} desktop={desktop}
               connected={connected} canStart={canStart} onStart={onCard} onTimeline={onTimeline} onAssets={onAssets} /> : null}
             {page === 'gallery' ? <GalleryPage desktop={desktop} /> : null}
             {page === 'connections' ? connected ? <ConnectionSettingsPanel onSaved={onConnections} footer={connectionFooter} /> : <p>连接 Sidecar 后读取本机设置。</p> : null}
@@ -184,12 +184,24 @@ function GalleryPage({ desktop }: { desktop: DesktopState }) {
 function VoicePage({ desktop, role, connected }: { desktop: DesktopState; role: StudioRole; connected: boolean }) {
   const { busy, act, save, status } = usePreferenceAction(desktop);
   const [draft, setDraft] = useState<PreferencePatch>({});
+  const [apiKey, setApiKey] = useState('');
+  const [showKey, setShowKey] = useState(false);
+  const baseUrlHint = useId();
   const settings = desktop.settings;
   const voice = { ...settings, ...draft };
-  const dirty = Object.keys(draft).length > 0;
   const local = voice.voice_provider === 'local';
+  const newKey = local ? '' : apiKey.trim();
+  const dirty = Object.keys(draft).length > 0 || !!newKey;
   const change = (patch: PreferencePatch) => setDraft(previous => ({ ...previous, ...patch }));
-  const ready = connected && !busy && !!settings;
+  const ready = connected && !busy && !desktop.voiceEnrollment.busy && !!settings;
+
+  function resetKeyInput() {
+    setApiKey(''); setShowKey(false);
+  }
+  async function saveVoice() {
+    await desktop.save(newKey ? { ...draft, dashscope_api_key: newKey } : draft);
+    setDraft({}); resetKeyInput();
+  }
   return <>
     <fieldset className="preferences-fields" disabled={!ready}>
       <legend>识别与合成</legend>
@@ -208,11 +220,29 @@ function VoicePage({ desktop, role, connected }: { desktop: DesktopState; role: 
           return undefined;
         })}>选择音频</button><p>填写合成服务能读取的路径。</p></div>
         <label>参考提示文本<input value={voice.voice_reference_text ?? ''} onChange={event => change({ voice_reference_text: event.target.value })} /></label>
-      </> : <p>{settings?.voice_key_set ? '本机已配置 DashScope 凭据。' : '本机未配置 DashScope 凭据。'}</p>}
+      </> : <>
+        <VoiceSecretInput label="DASHSCOPE_API_KEY" value={apiKey} shown={showKey} onChange={setApiKey}
+          placeholder={settings?.dashscope_api_key_set ? '已保存，留空保持不变' : '输入百炼 API Key'}
+          onToggle={() => setShowKey(value => !value)} />
+        <div className="preferences-actions">
+          <p>{settings?.dashscope_api_key_set ? '本机已保存 API Key。' : settings?.voice_key_set ? '当前使用环境变量中的 API Key。' : '本机未配置 API Key。'}</p>
+          {settings?.dashscope_api_key_set ? <button type="button" className="button quiet" onClick={() => void act(async () => {
+            await desktop.save({ clear_dashscope_api_key: true }); resetKeyInput(); return '已清除保存的 API Key。';
+          })}>清除密钥</button> : null}
+        </div>
+        <label>DASHSCOPE_BASE_URL<input type="url" value={voice.dashscope_base_url ?? ''} aria-describedby={baseUrlHint}
+          placeholder="https://llm-xxxxxxxx.cn-beijing.maas.aliyuncs.com/api/v1"
+          onChange={event => change({ dashscope_base_url: event.target.value })} /></label>
+        <p id={baseUrlHint}>在百炼控制台复制工作空间接口地址，自动识别工作空间与地域</p>
+      </>}
       <div className="preferences-actions">
         <button type="button" className="button primary" disabled={!dirty || (local && !voice.voice_reference_audio?.trim())} onClick={() => void act(async () => {
-          await desktop.save(draft); setDraft({}); return '语音后端已保存，从下一次录音或朗读生效。';
+          await saveVoice(); return '语音后端已保存，从下一次录音或朗读生效。';
         })}>保存语音设置</button>
+        {!local ? <button type="button" className="button quiet" onClick={() => void act(async () => {
+          if (dirty) await saveVoice();
+          await request('settings.voice.probe_cloud', {}); return '百炼语音服务可以连接。';
+        })}>检测连通</button> : null}
         {local && <><button type="button" className="button quiet" disabled={dirty} onClick={() => void act(async () => {
           await request('settings.voice.probe_local', {}); return '两项本地语音接口均可连接。';
         })}>检测连接</button><button type="button" className="button quiet" disabled={dirty} onClick={() => void act(async () => {
@@ -231,7 +261,7 @@ function VoicePage({ desktop, role, connected }: { desktop: DesktopState; role: 
           <option value="0.3">高</option><option value="0.45">标准</option><option value="0.65">低</option>
         </select></label><p>重新开启自动聆听后使用新灵敏度。</p>
       </fieldset>
-      {!local && <VoiceBinding role={role} preferences={settings} onSaved={desktop.setSettings} active={connected} />}
+      {!local && <VoiceBinding key={role.id + ':' + role.timeline} role={role} desktop={desktop} active={ready} />}
     </div>
   </>;
 }

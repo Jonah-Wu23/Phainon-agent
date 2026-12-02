@@ -105,10 +105,10 @@ impl Bridge {
             write_frame(input, &id, method, params)?;
             relay.pending.insert(id.clone(), send);
         }
-        let deadline = if method == "workspace.permission.repair" {
-            300
-        } else {
-            45
+        let deadline = match method {
+            "workspace.permission.repair" => 300,
+            "settings.voice.enroll" => 120,
+            _ => 45,
         };
         match tokio::time::timeout(Duration::from_secs(deadline), receive).await {
             Ok(result) => result.unwrap_or_else(|_| Err(disconnected())),

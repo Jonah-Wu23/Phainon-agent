@@ -10,7 +10,9 @@ from phainon_agent.characters.phainon_loader import load_ancient_machine_prompt,
 
 
 def check_bundle() -> None:
-    from phainon_agent.voice import dashscope, devices
+    import dashscope
+
+    from phainon_agent.voice import devices
     from phainon_agent.voice.vad import SileroVad
 
     if not getattr(sys, "frozen", False):
@@ -32,7 +34,7 @@ def check_bundle() -> None:
     SileroVad(Path(voice.joinpath("silero_vad_v5.onnx")))
     print(json.dumps({
         "character_resources": "ok", "dsh_manifest": "ok", "desktop_sdk_on_disk": "ok",
-        "silero_cpu": "ok", "sounddevice": devices.__name__, "dashscope": dashscope.__name__,
+        "silero_cpu": "ok", "sounddevice": devices.__name__, "dashscope": dashscope.__version__,
     }))
 
 

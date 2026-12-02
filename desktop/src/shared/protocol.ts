@@ -49,12 +49,16 @@ export interface DesktopPreferences {
   motion: 'system' | 'reduce' | 'full'; ptt_key: 'off' | 'F8' | 'F9' | 'F10'; vad_threshold: number;
   voice_provider: 'dashscope' | 'local'; sensevoice_url: string; gpt_sovits_url: string;
   voice_reference_audio: string; voice_reference_text: string;
-  voices_set: string[]; voice_available: boolean; voice_key_set: boolean; default_voice_set: boolean;
+  dashscope_base_url: string; dashscope_api_key_set: boolean; voice_key_set: boolean; voice_base_url_set: boolean;
+  voices_set: string[]; voice_available: boolean; default_voice_set: boolean; bundled_phainon_voice_available: boolean;
 }
 export type PreferencePatch = Partial<Pick<DesktopPreferences,
   'gallery_dir' | 'backdrops' | 'power_saver' | 'partner_active_during_work' | 'theme' | 'motion' | 'ptt_key' | 'vad_threshold'
-  | 'voice_provider' | 'sensevoice_url' | 'gpt_sovits_url' | 'voice_reference_audio' | 'voice_reference_text'>>;
+  | 'voice_provider' | 'sensevoice_url' | 'gpt_sovits_url' | 'voice_reference_audio' | 'voice_reference_text'
+  | 'dashscope_base_url'>> & { dashscope_api_key?: string; clear_dashscope_api_key?: boolean };
 type StageRequest = { character_id: string; timeline_id?: TimelineId };
+export type VoiceEnrollmentSource = { source: 'bundled_phainon'; path?: never } | { source: 'file'; path: string };
+type VoiceEnrollmentRequest = Required<StageRequest> & VoiceEnrollmentSource & { apply_both_timelines?: boolean };
 type ScopedAssetUrl = `phainon-asset://localhost/${'characters' | 'bundled' | 'backdrops'}/${string}`;
 interface StageOutfit {
   outfit_id: string;
@@ -168,6 +172,8 @@ interface Methods extends LibraryMethods {
   'settings.voice.bind': [Required<StageRequest> & { voice: string }, DesktopPreferences];
   'settings.voice.preview': [Required<StageRequest>, { played: true }];
   'settings.voice.probe_local': [Record<string, never>, { reachable: true }];
+  'settings.voice.probe_cloud': [Record<string, never>, { reachable: true }];
+  'settings.voice.enroll': [VoiceEnrollmentRequest, { preferences: DesktopPreferences; voice_id: string }];
   'settings.connections.get': [Record<string, never>, ConnectionSettings];
   'settings.connections.save': [{ dsh_exe?: string; share_dialogue?: boolean; dialogue?: ProfilePatch; execution?: ProfilePatch }, ConnectionSettings & { effective_after_active_turn: boolean }];
   'settings.connections.models': [Probe, ModelRoute[]];

@@ -69,6 +69,8 @@ async fn sidecar_request(
         | "settings.voice.bind"
         | "settings.voice.preview"
         | "settings.voice.probe_local"
+        | "settings.voice.probe_cloud"
+        | "settings.voice.enroll"
         | "remote.status"
         | "remote.configure"
         | "remote.issue"

@@ -11,6 +11,7 @@ from phainon_agent.voice.runtime import cancel_task
 if TYPE_CHECKING:
     from phainon_agent.backend.desktop_preferences import DesktopPreferences
     from phainon_agent.core.orchestrator import ConversationContext
+    from phainon_agent.voice.dashscope import DashScopeSpeech
 
 Emit = Callable[['ConversationContext', str, dict[str, Any]], Awaitable[None]]
 Send = Callable[['ConversationContext', str], Awaitable[Any]]
@@ -24,6 +25,7 @@ class VoiceSession:
         self._emit = emit
         self._send = send
         self._runtime: VoiceRuntime | None = None
+        self._cloud_client: DashScopeSpeech | None = None
         self._ptt_owner: str | None = None
         self._vad_owner: str | None = None
         self._vad_task: asyncio.Task | None = None
@@ -47,6 +49,21 @@ class VoiceSession:
         return LocalSpeech(settings.sensevoice_url, settings.gpt_sovits_url,
                            settings.voice_reference_audio.strip(), settings.voice_reference_text.strip())
 
+    def invalidate_cloud(self) -> None:
+        self._cloud_client = None
+
+    def cloud(self) -> 'DashScopeSpeech':
+        if self._cloud_client is None:
+            from phainon_agent.voice.dashscope import DashScopeSpeech
+
+            settings = self._preferences() if self._preferences else None
+            key = settings.dashscope_api_key if settings else None
+            self._cloud_client = DashScopeSpeech.from_env(
+                api_key=key.get_secret_value() if key else None,
+                base_url=settings.dashscope_base_url or None if settings else None,
+            )
+        return self._cloud_client
+
     async def probe_local(self) -> None:
         if (local := self._local()) is None:
             raise ValueError('请先保存本地离线语音设置')
@@ -54,7 +71,7 @@ class VoiceSession:
 
     def _voice(self) -> VoiceRuntime:
         if self._runtime is None:
-            self._runtime = VoiceRuntime.from_env(select_local=self._local)
+            self._runtime = VoiceRuntime.from_env(select_local=self._local, select_cloud=self.cloud)
         return self._runtime
 
     async def _input(self, ctx: 'ConversationContext', state: str) -> None:
