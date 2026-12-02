@@ -29,7 +29,9 @@ export function PermissionStamp({ permission, running, disabled, choose }: {
   useEffect(() => { if (running || disabled || !choose) setOpen(false); }, [running, disabled, choose]);
   const Icon = running ? Lock : icons[permission];
   const label = <><Icon size={13} aria-hidden="true" />{PERMISSIONS[permission]}{permission === 'auto' && <span className="permission-exp">EXP</span>}</>;
-  return <div className="permission-stamp" ref={root} data-danger={!running && permission === 'danger-full-access' || undefined}>
+  return <div className="permission-stamp" ref={root} data-danger={!running && permission === 'danger-full-access' || undefined} onKeyDown={event => {
+    if (open && event.key === 'Escape') { event.preventDefault(); setOpen(false); trigger.current?.focus(); }
+  }}>
     {choose && !running ? <button ref={trigger} type="button" className="permission-trigger" disabled={disabled}
       aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)} onKeyDown={event => {
         if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
@@ -41,7 +43,6 @@ export function PermissionStamp({ permission, running, disabled, choose }: {
       }}>{label}<ChevronUp size={11} aria-hidden="true" /></button>
       : <span className="permission-trigger" title={running ? '执行中不能切换，这一轮结束后可改' : undefined}>{label}</span>}
     {open && <div className="permission-menu" role="menu" aria-label="执行权限" onKeyDown={event => {
-      if (event.key === 'Escape') { event.preventDefault(); setOpen(false); trigger.current?.focus(); return; }
       if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return;
       event.preventDefault();
       const items = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>('[role=menuitemradio]'));
