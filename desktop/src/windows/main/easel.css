@@ -152,10 +152,8 @@
 .easel-shell .composer:not(:has(.permission-picker)) { grid-template-columns: minmax(0, 1fr) max-content; }
 .easel-shell .composer textarea { display: block; resize: none; min-width: 0; min-height: 26px; max-height: 120px; field-sizing: content; padding: 2px 3px; caret-color: var(--accent); font-size: 13px; }
 .easel-shell .composer-bottom { min-width: 0; }
-.easel-shell .composer-bottom small { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 .easel-shell .composer[data-running] { grid-template-columns: max-content minmax(0, 1fr); }
 .easel-shell .composer[data-running] .composer-bottom { grid-column: 1 / -1; }
-.easel-shell .composer[data-running] .composer-bottom small { position: static; width: auto; height: auto; max-width: 100%; clip-path: none; }
 .easel-shell .permission-picker { position: relative; min-width: 0; gap: 5px; padding: 4px 2px; color: var(--ink-2); font-size: 11px; }
 .easel-shell .permission-picker select { position: absolute; inset: 0; width: 100%; opacity: 0; }
 .easel-shell .permission-picker:has(select:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
