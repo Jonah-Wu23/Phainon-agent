@@ -6,7 +6,6 @@ from dataclasses import asdict
 from pathlib import Path
 from uuid import uuid4
 
-from aiohttp import web
 from filelock import FileLock, Timeout
 
 from phainon_agent.backend.connections import ConnectionService
@@ -31,8 +30,6 @@ class Sidecar:
         self.events = SidecarEvents(store, output)
         self.contexts = {}
         self.diagnostics = {}
-        self.runner = None
-        self.port = None
         self.connections = ConnectionService(store)
         self.desktop_preferences = DesktopPreferenceStore(store)
         self.engines = {}
@@ -301,13 +298,6 @@ class Sidecar:
         self.turn_tasks.start(ctx, turn_id, engine.followup, turn_id, text, history=self.history(ctx))
 
     async def run(self):
-        app = web.Application()
-        app.router.add_get('/events', self.events.websocket)
-        self.runner = web.AppRunner(app,access_log=None,shutdown_timeout=1)
-        await self.runner.setup()
-        site = web.TCPSite(self.runner,'127.0.0.1',0)
-        await site.start()
-        self.port = self.runner.addresses[0][1]
         try:
             while line := await asyncio.to_thread(sys.stdin.buffer.readline):
                 rid = None
@@ -333,7 +323,6 @@ class Sidecar:
             if self.engine:
                 await self.engine.aclose()
             await self.connections.aclose()
-            await self.runner.cleanup()
             self.store.close()
 
 

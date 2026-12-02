@@ -25,8 +25,7 @@ class OpenAICompatibleDialogueModel:
 
     @staticmethod
     def _load_settings(env_file: Path | None) -> tuple[str, str, str]:
-        keys = ('BASE_URL', 'API_KEY', 'MODEL')
-        prefixes = ('PHAINON_DIALOGUE_', 'PAIR_HARNESS_DIALOGUE_')
+        names = ('PHAINON_DIALOGUE_BASE_URL', 'PHAINON_DIALOGUE_API_KEY', 'PHAINON_DIALOGUE_MODEL')
         configured_path = os.getenv('PHAINON_DIALOGUE_ENV_FILE')
         if env_file is None:
             if configured_path:
@@ -34,12 +33,10 @@ class OpenAICompatibleDialogueModel:
             elif Path('.env').is_file():
                 env_file = Path('.env')
         values = dotenv_values(env_file.resolve(strict=True), interpolate=False, encoding='utf-8-sig') if env_file else {}
-        for prefix in prefixes:
-            names = [prefix + key for key in keys]
-            settings = [os.environ.get(name, values.get(name)) for name in names]
-            if any(settings):
-                base_url, api_key, model = settings
-                return base_url or '', api_key or '', model or ''
+        settings = [os.environ.get(name, values.get(name)) for name in names]
+        if any(settings):
+            base_url, api_key, model = settings
+            return base_url or '', api_key or '', model or ''
         raise ValueError('角色对话需要配置 PHAINON_DIALOGUE_BASE_URL 与 PHAINON_DIALOGUE_MODEL')
 
     def _connect(self) -> httpx.AsyncClient:

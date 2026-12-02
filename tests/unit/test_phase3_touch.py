@@ -5,11 +5,15 @@ from pathlib import Path
 import pytest
 
 from phainon_agent.backend.sidecar import Sidecar
+from phainon_agent.core import orchestrator
 from phainon_agent.storage.sqlite import SQLiteStore
 
 
 @pytest.mark.asyncio
-async def test_touch_counts_follow_gestures_and_replay_after_reopen(tmp_path: Path):
+async def test_touch_counts_follow_gestures_and_replay_after_reopen(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+):
+    monkeypatch.setattr(orchestrator, '_TOUCH_WINDOW', 0.5)
     database = tmp_path / 'touch.sqlite3'
     published = []
     with SQLiteStore(database) as store:
@@ -34,7 +38,7 @@ async def test_touch_counts_follow_gestures_and_replay_after_reopen(tmp_path: Pa
                 second = await dispatch('interaction.3d.touch', {
                     **request, 'timestamp': int(datetime.now(UTC).timestamp() * 1000),
                 })
-                await asyncio.sleep(2.9)
+                await asyncio.sleep(0.2)
                 third = await dispatch('interaction.3d.touch', {
                     **request, 'timestamp': datetime.now(UTC).isoformat(),
                 })
@@ -42,7 +46,8 @@ async def test_touch_counts_follow_gestures_and_replay_after_reopen(tmp_path: Pa
                 assert third == {**first, 'count': 3}
                 assert len(app.tasks[cid]) == 1
 
-                await asyncio.sleep(0.2)
+                # 越过首次触摸的截止时间，并留在按第三次触摸重算的窗口内。
+                await asyncio.sleep(0.4)
                 fourth = await dispatch('interaction.3d.touch', {
                     **request, 'timestamp': datetime.now(UTC).isoformat(),
                 })
@@ -70,7 +75,10 @@ async def test_touch_counts_follow_gestures_and_replay_after_reopen(tmp_path: Pa
 
 
 @pytest.mark.asyncio
-async def test_unconfigured_touch_is_accepted_and_failure_identifies_record(tmp_path: Path):
+async def test_unconfigured_touch_is_accepted_and_failure_identifies_record(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+):
+    monkeypatch.setattr(orchestrator, '_TOUCH_WINDOW', 0.05)
     published = []
     with SQLiteStore(tmp_path / 'touch.sqlite3') as store:
         app = Sidecar(store, published.append, tmp_path)

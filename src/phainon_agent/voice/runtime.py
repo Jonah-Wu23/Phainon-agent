@@ -44,7 +44,6 @@ class VoiceRuntime:
         self._playback_active = False
 
     @classmethod
-    @classmethod
     def from_env(
         cls, *, voice_id: str | None = None, vad_model_path: Path | str | None = None,
         input_device: int | str | None = None, select_local: Callable[[], SpeechProvider | None] | None = None,

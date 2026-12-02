@@ -1,10 +1,6 @@
-import asyncio
 import json
-import secrets
 from datetime import UTC, datetime
 from uuid import uuid4
-
-from aiohttp import web
 
 
 def encode(message):
@@ -17,7 +13,6 @@ class SidecarEvents:
         self.output = output
         self.stream_id = uuid4().hex
         self.sequence = 0
-        self.tickets = set()
         self.listeners = set()
 
     def persist(self, cid, event, payload):
@@ -70,33 +65,3 @@ class SidecarEvents:
                 queue.put_nowait(None)
             else:
                 queue.put_nowait(frame)
-
-    def connect(self, port):
-        ticket = secrets.token_urlsafe(32)
-        self.tickets.add(ticket)
-        return {'url': f'ws://127.0.0.1:{port}/events', 'ticket': ticket}
-
-    async def websocket(self, request):
-        ws = web.WebSocketResponse(heartbeat=20)
-        await ws.prepare(request)
-        ticket = await ws.receive_str(timeout=5)
-        if ticket not in self.tickets:
-            await ws.close(code=1008)
-            return ws
-        self.tickets.remove(ticket)
-        queue = asyncio.Queue()
-        self.listeners.add(queue)
-
-        async def publish():
-            while True:
-                await ws.send_str(encode(await queue.get()))
-
-        sender = asyncio.create_task(publish())
-        try:
-            async for _ in ws:
-                break
-        finally:
-            self.listeners.remove(queue)
-            sender.cancel()
-            await asyncio.gather(sender, return_exceptions=True)
-        return ws

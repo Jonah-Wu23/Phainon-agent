@@ -8,7 +8,7 @@ import type { Frame } from './EaselArtwork';
 import { paintEdge } from './EaselEdge';
 import { ConnectionSettingsPanel } from './connections';
 import type { CardSummary } from './library';
-import { inspectGallery, TIMELINE_TITLES } from './settings-state';
+import { inspectGallery } from './settings-state';
 import type { useDesktopPreferences } from './settings-state';
 import type { PartnerLocation } from '../stage-3d/easel/useStagePartner';
 import { StudioPage, VoiceBinding, type StudioRole } from './settings-studio';
@@ -17,7 +17,7 @@ import './settings.css';
 
 const PAGES = {
   studio: { title: '画室', icon: Palette, lead: '为白厄与导入角色整理服装、音色和表情。' },
-  gallery: { title: '素材', icon: Images, lead: '整理本地官图，为两段时间线挑选舞台背景。' },
+  gallery: { title: '素材', icon: Images, lead: '扫描本地官图库，查看图片能否正常读取。' },
   connections: { title: '连接', icon: Cable, lead: '为角色对话和古代机械分别选择模型与连接。' },
   voice: { title: '声音', icon: Mic, lead: '调整听写、朗读与录音按键。' },
   remote: { title: '远程', icon: Smartphone, lead: '查看手机能否连接这台电脑上的白厄。' },
@@ -142,7 +142,7 @@ function usePreferenceAction(desktop: DesktopState) {
 }
 
 function GalleryPage({ desktop }: { desktop: DesktopState }) {
-  const { act, busy, save, status } = usePreferenceAction(desktop);
+  const { act, busy, status } = usePreferenceAction(desktop);
   const [scan, setScan] = useState<{ directory: string; images: string[]; failures: [string, string][] }>();
   const settings = desktop.settings;
   async function scanImages() {
@@ -177,19 +177,6 @@ function GalleryPage({ desktop }: { desktop: DesktopState }) {
       {busy ? <p role="status">正在处理图库…</p> : null}{status}
       {scan ? <><p>{scan.images.length} 张可用图片 · {scan.failures.length} 个文件无法读取或解码</p>{scan.failures.length ?
         <details><summary>查看读取失败的文件</summary><ul className="preferences-failures">{scan.failures.map(([file, error]) => <li key={file}><strong>{file}</strong><small>{error}</small></li>)}</ul></details> : null}</> : null}
-    </fieldset>
-    <fieldset className="preferences-fields" disabled={!settings || busy}>
-      <legend>3D 舞台背景</legend>
-      <p>从通过扫描的图片中选择。3D 舞台启用后读取这些背景。</p>
-      {Object.entries(TIMELINE_TITLES).map(([key, title]) => {
-        const timeline = key as PhainonTimeline;
-        const selected = settings?.backdrops[timeline] ?? '';
-        const images = scan?.images ?? [];
-        return <label key={timeline}>{title}<select value={selected} onChange={event => void save({ backdrops: { ...settings?.backdrops, [timeline]: event.target.value } })}>
-          <option value="">默认背景</option>{selected && !images.includes(selected) ? <option>{selected}</option> : null}
-          {images.map(file => <option key={file}>{file}</option>)}
-        </select></label>;
-      })}
     </fieldset>
   </>;
 }

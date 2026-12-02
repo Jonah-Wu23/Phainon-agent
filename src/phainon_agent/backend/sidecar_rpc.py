@@ -90,8 +90,6 @@ async def dispatch(sidecar: 'Sidecar', method, p, *, guard=None):
         return sidecar.store.list_conversations()
     if method == 'conversation.delete':
         return await sidecar.delete_conversation(p['conversation_id'])
-    if method == 'events.connect':
-        return sidecar.events.connect(sidecar.port)
 
     cid = p['conversation_id']
     ctx = sidecar.contexts[cid]

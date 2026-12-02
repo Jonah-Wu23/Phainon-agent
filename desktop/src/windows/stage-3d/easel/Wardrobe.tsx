@@ -5,7 +5,7 @@ import type { StageAssets } from '../../../shared/protocol';
 import { assetUrl } from '../../main/avatar-paint';
 import type { PreviewJob, PreviewReply } from './outfit-preview.worker';
 
-const OUTFIT_NAMES: Record<string, string> = { pre34: '白厄 · 常服', v36_khaslana: '卡厄斯兰那', 'luotianyi-v4': '洛天依' };
+const OUTFIT_NAMES: Record<string, string> = { pre34: '白厄 · 常服', v36_khaslana: '卡厄斯兰那' };
 const previews = new Map<string, PreviewReply>();
 
 interface Props {

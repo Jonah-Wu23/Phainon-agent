@@ -226,7 +226,7 @@ flowchart TD
 
 ### 1. 模块
 
-像素工坊整块替换 [Workshop.tsx](../../desktop/src/windows/main/Workshop.tsx) 的 SVG 占位，代码放在 `desktop/src/windows/stage-pixel/`，单文件不超过 500 行：
+主窗画架通过 [PixelStage.tsx](../../desktop/src/windows/stage-pixel/PixelStage.tsx) 挂载像素工坊。工坊代码放在 `desktop/src/windows/stage-pixel/`，单文件不超过 500 行：
 
 | 文件 | 职责 |
 | --- | --- |

@@ -234,7 +234,7 @@ function RoleAssets({ role, active, onAssets }: { role: StudioRole; active: bool
       {outfitPreview ? <img className="preferences-outfit" alt="默认服装缩略图" src={assetUrl(outfitPreview)} /> : null}
       <div className="preferences-actions"><button className="button quiet" onClick={() => void outfit(true)}><Upload size={14} />导入 PMX 目录</button>
         <button className="button quiet" onClick={() => void outfit(false)}>导入模型或 ZIP</button></div>
-      <p>导入时校验贴图并生成骨骼说明；运行 3D 舞台需 Phase 3 支持。</p>
+      <p>导入时会校验贴图并生成骨骼说明。回到对话后，可从画签切换舞台。</p>
     </fieldset>
     <fieldset className="preferences-fields" disabled={busy || !active}>
       <legend><Box size={15} />像素形象</legend><p>像素包：{assets?.pixel ? '可用' : '尚未配置'} · 宠物包：{assets?.composer_pet ? '可用' : '尚未配置'}</p>

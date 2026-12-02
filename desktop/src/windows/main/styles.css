@@ -28,7 +28,6 @@ p, h1, h2, h3 { margin: 0; }
   overflow: hidden;
 }
 .top-actions { justify-self: end; display: flex; align-items: center; gap: 14px; }
-.permission-picker select { border: 0; background: transparent; outline-offset: 2px; color: var(--text-secondary); font-size: 12px; }
 .connection { display: flex; align-items: center; gap: 6px; font-size: 11px; color: var(--muted); white-space: nowrap; }
 .children-work p > span { width: 7px; height: 7px; border-radius: 50%; background: var(--muted); flex: none; }
 .children-work p > span[data-state='ok'] { background: var(--success); }
@@ -55,7 +54,6 @@ p, h1, h2, h3 { margin: 0; }
 .bound-model, .model-scope { color: var(--text-secondary); font-size: 12px; overflow-wrap: anywhere; margin-bottom: 8px; }
 
 .conversation { min-width: 0; min-height: 0; display: flex; flex-direction: column; }
-.permission-picker { display: flex; align-items: center; gap: 3px; white-space: nowrap; color: var(--gold-text); }
 .chat-scroll { min-height: 0; flex: 1; overflow-y: auto; }
 .message { min-width: 0; }
 .message > .message-markdown { text-align: start; }

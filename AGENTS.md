@@ -52,7 +52,7 @@ Python Sidecar 在 [src/phainon_agent](src/phainon_agent/)：`core/` 管领域�
 - 快测：`python -m pytest tests/unit/{target} -q`
 - 快测预算：单次目标 ≤ 30 秒，按改动选择模块或文件；持续超时的用例迁入重测或缩小验证范围。
 - 重测：`python -m pytest tests/integration -q`
-- 门禁：`python -m pytest tests/unit -q && ruff check src tests && npm --prefix desktop run build && cargo check --manifest-path desktop/src-tauri/Cargo.toml --locked`
+- 门禁：`python -m pytest tests/unit -q && ruff check src tests && npm --prefix desktop run build && cargo test --manifest-path desktop/src-tauri/Cargo.toml --locked`
 - 高风险：`src/phainon_agent/core/`、`src/phainon_agent/drivers/execution/`、`src/phainon_agent/storage/`、`desktop/src-tauri/src/`
 - 禁改：`config/characters/phainon/`、`docs/design/phainon-persona-and-lore-spec.md`
 - 重构建：`desktop/src-tauri/`

@@ -432,7 +432,7 @@ export function App() {
             busy={busy}
             running={!!activeRun}
             direct={!!directRun}
-            queued={conversation?.followup?.state === 'queued' || hasQueuedFollowup}
+            queued={hasQueuedFollowup}
             settingsOpen={!!preferencesPage}
             shortcut={desktop.settings?.ptt_key}
             choosePermission={changePermission}

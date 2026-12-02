@@ -11,13 +11,15 @@ npm ci
 npm run tauri -- dev
 ```
 
-Tauri 优先使用仓库 `.venv` 中的 Python。使用其他解释器时可设置 `PHAINON_PYTHON`；若从独立源码目录启动，可设置 `PHAINON_ROOT`。对话和执行模型沿用 Python Sidecar 配置。`npm run build` 构建前端，`cargo check --manifest-path src-tauri/Cargo.toml --locked` 检查原生主壳。
+Tauri 优先使用仓库 `.venv` 中的 Python。使用其他解释器时可设置 `PHAINON_PYTHON`；若从独立源码目录启动，可设置 `PHAINON_ROOT`。对话和执行模型沿用 Python Sidecar 配置。`npm run build` 构建前端，`cargo test --manifest-path src-tauri/Cargo.toml --locked` 运行 Rust 宿主测试。
 
 ## 窗口与模块划分
 
-- `src/windows/main/`：传统主工作台（双轨消息流、助手工作台、Diff/文件/终端、审批条、角色创作工作室、模型与订阅中心、语音与手机远程设置）
-- `src/windows/stage-3d/`：聊天模式 3D 视觉窗（抽离自 `anima-companion` 的 Three.js / R3F + MMD 渲染、触摸命中、注视跟随、口型同步、换装）
-- `src/windows/stage-pixel/`：协作模式 2D 像素房间（PixiJS 场景、白厄 + 神秘的古代机械 + 子代理分身 + 审批举牌互动）
-- `src/shared/`：跨窗口共享事件总线客户端、协议契约类型、Zustand 状态与主题令牌
+主窗左侧是信纸，右侧是画架。画架在静息官图、3D 舞台与像素工坊之间切换；委派发生时自动切入工坊。3D 舞台也可以弹出为透明桌面伙伴窗。
+
+- `src/windows/main/`：对话、工作笺与审批、Diff 与终端、画架和设置。主窗以 React `useReducer` 处理会话事件。
+- `src/windows/stage-3d/`：主窗画架与桌面伙伴窗共用的 Three.js / MMD 场景，支持全身取景、触摸、注视、口型同步与换装。
+- `src/windows/stage-pixel/`：内嵌画架的 PixiJS 麦田小屋，呈现古代机械的执行状态、子代理和审批交互。
+- `src/shared/`：Sidecar 协议类型、Tauri 调用与事件订阅、窗口可见性及字体。
 - `src/mobile/`：手机远程 PWA 入口
 - `src-tauri/`：Tauri v2 Rust 宿主（多窗口管理、Windows Job Object 进程树托管、`phainon-asset://` 零拷贝本地资产协议）

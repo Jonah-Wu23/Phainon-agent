@@ -36,11 +36,8 @@
 .shell.remote-shell .composer[data-direct] { padding-top: 7px; }
 .remote-shell .composer textarea { font-size: 16px; padding-inline: 0; }
 .remote-shell .composer .composer-bottom { grid-column: 1; }
-.remote-shell .composer .permission-picker { padding-block: 0; }
-.remote-shell .composer .work-recipient { grid-column: 1; }
 .remote-shell .composer .voice-caption { position: absolute; clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden; }
 .remote-shell .composer-actions { gap: 5px; }
-.remote-shell .permission-picker { justify-self: start; }
 .remote-shell .composer-bottom > small:empty { display: none; }
 .remote-shell .composer-bottom .composer-actions { margin-inline-start: auto; }
 .remote-shell .voice-key { min-width: 32px; min-height: 32px; }

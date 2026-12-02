@@ -58,7 +58,6 @@ export interface Conversation extends OpenConversation {
   pixel?: PixelCue;
   sessionTokens: number;
   celebration?: { cursor: number; timestamp: string; milestones: number[] };
-  followup?: { turnId: string; state: 'sending' | 'queued' };
   followupError?: string;
 }
 
@@ -79,7 +78,6 @@ export type Action =
   | { type: 'history'; conversationId: string; frames: SidecarEvent[] }
   | { type: 'history'; conversationId: string; error: string }
   | { type: 'permission'; conversationId: string; preset: PermissionPreset }
-  | { type: 'followup'; conversationId: string; turnId: string; state: 'sending' | 'queued' | 'failed' }
   | { type: 'event'; frame: SidecarEvent };
 
 const emptyRun = (id: string): Run => ({ id, phase: 'queued', title: '协作任务', assistant: '' });
@@ -158,13 +156,8 @@ function updateConversation(current: Conversation, frame: SidecarEvent, historic
         phase: 'queued', title: frame.payload.summary, sourceTurnId: frame.payload.source_turn_id,
         sourceMessageId: current.messages.at(-1)?.message_id,
       });
-    case 'turn.started': {
-      const { turn_id } = frame.payload;
-      const started = setRun(turn_id, { phase: 'running' });
-      return current.followup && current.followup.turnId === started.runs[turn_id]?.sourceTurnId
-        ? { ...started, followup: undefined }
-        : started;
-    }
+    case 'turn.started':
+      return setRun(frame.payload.turn_id, { phase: 'running' });
     case 'execution.followup.failed': {
       const { source_turn_id, turn_id, code, message } = frame.payload;
       const duplicate = code === 'FollowupAlreadyQueued';
@@ -180,11 +173,7 @@ function updateConversation(current: Conversation, frame: SidecarEvent, historic
       const next = !duplicate && turn_id && pending ? setRun(turn_id, {
         phase: 'failed', sourceTurnId: source_turn_id, error: code, detail: message,
       }) : current;
-      const followup = !duplicate && current.followup?.turnId === source_turn_id
-        && (target?.phase === 'queued' || (!turn_id && current.followup.state === 'sending'))
-        ? undefined : current.followup;
-      return { ...next, followup,
-        followupError: historical ? current.followupError : `${message} · ${code}` };
+      return { ...next, followupError: historical ? current.followupError : `${message} · ${code}` };
     }
     case 'assistant.delta': {
       const { turn_id, delta } = frame.payload;
@@ -283,7 +272,7 @@ function restore(current: Conversation, frames: SidecarEvent[] | undefined): Con
   for (const frame of pendingHistory) ordered.set(frame.storage_cursor, frame);
   const replayed = [...ordered.values()].sort((a, b) => a.storage_cursor - b.storage_cursor).reduce<Conversation>(
     (next, frame) => applyFrame(next, frame, !liveCursors.has(frame.storage_cursor)),
-    { ...emptyConversation(previous), messages: [], pixel: undefined, followup: undefined,
+    { ...emptyConversation(previous), messages: [], pixel: undefined,
       followupError: previous.followupError, celebration: previous.celebration, diagnostics: previous.diagnostics },
   );
   const projected = new Map(replayed.messages.map(message => [message.message_id, message]));
@@ -294,10 +283,7 @@ function restore(current: Conversation, frames: SidecarEvent[] | undefined): Con
     run.streamId !== previous.event_stream_id && (run.phase === 'queued' || run.phase === 'running')
       ? { ...run, phase: 'interrupted' as const } : run,
   ]));
-  const followup = previous.followup && Object.values(runs).some(run => run.phase === 'running' && run.id === previous.followup?.turnId)
-    && !Object.values(runs).some(run => run.sourceTurnId === previous.followup?.turnId && run.phase !== 'queued')
-    ? previous.followup : undefined;
-  return { ...replayed, runs, messages, followup };
+  return { ...replayed, runs, messages };
 }
 
 export function reducer(state: State, action: Action): State {
@@ -336,16 +322,6 @@ export function reducer(state: State, action: Action): State {
       return current ? { ...state, conversations: { ...state.conversations,
         [action.conversationId]: { ...current, permission_preset: action.preset },
       } } : state;
-    }
-    case 'followup': {
-      const { conversationId, turnId, state: phase } = action;
-      const current = state.conversations[conversationId];
-      if (!current || (phase !== 'sending'
-        && (current.followup?.turnId !== turnId || current.followup.state !== 'sending'))) return state;
-      const followup = phase === 'failed' ? undefined : { turnId, state: phase };
-      return { ...state, conversations: { ...state.conversations, [conversationId]: {
-        ...current, followup, followupError: phase === 'sending' ? undefined : current.followupError,
-      } } };
     }
     case 'event': {
       const { frame } = action;

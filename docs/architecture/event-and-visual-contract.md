@@ -1,172 +1,138 @@
 # 统一事件总线、驱动接口与视觉状态机契约
 
-本文件定义 Python Sidecar 与 DSH 执行驱动、角色对话驱动和桌面窗口之间的契约。视觉章节分别标出已经由 Sidecar 发出的事件和待接入的界面。
+本文件定义 Python Sidecar、执行驱动、角色对话驱动和桌面窗口之间的现行契约。手机端通过远程事件接口接收当前会话的部分事件。
 
----
+## 一、核心端口（Python 侧）
 
-## 一、核心端口契约（Python 侧）
+### 1. 编程执行端口
 
-### 1. `ExecutionDriver`（编程执行大脑统一端口）
-当前编程执行驱动是 [DshSdkDriver](../../src/phainon_agent/drivers/execution/dsh_sdk.py)。会话、回合控制和事件迭代器签名见 [ExecutionDriver](../../src/phainon_agent/core/execution.py#L94)。`open_session` 省略 `permission_preset` 时沿用 DSH 会话预设，运行时新会话默认使用 `workspace-write`。`run_turn`、`queue_followup` 和 `replay_workspace_tool` 都返回归一化事件的异步迭代器。
+当前驱动是 [DshSdkDriver](../../src/phainon_agent/drivers/execution/dsh_sdk.py)。会话与回合控制签名见 [ExecutionDriver](../../src/phainon_agent/core/execution.py#L95)。`open_session` 省略 `permission_preset` 时沿用 DSH 会话预设，运行时新会话默认使用 `workspace-write`。`run_turn`、`queue_followup` 和 `replay_workspace_tool` 返回归一化事件的异步迭代器。
 
-#### 权限对齐、控制通道与驱动边界约定
-- **`DshSdkDriver`（唯一主力路线）**：
-  - 权限与审查：直接使用桌面版 DSH 原生 `@deepseek-ai/dsh-sandbox-local`、`@deepseek-ai/dsh-permission-presets`、`@deepseek-ai/dsh-user-approval` 与常驻挂载于 `phainon-sdk` 的 `@deepseek-ai/dsh-experimental-auto-review`；运行时经 `session/query` 执行 `/permission <preset>` 切换会话预设（默认 `workspace-write`，切入 `auto` 前 UI 弹出实验风险确认），禁止在 DSH 上叠造重复的 Python 沙箱或自研 LLM Reviewer。
-  - 常规任务和回合末追发使用原生 `session/prompt`，追发绑定预期回合。
-  - [SDK 控制插件](../../runtimes/dsh/plugins/phainon-sdk-control/index.mjs) 通过 `session/query` 接收 `/steer <text>` 和 `/cancel`，校验 `expectedTurn`。纠偏调用 `agent.steer()`，区分用户和角色来源；取消调用 `agent.cancel()` 并保留排队消息。
-- **外部 `AcpDriver`（降级为未来可选扩展）**：官方 ACP v1 规范不支持标准中途插入式发送且不支持 DSH Auto Review，Phase 1 不实施；保留 `ExecutionDriver` 抽象口供未来 ACP v2 标准化 `session/inject` 后按需接入。
-- **错误透传与 Windows 沙箱目录授权体验（Let It Fail + 产品级引导）**：
-  - `AUTO_REVIEW_DENIED`、`AUTO_REVIEW_FAILED`、`APPROVAL_REJECTED`、`SANDBOX_DENIED`、`SANDBOX_PREPARATION_FAILED` 均须原样映射至 `tool.completed(ok=false, error_code=...)` 暴露给用户与白厄裁决。
-  - **Windows 项目目录授权**：当 DSH 在 `workspace grant` 步骤返回 `SANDBOX_PREPARATION_FAILED`，主窗显示 `workspace_permission_required` 卡片，列出绑定目录、原生错误和授权范围。用户确认后，Sidecar 为当前账户补充该目录可继承的完全控制权限，保留 Owner 与其他 ACE，在原会话中请求重试该工具。子进程已启动后出现的非零退出码单独显示，不触发目录授权。
+- 权限与审查沿用 DSH 原生沙箱、权限预设、用户审批与自动审查插件，经 `session/query` 发送 `/permission <preset>` 切换预设。桌面切入实验性的 `auto` 前会要求确认。
+- 常规任务和回合末追发使用原生 `session/prompt`，追发绑定预期回合。[SDK 控制插件](../../runtimes/dsh/plugins/phainon-sdk-control/index.mjs) 经 `session/query` 接收 `/steer <text>` 和 `/cancel`，校验 `expectedTurn`。纠偏调用 `agent.steer()` 并区分用户和角色来源；取消调用 `agent.cancel()` 并保留排队消息。
+- 工具结算保留原生错误码和诊断，例如 `AUTO_REVIEW_DENIED`、`AUTO_REVIEW_FAILED`、`APPROVAL_REJECTED` 和 `SANDBOX_PREPARATION_FAILED`。Windows 工作区授权步骤失败且能定位原会话和工具时，Sidecar 发布目录授权诊断。用户确认后，Sidecar 为当前账户补充绑定目录上可继承的完全控制权限，保留 Owner 与其他 ACE，再在原会话中重放该工具。已启动的子进程返回非零退出码时，工作笺单独显示退出码。
 
-### 2. `NormalizedEngineEvent`（执行层归一化事件）
-无论底层来自 DSH SDK 的 JSON-RPC 事件还是外部官方 CLI 的 ACP 通知，进入编排器前必须映射为以下有限枚举：
+### 2. 执行归一化事件
 
-| `event_type` | 语义 | 关键载荷字段 |
-| :--- | :--- | :--- |
-| `turn.started` | 执行回合开始 | `task_id`, `driver_id`, `model`, `permission_preset` |
-| `assistant.thinking` | 助手思考/规划片段 | `delta` |
-| `assistant.delta` | 助手自然语言输出增量 | `delta` |
-| `tool.started` | 工具调用启动 | `tool_call_id`, `tool_name`, `category` (`read` \| `write` \| `shell` \| `search` \| `web` \| `mcp` \| `other`), `summary`, `args` |
-| `tool.output` | 工具流式输出（终端/日志） | `tool_call_id`, `stream` (`stdout` \| `stderr`), `chunk` |
-| `tool.completed` | 工具调用结束 | `tool_call_id`, `ok`, `error_code?` (`APPROVAL_REJECTED` \| `SANDBOX_DENIED` \| `AUTO_REVIEW_DENIED` \| `AUTO_REVIEW_FAILED` \| ...), `exit_code`, `diff_summary`, `result` |
-| `subagent.spawned` | 派生子代理（DSH `spawn` / `dispatch`） | `subagent_id`, `role`, `task_summary` |
-| `subagent.completed` | 子代理完成或失败 | `subagent_id`, `ok`, `summary` |
-| `approval.requested` | 原生沙箱越界或 Auto Review 拒审后等待用户审批 | `approval_id`, `call_id`, `tool_name`, `reason`, `summary`, `command_or_path` |
-| `approval.resolved` | 审批已裁决 | `approval_id`, `outcome` (`allowed-once` \| `rejected` \| `cancelled`) |
-| `permission.changed` | 会话权限预设变更 | `preset` (`read-only` \| `workspace-write` \| `danger-full-access` \| `auto`), `sandbox`, `approval` |
-| `turn.completed` | 回合正常完成 | `task_id`, `summary`, `changed_files` |
-| `turn.failed` | 回合异常失败（Let It Fail） | `task_id`, `error_code`, `raw_error` |
-| `turn.cancelled` | 回合被用户取消 | `task_id` |
-| `usage.updated` | 回合与会话累计 Token 用量更新（规划） | `turn_id`, `input_tokens`, `output_tokens`, `session_total_tokens`（Sidecar 持久化已庆祝里程碑） |
+[NormalizedEngineEvent](../../src/phainon_agent/core/execution.py#L89) 包含 `event_type`、`turn_id` 和 `payload`。[DSH 回合适配](../../src/phainon_agent/drivers/execution/dsh_turn.py#L118)在载荷中附上 `engine_session_id`、`native_turn`，原工具重放时附上 `replay_of`。编排器在发布载荷时加入 `turn_id`，执行终态还附 `work_result`，供裁决和恢复使用。公共信封见第三节。
 
-### 3. `DialogueModel`（角色大脑统一端口）
-[对话端口与 Pydantic 模型](../../src/phainon_agent/core/dialogue.py) 定义 `stream_reply(messages) -> AsyncIterator[str | CharacterTurn]` 和 `aclose()`。流先输出台词增量，结束时输出完整的 `CharacterTurn`；具身表达由模型填入结构化字段。
-
-```python
-class EmbodimentCue(BaseModel):
-    model_config = ConfigDict(extra="forbid", frozen=True)
-    emotion: Literal["neutral", "happy", "gentle", "focused", "surprised", "sad", "worried"]
-    motion_tag: str | None = None
-    gaze_target: Literal["user", "desk", "assistant", "away"] = "user"
-
-class CharacterTurn(BaseModel):
-    model_config = ConfigDict(extra="forbid", frozen=True)
-    speech: str = Field(min_length=1)
-    embodiment: EmbodimentCue
-    delegation: DelegationDraft | None
-    memories: tuple[MemoryDraft, ...] = Field(default=(), max_length=8)
-```
-
-`speech` 只存放台词。`embodiment` 必填，`emotion` 没有默认值。`delegation` 也必须出现；未委派时填 `null`，委派时只填非空 `summary`（10–25 字简短任务标题）。`memories` 可省略，条目由 `scope`（`character`、`project` 或 `global`）、`key` 和 `content` 组成；后两者会去除首尾空白，长度分别为 1 至 80 和 1 至 500。模型拒绝额外字段。
-
-#### 无模式委派与执行期并发对话约定（规划改造）
-- 界面不设陪伴/协作模式开关：Sidecar 规划移除 `conversation.send`、`voice.ptt.stop`、`voice.vad.start` 中的 `mode` 参数与 `Mode` 类型，每一轮对话均允许角色自主决定是否委派（仅裁决轮 `character.verdict.*` 在代码层禁止二次委派）。
-- 拆离角色回话锁与执行回合锁：执行期间用户可继续经 `conversation.send` 对白厄说话而不中断当前任务，若该轮新产生 `delegation` 则经 `execution.followup` 排在当前回合之后（也可主动选「直接补充给古代机械」走 `execution.steer`）。执行期间的并发闲聊照常发出 `character.*` 与 `visual.3d.embodiment`，不得将正在执行中的 `pixel_state` 重置回 `IDLE` 或 `DISCUSSING`。
-
----
-
-## 二、统一视觉状态机（`VisualStageEvent`）
-
-Sidecar 的 [VisualStateMachine](../../src/phainon_agent/core/visual_state_machine.py) 处理会话和执行事件。编排器在状态变化时发布 `visual.pixel.state_changed`，载荷包含 `conversation_id`、十种 `pixel_state` 之一、最多三个 `active_subagents` 以及可空的 `approval`。`visual.3d.embodiment` 由编排器根据角色回合单独发出。视觉事件复用 Sidecar 的 `stream_id` 与单调递增的 `sequence`。
-
-### 1. 画架像素工坊状态机（`stage-pixel` 模块）
-
-下图列出 Sidecar 的主要状态转换。四种工作态可随 `tool.started` 的类别切换；`turn.cancelled` 清理现场状态并回到 `IDLE`。像素工坊作为主窗右侧画架模块挂载，不再单独开窗；状态归零到 `IDLE` 后，前端画架停留 8 秒（开朗读时从裁决语音播完算起，鼠标停在画架上时等移开再计时）再覆笔回到 3D 白厄。
-
-```mermaid
-stateDiagram-v2
-    [*] --> IDLE
-    IDLE --> DISCUSSING : user.message / character.speaking
-    DISCUSSING --> IDLE : character.turn.completed (no delegation)
-    DISCUSSING --> DELEGATING : delegation.dispatched
-    IDLE --> DELEGATING : turn.started
-    DISCUSSING --> DELEGATING : turn.started
-    DELEGATING --> READING : tool.started(read/search)
-    DELEGATING --> CODING : tool.started(write)
-    DELEGATING --> RUNNING_CMD : tool.started(shell)
-    READING --> CODING : tool.started(write)
-    CODING --> RUNNING_CMD : tool.started(shell)
-    RUNNING_CMD --> READING : tool.started(read/search)
-    DELEGATING --> WAITING_APPROVAL : approval.requested
-    READING --> WAITING_APPROVAL : approval.requested
-    CODING --> WAITING_APPROVAL : approval.requested
-    RUNNING_CMD --> WAITING_APPROVAL : approval.requested
-    WAITING_APPROVAL --> DELEGATING : matching approval.resolved
-    WAITING_APPROVAL --> READING : matching approval.resolved
-    WAITING_APPROVAL --> CODING : matching approval.resolved
-    WAITING_APPROVAL --> RUNNING_CMD : matching approval.resolved
-    DELEGATING --> CELEBRATE : turn.completed
-    READING --> CELEBRATE : turn.completed
-    CODING --> CELEBRATE : turn.completed
-    RUNNING_CMD --> CELEBRATE : turn.completed
-    DELEGATING --> ERROR_ALERT : turn.failed
-    READING --> ERROR_ALERT : turn.failed
-    CODING --> ERROR_ALERT : turn.failed
-    RUNNING_CMD --> ERROR_ALERT : turn.failed
-    WAITING_APPROVAL --> ERROR_ALERT : turn.failed
-    CELEBRATE --> VERDICT_SPEAKING : character.verdict.started
-    ERROR_ALERT --> VERDICT_SPEAKING : character.verdict.started
-    VERDICT_SPEAKING --> IDLE : character.verdict.completed
-```
-
-> **状态机不变量（防卡死硬约束）**：
-> 1. `turn.started` 必须能从 `IDLE` / `DISCUSSING` 直接进入工作态，覆盖直接发起或追发任务的场景；
-> 2. `approval.resolved` 在 `rejected` 时绝不直接退回 `IDLE`（DSH 拒绝单个工具后回合仍继续运行，模型会调整方案或给出解释），须恢复到审批前的工作态，仅由 `turn.completed` / `turn.failed` / `turn.cancelled` 终结工作态；
-> 3. 非委派纯对话结束后经 `character.turn.completed` 回到 `IDLE`；
-> 4. 执行回合进行期间若发生并发闲聊，不得把活跃中的 `pixel_state` 冲回 `IDLE` 或 `DISCUSSING`。
-
-#### 像素工坊双角色演出（规划）
-场景是 256×320 逻辑像素的「麦田小屋」，整数倍放大并由相机跟随角色。场景内固定包含**角色主位（白厄 / 用户导入角色，非白厄角色需由用户自行提供动态像素素材，未提供时默认使用白厄像素素材）**、**协处理器位（固定为「神秘的古代机械」，无论切换何种角色均不可更换）**、**传信石板（与用户通信）**与**子代理铜枭（最多 3 只）**。**场景内不放置文字**，台词只在信纸上呈现，摘要、文件名与命令通过悬停提示显示。舞台只读取本文件定义的事件：十种 `pixel_state` 驱动古代机械与角色的工作动作；`user.message`、`character.delta`、`character.completed`、`visual.3d.embodiment`、`voice.input.state`、`voice.playback.state` 与 `visual.3d.lip_sync` 驱动角色在石板前读信回信；`motion_tag` 只在角色像素清单里查同名动作。角色在场景里的点击反应不上报 Sidecar。逐状态演出、生活日程与站位见 [像素工坊「麦田小屋」](../design/pixel-workshop-wheat-cottage.md)。
-#### 主窗情绪头像与输入框小奇美拉（规划，UI 尚未接入）
-
-- **情绪头像**：接入每条白厄消息的 `visual.3d.embodiment`（规划由 Sidecar 持久化随历史消息返回）；`emotion` 与 `gaze_target` 驱动头像裁切切换与视线微移，`motion_tag` 主窗不解析、只转交 3D 舞台。导入角色未提供情绪头像包时展示角色卡静态头像。
-- **输入框小奇美拉**：用 7 种前端显示状态映射 9 枚 GIF，复用 `visual.pixel.state_changed`、`workspace.permission.required`、`usage.updated` 与顶栏共用的连接状态。后端不新增宠物状态机，详细停靠与播放规则见 [画架信笺主窗口设计稿 · 小奇美拉](../design/easel-letters-main-window.md#十小奇美拉)。
-
-| 宠物显示状态 | GIF | 计划触发 |
+| 事件 | 关键载荷 | 消费效果 |
 | --- | --- | --- |
-| `sleep` | `sleep.gif` | 底层最高优先级：`sidecar-status` 给出 `connected: false`；点击弹出连接错误原文小纸片。 |
-| `idle` | `idle_1.gif`、`idle_2.gif`、`idle_3.gif` | 底层：已连接且处于 `IDLE`、`DISCUSSING` 或 `VERDICT_SPEAKING`，三枚各播 3–5 轮随机切换。 |
-| `busy` | `busy.gif` | 底层：`DELEGATING`、`READING`、`CODING` 或 `RUNNING_CMD`。 |
-| `attention` | `attention.gif` | 底层：`WAITING_APPROVAL` 或未处理的 `workspace.permission.required`；点击滚到授权笺并聚焦「允许这一次」。 |
-| `celebrate` | `celebrate.gif` | 瞬时 2 轮：进入 `CELEBRATE`，或 `usage.updated` 会话累计用量越过 10 万/50 万/100 万及此后每 100 万。 |
-| `dizzy` | `dizzy.gif` | `ERROR_ALERT` 期间循环（点击打开对应失败笺原始错误）；摇晃主窗（`onMoved`）或手机（`devicemotion`）播放 3 轮并冷却 4 秒。 |
-| `heart` | `heart.gif` | 瞬时 2 轮：本窗口 3 秒内点击「允许这一次」，或非特殊状态下轻点宠物。 |
+| `turn.started` | `task_id`, `driver_id`, `model`, `permission_preset` | 工作笺进入运行态，编排器登记活动回合，画架进入工坊。 |
+| `assistant.thinking` | `delta` | DSH 思考增量随事件保存，桌面无独立展示。 |
+| `assistant.delta` | `delta` | 工作笺累加古代机械的输出。 |
+| `tool.started` | `tool_call_id`, `tool_name`, `category`（`read`、`write`、`shell`、`search`、`web`、`mcp`、`other`）, `summary`, `args` | 打开工具记录，画架按类别切换工作动作。 |
+| `tool.completed` | `tool_call_id`, `ok`；按结果携带 `error_code`、`exit_code`、`diff_summary`、`result`、`raw_error` 或 `diagnostic` | 工作笺展示工具结果、终端输出、改动或原始失败信息；目录授权诊断可触发授权笺。 |
+| `subagent.spawned` | `subagent_id`, `parent_session_id`, `role`, `task_summary` | 新增子代理记录与工坊铜枭。 |
+| `subagent.completed` | `subagent_id`, `parent_session_id`, `ok`, `summary` | 更新子代理结果，并从活动铜枭中移除。 |
+| `approval.requested` | `approval_id`, `call_id`, `tool_name`, `reason`, `summary`, `command_or_path` | 展示原生审批笺，画架等待审批。 |
+| `approval.resolved` | `approval_id`, `call_id`, `outcome`（`allowed-once`、`rejected`、`cancelled`） | 关闭待审批项并留存结果；匹配的审批恢复到审批前工作态。 |
+| `permission.changed` | `preset`（`read-only`、`workspace-write`、`danger-full-access`、`auto`）, `sandbox`, `approval` | 保存会话预设，刷新权限显示；`execution.permission` 也可直接发布该事件。 |
+| `usage.updated` | `turn_id`, `input_tokens`, `output_tokens`；持久化时追加 `session_total_tokens`、`new_milestones: number[]` | 刷新会话累计用量，实时跨阈值时触发里程碑庆祝。 |
+| `turn.completed` | `task_id`, `summary`, `changed_files` | 工作笺显示结果与改动；工坊庆祝，角色随后转述结果。 |
+| `turn.failed` | `task_id`, `error_code`, `raw_error` | 工作笺显示失败详情，工坊进入失败态，角色随后转述结果。 |
+| `turn.cancelled` | `task_id` | 标记工作笺取消，清理活动状态并结束回合。 |
 
-宠物交互留在前端，不通知对话模型或中断执行。播放按 [GIF 资产清单](../../assets/characters/phainon/pixel/composer_pet/manifest.json) 由 WebCodecs `ImageDecoder` 解帧画到 canvas，沿用 GIF 原生符号不叠文字气泡。
+[DSH 回合结算](../../src/phainon_agent/drivers/execution/dsh_turn.py#L308)有用量记录时，先发 `usage.updated`，再发回合终态。[SQLite](../../src/phainon_agent/storage/sqlite.py#L270)按 `(conversation_id, turn_id)` 去重，在同一事务内累加输入与输出 Token 并保存事件。`new_milestones` 为本次跨过的阈值，按升序排列；例如从 9 万升到 52 万时为 `[100000, 500000]`，未跨阈值时为 `[]`。阈值为 10 万、50 万、100 万及之后每个 100 万。实时里程碑与任务完成共用一个庆祝提示，后到的触发会更新它。提示对应里程碑时显示本次最高阈值，有宠物素材时播放庆祝动画。历史回放恢复累计数值，不重播庆祝。
 
-### 2. 陪伴 3D 舞台与桌面伙伴窗事件契约（`stage-3d` 模块）
+现行 DSH 驱动随工具结算返回输出。[归一化类型](../../src/phainon_agent/core/execution.py#L12)与[工作笺](../../desktop/src/windows/main/state.ts#L199)支持 `tool.output`（`tool_call_id`、`stream` 取 `stdout` 或 `stderr`、`chunk`），用于读取已有记录；当前 DSH 不实时发出分片。
 
-Sidecar 已发布 `visual.3d.embodiment`；其余下行事件与上行请求列为规划，实施步骤见 [画架信笺主窗口设计稿](../design/easel-letters-main-window.md#十八接口依赖) 与 [执行计划](../plans/EXECUTION-PLAN.md)。3D 语音管线状态（`idle` / `listening` / `vad_active` / `thinking` / `speaking` / `error`）由前端直接从已有事件 `voice.input.state`、`voice.playback.state`、`voice.failed` 与 `character.delta` 推出，不新增后端 `visual.3d.pipeline_stage` 事件。
+### 3. 角色对话端口与双轨
 
-#### 舞台资产查询与下行事件（Sidecar → 主窗画架 / `stage-3d` 伙伴窗）
-- `library.stage.assets`（请求方法，规划）：返回当前角色的 PMX、`rig.json`、`motion-manifest.json`、服装列表、像素素材、宠物包与情绪头像资产地址。
-- `visual.3d.load_character`: `{ character_id, timeline_id?, outfit_id, pmx_url, rig, motion_manifest_url }`
-- `visual.3d.scene_preset`: `{ lighting_preset: "elysiae_noon" | "dawncloud_blaze" | "minimal_eco" }`（已移除旧 `theme_id` 枚举）
-- `visual.3d.embodiment`: `{ conversation_id, message_id, turn_id?, emotion, motion_tag, gaze_target }`（已发布；`speech` 仍走对话轨道）
-- `visual.3d.lip_sync`: `{ message_id: string, energy: float (0~1), viseme?: string }`（约 30Hz 高频帧通道，走轻量事件不写 SQLite）
-- `visual.3d.render_lifecycle`: `{ active: bool, reduced_motion: bool }`（画架切走、细节纸遮挡、窗口隐藏或伙伴窗挂起时协调渲染生命周期）
+[DialogueModel](../../src/phainon_agent/core/dialogue.py#L54) 的签名为 `stream_reply(messages: Sequence[DialogueMessage], *, structured: bool = False) -> AsyncIterator[str]` 和 `async aclose() -> None`。每条消息是 `(role, text)`，`role` 可为 `user`、`assistant` 或 `system`。[编排器](../../src/phainon_agent/core/orchestrator.py#L187)为普通对话与结果转述依次发起两次请求：
 
-#### 上行请求与事件（3D 舞台 → Sidecar）
-- `interaction.3d.touch`（请求方法，规划）：`{ conversation_id, character_id, hit_zone: "head" | "face" | "eyes" | "hand" | "shoulder" | "body", gesture: "tap" | "double_tap" | "long_press" | "drag", timestamp }`
-  - 3D 舞台先在本地零延迟播放动作清单里的触摸反馈并在信纸写入触摸记录，手势结束后发送本请求；Sidecar 执行冷却与合并后将触摸事实作为上下文交给角色大脑，台词与神态照常经 `character.*` 与 `visual.3d.embodiment` 返回（遵循 Let It Go，不写死固定台词表）。
-- `interaction.3d.outfit_changed`: `{ character_id, outfit_id }`
-- `interaction.3d.snapshot_captured`: `{ character_id, image_path }`（可选回忆截图保存）
+1. **台词轨**省略 `structured`。编排器从字符串增量中提取台词，发布 `character.delta`，拼合后发布 `character.completed`。信纸与朗读使用台词。
+2. **控制轨**以用户刚说的话与角色已发出的台词为上下文，另行调用 `structured=True`。返回值仍是字符串增量，拼合后解析为 `TurnControls`；编排器用台词与控制字段构造 `CharacterTurn`，发布具身事件，再按控制结果保存记忆或发起委派。执行结果转述不会发起委派。
 
----
+[TurnControls](../../src/phainon_agent/core/dialogue.py#L43) 默认使用中性神态（`emotion: neutral`、`motion_tag: null`、`gaze_target: user`）、无委派（`delegation: null`）及空记忆。提供 `embodiment` 时需填写 `emotion`（`neutral`、`happy`、`gentle`、`focused`、`surprised`、`sad`、`worried`），`motion_tag` 为可选动作名，`gaze_target` 可为 `user`、`desk`、`assistant` 或 `away`。提供 `delegation` 时需填写非空 `summary`，工作笺将其用作标题，实际执行提示为用户原文。`memories` 最多八条，每条含 `scope`（`character`、`project` 或 `global`）、`key`（1–80 字符）与 `content`（1–500 字符），后两项会去除首尾空白。`CharacterTurn` 在上述字段之外要求非空 `speech`。
 
-## 三、跨窗口事件信封格式
+[控制解析器](../../src/phainon_agent/drivers/dialogue/structured.py#L23)对无效 JSON 使用默认控制值；单项校验失败时记录字段和原因，该项使用默认值，其余有效项保留。[触摸回复](../../src/phainon_agent/core/orchestrator.py#L224)走一次结构化请求，只返回可空台词与具身表达；角色可以只用神态回应。
 
-沿用并统一 `HSR Partner Harness` 的强序号信封，确保主窗、可选 `stage-3d` 伙伴窗与手机远程端顺序一致、断线可补同步：
+### 4. 对话、任务编排与语音事件
+
+`conversation.send`、`voice.ptt.stop` 和 `voice.vad.start` 已使用无模式接口。角色台词锁与执行回合分离，执行中可继续聊天。活动回合中的新委派按当前回合追发，一个活动回合只排队一条；用户也可直接调用 `execution.followup` 排队，或调用 `execution.steer` 纠偏。执行中的闲聊照常发布对话与具身事件，保留工坊活动状态。
+
+| 事件 | 关键载荷 | 消费效果 |
+| --- | --- | --- |
+| `user.message` | `message_id`, `text` | 存储并展示用户信纸，舞台收到对话信号。 |
+| `user.touch` | `message_id`, `character_id`, `hit_zone`, `gesture`, `timestamp`, `count` | 主窗显示触摸记录，Sidecar 将同批触摸事实交给角色。 |
+| `character.delta` | `message_id`, `delta`，按需带 `turn_id`、`attempt_id` | 增量更新角色信纸，舞台切换交谈动作。 |
+| `character.completed` | `message_id`, `text`，按需带 `turn_id`、`attempt_id` | 保存完整信纸；启用朗读时交给语音播放。 |
+| `character.verdict.started` | `turn_id`, `attempt_id` | 标记正在转述结果，工坊进入结果报告状态。 |
+| `character.verdict.completed` | `turn_id`, `attempt_id`, `text` | 标记结果转述完成。 |
+| `character.verdict.failed` | `turn_id`, `attempt_id`, `code`, `message` | 信纸显示转述失败，可按回合重试。 |
+| `conversation.failed` | `message`，可带 `code`、`turn_id` | 在信纸上显示对话或触摸回复错误。 |
+| `memory.saved` | 已写入的记忆记录，含 `memory_id`、`scope`、`key`、`content` 和来源会话、消息，可带 `turn_id` | 记录实际新增或改写的记忆，供后续对话从 SQLite 读取。桌面无独立展示。 |
+| `delegation.dispatched` | `turn_id`, `task_id`, `summary`，追发时带 `source_turn_id` | 创建待执行工作笺，首轮委派让画架进入工作状态。 |
+| `execution.followup.failed` | `source_turn_id`, `code`, `message`，可带 `turn_id` | 提示追发错误，并按失败阶段更新对应工作笺或结果转述。 |
+| `workspace.permission.required` | `diagnostic_id`, `turn_id`, `tool_call_id`, `code`, `project_path`, `summary`, `detail` 等 | 实时事件显示 Windows 目录授权笺；历史记录没有当前进程的重试句柄。 |
+| `voice.input.state` | `state` | 更新录音或 VAD 状态，舞台显示聆听。 |
+| `voice.asr.partial` | `text` | 更新当前识别片段。 |
+| `voice.asr.final` | `text` | 更新最终识别文字，是否提交由语音会话控制。 |
+| `voice.playback.state` | `state`, `message_id` | 更新朗读状态与正在播放的信纸，供舞台同步口型和动作。 |
+| `voice.failed` | `phase`, `code`, `message` | 显示语音错误，舞台清理相应的聆听或口型状态。 |
+
+## 二、视觉状态与舞台
+
+### 1. 画架像素工坊（`stage-pixel`）
+
+[VisualStateMachine](../../src/phainon_agent/core/visual_state_machine.py#L60) 处理对话与执行状态。状态变化时，编排器发布 `visual.pixel.state_changed`，载荷包含 `pixel_state`、最多三个 `active_subagents` 和可空的 `approval`（`approval_id`、`tool_name`、`summary`）。普通对话开始和结束属于内部状态转换。
+
+| 起始状态 | 触发 | 新状态 |
+| --- | --- | --- |
+| `IDLE` | 用户开口 | `DISCUSSING` |
+| `DISCUSSING` | 未委派的对话完成 | `IDLE` |
+| `IDLE` / `DISCUSSING` | `turn.started`；首轮 `delegation.dispatched` 也可从 `DISCUSSING` 进入 | `DELEGATING` |
+| 四种工作态 | `tool.started` | `read`、`search` 对应 `READING`；`write` 对应 `CODING`；`shell` 对应 `RUNNING_CMD`；其他类别保留原状态 |
+| 四种工作态 | `approval.requested` | `WAITING_APPROVAL` |
+| `WAITING_APPROVAL` | 匹配的 `approval.resolved`，包括拒绝 | 恢复审批前工作态 |
+| 四种工作态 | `turn.completed` | `CELEBRATE` |
+| 四种工作态或正在审批 | `turn.failed` | `ERROR_ALERT` |
+| `CELEBRATE` / `ERROR_ALERT` | `character.verdict.started` | `VERDICT_SPEAKING` |
+| 任意状态 | `turn.cancelled`，或活动执行流程完成收尾 | `IDLE` |
+
+像素工坊已在主窗画架内运行。工坊状态驱动角色工作动作，子代理状态驱动铜枭；对话、具身和语音信号驱动石板前的读信、回信动作。悬停可查看摘要，舞台点击反馈留在本地。回合结束后，画架等朗读结束、鼠标移开再计时，停留 8 秒后回到陪伴画架。场景设计见[像素工坊「麦田小屋」](../design/pixel-workshop-wheat-cottage.md)。
+
+### 2. 情绪头像与小奇美拉
+
+情绪头像已接入：`visual.3d.embodiment` 按 `message_id` 更新对应信纸的情绪与视线。Sidecar 将具身数据写入消息，随后随历史消息返回。白厄可使用对应时间线的内置情绪头像；导入角色缺少对应情绪素材时使用可用的静态头像。
+
+小奇美拉已接入，由前端根据连接、工坊状态和审批记录选择 GIF。具体播放规则见[小奇美拉设计](../design/easel-letters-main-window.md#十小奇美拉)。
+
+| 状态 | 触发与交互 |
+| --- | --- |
+| `sleep` | 失去 Sidecar 连接时优先显示；点击查看连接错误。 |
+| `idle` | 在线且无工作、审批或错误时待机；有多枚待机 GIF 时按 3–5 轮随机切换。 |
+| `busy` | `DELEGATING`、`READING`、`CODING`、`RUNNING_CMD`。 |
+| `attention` | 等待审批，或存在未处理的目录授权诊断；有审批项时点击定位审批笺。 |
+| `celebrate` | 收到新的任务完成状态或 Token 里程碑提示，播放两轮。 |
+| `dizzy` | `ERROR_ALERT` 时循环，点击查看失败详情；前端检测到摇晃时可播放三轮，随后冷却 4 秒。 |
+| `heart` | 本窗口在审批请求后的 3 秒内允许一次，或点击宠物且未触发其他专用操作，播放两轮。 |
+
+宠物交互留在前端。GIF 由 [WebCodecs 解帧代码](../../desktop/src/windows/main/pet-frames.ts) 读取，播放器将帧绘到 Canvas。
+
+### 3. 陪伴 3D 舞台与桌面伙伴窗（`stage-3d`）
+
+- `library.stage.assets` 已供主窗和设置调用，按角色与时间线返回舞台资产描述，包括当前模型、绑定、动作、服装以及可用的像素、宠物和头像资产。灯光、服装载入与渲染生命周期由资产接口、前端偏好和场景逻辑处理。
+- `visual.3d.embodiment` 携带 `message_id`、`emotion`、`motion_tag`、`gaze_target`，可带 `turn_id`、`attempt_id`。3D 舞台据此更新动作、情绪与注视方向，主窗按消息更新头像。
+- `visual.3d.lip_sync` 携带 `message_id`、`energy`（0–1 的语音能量）。朗读开始后发布，3D 舞台只让当前播放的消息驱动口型；能量帧不写 SQLite。
+- `interaction.3d.touch` 已接入主窗画架与伙伴窗。请求携带 `conversation_id`、`character_id`、`hit_zone`（`head`、`face`、`eyes`、`hand`、`shoulder`、`body`）、`gesture`（`tap`、`double_tap`、`long_press`、`drag`）和 `timestamp`（带时区的 ISO 8601 或 Unix 毫秒整数）。舞台先在本地反馈；Sidecar 发布 `user.touch`，合并同批触摸，由角色决定是否出声以及如何表达神态。
+
+[舞台信号处理](../../desktop/src/windows/stage-3d/easel/useStageSignals.ts#L46)结合对话进度、语音输入与播放状态，推导 `idle`、`listening`、`vad_active`、`thinking` 或 `speaking`。
+
+## 三、事件信封与订阅
+
+[Sidecar 事件发布器](../../src/phainon_agent/backend/sidecar_events.py#L18)统一生成信封。`stream_id` 标识 Sidecar 本次运行，`sequence` 在进程内递增。`storage_cursor` 是 SQLite 持久事件游标，用于重连补齐。会话事件均带 `payload.conversation_id`。通道包括 `conversation`、`execution`、`visual`、`voice` 和 `remote`。实时口型与远程控制信号没有 `storage_cursor`。
 
 ```json
 {
   "kind": "event",
   "stream_id": "sidecar-boot-uuid",
   "sequence": 42,
-  "channel": "conversation | execution | visual | voice | system",
+  "storage_cursor": 116,
+  "channel": "visual",
   "event": "visual.pixel.state_changed",
-  "timestamp": "2026-11-25T13:20:00.123Z",
+  "timestamp": "2026-11-25T13:20:00.123+00:00",
   "payload": {
     "conversation_id": "conv-001",
     "pixel_state": "WAITING_APPROVAL",
@@ -174,8 +140,11 @@ Sidecar 已发布 `visual.3d.embodiment`；其余下行事件与上行请求列�
     "approval": {
       "approval_id": "apr-009",
       "tool_name": "run_command",
-      "summary": "rm -rf ./dist && npm run build"
+      "summary": "npm run build"
     }
   }
 }
 ```
+
+- **桌面**：Sidecar 用 stdio JSONL 收发 RPC 和事件。Tauri 将 stdout 上的事件转发为 `sidecar-event`，主窗和伙伴窗监听；历史通过 `events.list` 查询。`sidecar-status` 是 Tauri 的独立连接状态通知。`remote.status.changed` 提醒桌面远程设置重新查询状态。
+- **手机远程端**：认证后的 WebSocket `/remote/events` 按当前授权会话和 `after` 游标回放，然后推送实时事件。`ready` 和 `replay-complete` 分别标记回放起点与完成游标。[远程事件投影](../../src/phainon_agent/backend/remote_events.py#L4)只投递白名单内的事件与字段，并保护凭据和不可见路径。例如用量、记忆、触摸和语音事件不投递。`remote.artwork.changed` 是带 `revision` 的实时信号，没有持久游标，手机据此刷新当前会话的画作。
