@@ -1,7 +1,7 @@
 .shell.easel-shell[data-timeline] {
   --paper: #f4efe3; --paper-deep: #eae2d0; --ink: #22303c; --ink-2: #55626e; --ink-3: #6e7781;
   --line: #d8cdb6; --blue: #3f7fb5; --link: #2f6492; --gold: #d4a12e; --gold-ink: #7a5a12;
-  --paper-shade: #7b78b5; --ok: #466f39; --bad: #9c3b2f;
+  --machine: #2c7a74; --paper-shade: #7b78b5; --ok: #466f39; --bad: #9c3b2f;
   --bg-window: var(--paper); --bg-panel: var(--paper); --bg-card: var(--paper-deep);
   --text-primary: var(--ink); --text-secondary: var(--ink-2); --muted: var(--ink-2);
   --accent: var(--custom-accent, var(--blue)); --accent-soft: color-mix(in srgb, var(--accent) 12%, var(--paper)); --accent-ink: white;
@@ -17,7 +17,7 @@
 .shell.easel-shell[data-paper='dark'] {
   --paper: #282b3a; --paper-deep: #222432; --ink: #f2eee8; --ink-2: #c8c1b6; --ink-3: #9a948c;
   --line: #41455a; --blue: #6fa6cf; --link: #6fa6cf; --gold: #e1c28a; --gold-ink: #e1c28a;
-  --paper-shade: #9c88e0; --ok: #a9b86a; --bad: #ee7a62; --accent-ink: #282b3a;
+  --machine: #7fd3cb; --paper-shade: #9c88e0; --ok: #a9b86a; --bad: #ee7a62; --accent-ink: #282b3a;
   --send: var(--gold); --send-ink: #282b3a; color-scheme: dark;
 }
 .shell.easel-shell[data-character-custom] { --send: var(--custom-accent, var(--link)); }

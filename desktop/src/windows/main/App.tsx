@@ -242,7 +242,7 @@ export function App() {
     void act(directRun ? 'run-input' : 'send', async () => {
       if (directRun) {
         await request('execution.steer', { conversation_id: activeId, turn_id: directRun.id, text });
-        setDirectReceipt({ turnId: directRun.id, text });
+        setDirectReceipt({ turnId: directRun.id, text }); setMechanicalRecipient(undefined);
       } else {
         const response = await request('conversation.send', { conversation_id: activeId, text });
         if (!response.accepted) throw new Error('Sidecar 未接收这条消息。');
@@ -400,7 +400,7 @@ export function App() {
         />
 
         <div className="composer-area">
-          {stage?.error ? <div className="inline-error" role="alert">舞台素材：{stage.error}</div> : null}
+          <div className="composer-diagnostics">{stage?.error ? <div className="inline-error" role="alert">舞台素材：{stage.error}</div> : null}
           {signals.fontErrors.map(failure => (
             <div className="inline-error" role="alert" key={failure.family + failure.weight}>
               字体加载失败：{failure.family} · {failure.weight}
@@ -420,7 +420,7 @@ export function App() {
             <button type="button" className="button quiet" disabled={!isConnected || !!conversation.pendingHistory}
               onClick={() => void loadHistory(conversation.conversation_id)}>重试</button>
           </div> : null}
-          {conversation?.followupError ? <div className="inline-error" role="alert"><CircleAlert size={15} />追发失败：{conversation.followupError}</div> : null}
+          {conversation?.followupError ? <div className="inline-error" role="alert"><CircleAlert size={15} />追发失败：{conversation.followupError}</div> : null}</div>
           {conversation ? <StageStatus key={conversation.conversation_id} conversation={conversation} connected={isConnected} assets={stage?.assets}
             pendingApprovalId={approvals.at(0)?.approval_id} approvalAccepted={signals.accepted} onFocusApproval={focusApproval}
             unresolvedPermissionDiagnostic={diagnostics.some(item => !repaired.has(item.diagnostic_id))}

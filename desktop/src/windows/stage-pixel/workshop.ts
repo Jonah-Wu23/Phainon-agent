@@ -8,7 +8,7 @@ export class WorkshopEvents {
   machineCue(session: string | undefined, pixel: PixelCue | undefined) {
     const failure = session && this.failures.get(session);
     if (pixel && !pixel.approval && failure && (pixel.pixel_state === 'CELEBRATE'
-      || performance.now() - failure.at < 5000)) {
+      || pixel.pixel_state === 'RUNNING_CMD' || performance.now() - failure.at < 5000)) {
       return { ...pixel, pixel_state: 'ERROR_ALERT' as const };
     }
     const started = session ? this.celebrations.get(session) : undefined;
@@ -27,9 +27,11 @@ export class WorkshopEvents {
   }
   capture(event: SidecarEvent) {
     const id = event.payload.conversation_id;
-    if (event.event === 'turn.failed' || (event.event === 'tool.completed' && !event.payload.ok)) {
+    if (event.event === 'turn.failed' || event.event === 'workspace.permission.required'
+      || (event.event === 'tool.completed' && !event.payload.ok)) {
       this.failures.set(id, { turn: event.payload.turn_id, at: performance.now() });
-    } else if (event.event === 'turn.started' || (event.event === 'tool.completed' && event.payload.ok)) {
+    } else if (event.event === 'turn.started' || event.event === 'tool.started'
+      || (event.event === 'tool.completed' && event.payload.ok)) {
       this.failures.delete(id);
     }
     // 连续的庆祝和裁决事件可能在同一绘制帧前送达，保留真实庆祝动作的播放时长。

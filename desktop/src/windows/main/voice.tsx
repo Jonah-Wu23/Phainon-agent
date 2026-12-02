@@ -178,12 +178,12 @@ export function VoiceControls({ conversationId, enabled, shortcut }: Props) {
   return <div className="voice-controls">
     <div className="voice-keys" role="group" aria-label="语音控制">
       <button type="button" className="voice-key voice-ptt" aria-label="按住说话，松开发送"
-        aria-pressed={held} aria-keyshortcuts={shortcut === 'off' ? undefined : shortcut} title="按住说话，松开发送" disabled={(!enabled && !held) || settling || switching !== null}
+        aria-pressed={held} aria-keyshortcuts={shortcut === 'off' ? undefined : shortcut} title={shortcut && shortcut !== 'off' ? '按住说话 · ' + shortcut : '按住说话，松开发送'} disabled={(!enabled && !held) || settling || switching !== null}
         onPointerDown={pointerDown} onPointerUp={event => end(event.pointerId, true)}
         onPointerCancel={event => end(event.pointerId, false)} onLostPointerCapture={event => end(event.pointerId, false)}
         onKeyDown={event => keyboard(event, true)} onKeyUp={event => keyboard(event, false)}
         onBlur={() => { if (hold.current) end(hold.current.key, false); }}>
-        <Mic size={15} aria-hidden="true" /><span>按住说话</span>
+        <Mic size={15} aria-hidden="true" />
       </button>
       <button type="button" className="voice-key" aria-label="自动聆听" aria-pressed={switches.vad}
         title="自动聆听" disabled={(!enabled && !switches.vad) || held || settling || switching !== null}

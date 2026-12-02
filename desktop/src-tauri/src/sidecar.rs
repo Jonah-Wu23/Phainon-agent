@@ -13,6 +13,10 @@ use tokio::sync::oneshot;
 
 use crate::sidecar_log::SidecarLog;
 
+#[cfg(windows)]
+#[path = "windows_proxy.rs"]
+mod windows_proxy;
+
 #[derive(Clone, Debug, Deserialize, Serialize)]
 pub struct RpcError {
     pub code: Value,
@@ -276,6 +280,7 @@ fn spawn(app: &AppHandle, data_dir: &Path) -> Result<(Process, ChildStdin, Child
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
+        windows_proxy::apply(&mut command);
         command.creation_flags(0x08000000); // CREATE_NO_WINDOW
     }
     let mut child = command

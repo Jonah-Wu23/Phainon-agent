@@ -32,8 +32,9 @@
 .remote-shell .work-letters, .remote-shell .work-slip, .remote-shell .approval-copy, .remote-shell .workbench-scroll { min-width: 0; overflow-wrap: anywhere; }
 .remote-shell .approval-actions { flex-wrap: wrap; }
 .remote-shell .composer-area { flex: none; position: relative; overflow: visible; margin-block: 0 env(safe-area-inset-bottom, 0px); }
-.shell.remote-shell .composer { grid-template-columns: minmax(0, 1fr); gap: 4px; padding: 8px 10px 6px; }
-.remote-shell .composer textarea { width: 100%; font-size: 16px; padding-inline: 2px; }
+.shell.remote-shell .composer { padding: 8px 10px 6px; }
+.shell.remote-shell .composer[data-direct] { padding-top: 7px; }
+.remote-shell .composer textarea { font-size: 16px; padding-inline: 0; }
 .remote-shell .composer .composer-bottom { grid-column: 1; }
 .remote-shell .composer .permission-picker { padding-block: 0; }
 .remote-shell .composer .work-recipient { grid-column: 1; }
@@ -43,6 +44,8 @@
 .remote-shell .composer-bottom > small:empty { display: none; }
 .remote-shell .composer-bottom .composer-actions { margin-inline-start: auto; }
 .remote-shell .voice-key { min-width: 32px; min-height: 32px; }
+.remote-shell .voice-ptt { font-size: 0; }
+.remote-shell .composer-status { min-width: 0; overflow: hidden; }
 .remote-shell .composer-actions .voice-key > span:not(.mobile-visually-hidden) { display: none; }
 .mobile-connection-error { flex: none; max-height: 7em; margin: 0 16px 6px; overflow: auto; overflow-wrap: anywhere; }
 .remote-pet { position: absolute; z-index: 2; right: 19px; bottom: calc(100% - 12px); display: block;

@@ -112,12 +112,15 @@ export class WorkshopActors {
     this.tabletTexture = tablet.texture;
     this.approvalTabletTexture = approvalTabletTexture(tablet.texture);
     this.ring = new Sprite({ texture: this.frame('machine_ring'), roundPixels: true });
+    this.ring.anchor.set(0);
     this.ring.pivot.set(RING.x, RING.y);
     this.ring.position.set(RING.x, RING.y);
     this.gear = new Sprite({ texture: this.frame('machine_gear'), roundPixels: true });
+    this.gear.anchor.set(0);
     this.gear.pivot.set(GEAR.x, GEAR.y);
     this.gear.position.set(GEAR.x, GEAR.y);
     this.dialMask = new Sprite(this.frame('machine_dial_mask'));
+    this.dialMask.anchor.set(0);
     this.dialSweep.mask = this.dialMask;
     this.dialSweep.blendMode = 'add';
     machine.container.addChildAt(this.ring, 1);

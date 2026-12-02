@@ -90,7 +90,7 @@ function App() {
     void act('send', async () => {
       if (activity && direct) {
         await post('action/steer', { turn_id: activity.id, text });
-        setReceipt({ turnId: activity.id, text });
+        setReceipt({ turnId: activity.id, text }); setDirect(false);
       } else await post('message', { text });
       followChat.current = true;
       setDraft(current => current.trim() === text ? '' : current);
@@ -131,7 +131,7 @@ function App() {
         {(failure ?? link.error) && <p role="alert" className="connection-error mobile-connection-error">{failure ?? link.error}</p>}
         <div className="composer-area">
           <MobilePet conversation={conversation} connected={ready} onApproval={focusApproval} onError={setFailure} />
-          <LetterComposer key={id} conversationId={id} characterName="白厄" draft={draft} setDraft={setDraft}
+          <LetterComposer key={id} conversationId={id} characterName={conversation.character_name || '白厄'} draft={draft} setDraft={setDraft}
             permission={conversation.permission_preset} connected={ready} busy={busy} running={!!activity}
             direct={!!activity && direct} queued={false} settingsOpen={false} mobile
             voice={<RemoteVoice key={id} conversationId={conversation.conversation_id} messageId={latest?.message_id}
