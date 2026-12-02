@@ -42,6 +42,7 @@ desktop/.artifacts/phase6/
 desktop/src-tauri/target/
 desktop/src-tauri/gen/
 desktop/src-tauri/resources/sidecar/
+desktop/src-tauri/resources/bundled-assets/
 desktop/src-tauri/resources/dsh/
 desktop/src-tauri/resources/mobile-dist/
 *.tsbuildinfo

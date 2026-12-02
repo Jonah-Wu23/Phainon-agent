@@ -35,7 +35,13 @@ def _artwork_file(gallery: str, name: str) -> Path:
         if Path(override).name != name or path.suffix.lower() not in _IMAGES or not path.is_file():
             raise FileNotFoundError('未找到设置的静息官图')
         return path
-    return _scoped_image(Path(os.environ.get('PHAINON_BACKDROPS_DIR') or DEFAULT_GALLERY), name)
+    if override := os.environ.get('PHAINON_BACKDROPS_DIR'):
+        return _scoped_image(Path(override), name)
+    if assets := os.environ.get('PHAINON_BUNDLED_ASSETS'):
+        bundled = Path(assets) / 'backdrops'
+        if bundled.is_dir():
+            return _scoped_image(bundled, name)
+    return _scoped_image(DEFAULT_GALLERY, name)
 
 
 def _thumbnail(path: Path, limit: int) -> bytes:
@@ -77,9 +83,13 @@ async def avatar(library, character_id: str, timeline: str, emotion: str, recipe
             return web.Response(body=await asyncio.to_thread(_portrait, gallery_dir, recipe), content_type='image/jpeg')
         raise FileNotFoundError('当前角色没有配置远程头像')
     scope, _, file = unquote(urlsplit(uri).path.lstrip('/')).partition('/')
-    if scope != 'characters':
+    if scope == 'characters':
+        root = library.root
+    elif scope == 'bundled':
+        root = library.bundled_root
+    else:
         raise ValueError('头像地址不在角色素材库内')
-    data = await asyncio.to_thread(lambda: _thumbnail(_scoped_image(library.root, file), 160))
+    data = await asyncio.to_thread(lambda: _thumbnail(_scoped_image(root, file), 160))
     return web.Response(body=data, content_type='image/jpeg')
 
 

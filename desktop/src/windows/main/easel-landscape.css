@@ -1,0 +1,2 @@
+.easel-landscape { display: block; width: 100%; height: 100%; object-fit: cover; }
+.easel[data-artwork-timeline='v36_khaslana'] .easel-landscape { filter: brightness(.72) saturate(.76) hue-rotate(-19deg); }

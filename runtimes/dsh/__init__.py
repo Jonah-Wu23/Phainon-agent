@@ -47,6 +47,17 @@ def _desktop_executable(env: dict[str, str]) -> Path:
     raise FileNotFoundError("未发现桌面版 DeepSeek Harness；请打开已安装的 DSH，或在设置中选择 EXE。")
 
 
+def _node_path(path: Path) -> Path:
+    # Rust 的 canonicalize 给出扩展路径；Electron 的模块解析使用标准 Windows 路径。
+    if os.name == "nt":
+        raw = str(path)
+        if raw[:8].casefold() == "\\\\?\\unc\\":
+            return Path("\\\\" + raw[8:])
+        if path.drive.startswith("\\\\?\\") and path.drive[5:] == ":":
+            return Path(raw[4:])
+    return path
+
+
 def desktop_sdk_launch(
     *,
     patch_files: Iterable[Path | str] = (),
@@ -76,7 +87,7 @@ def desktop_sdk_launch(
     if not (home / "profiles" / "desktop" / "package.json").is_file():
         raise FileNotFoundError(f"DSH_HOME 下没有已初始化的 desktop profile：{home}")
     data = Path(env.get("PHAINON_APP_DATA") or Path(env["LOCALAPPDATA"]) / "PhainonAgent")
-    state = Path(env.get("PHAINON_DSH_STATE_DIR") or data / "dsh-sdk").resolve()
+    state = _node_path(Path(env.get("PHAINON_DSH_STATE_DIR") or data / "dsh-sdk").resolve())
     if state.is_relative_to(home) or home.is_relative_to(state):
         raise ValueError("Phainon 的运行状态目录必须和 DSH_HOME 分开。")
 

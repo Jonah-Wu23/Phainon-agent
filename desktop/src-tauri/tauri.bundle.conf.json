@@ -4,6 +4,9 @@
     "resources": {
       "resources/sidecar/phainon-agent-sidecar/": "sidecar/",
       "../dist/mobile/": "mobile/",
+      "resources/bundled-assets/backdrops/": "assets/backdrops/",
+      "resources/bundled-assets/characters/phainon/mmd/": "assets/characters/phainon/mmd/",
+      "resources/bundled-assets/characters/phainon/avatar/": "assets/characters/phainon/avatar/",
       "../../LICENSE": "LICENSE",
       "../../THIRD_PARTY_NOTICES.md": "THIRD_PARTY_NOTICES.md"
     }

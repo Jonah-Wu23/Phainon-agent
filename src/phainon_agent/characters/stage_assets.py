@@ -26,7 +26,9 @@ def _choose_file(root: Path, path: Path | None) -> Path | None:
     return within(root, path) if path is not None and path.is_file() else None
 
 
-def outfit_assets(asset_root: Path, bundle: Path) -> list[dict[str, Any]]:
+def outfit_assets(
+    asset_root: Path, bundle: Path, scope: str = "characters",
+) -> list[dict[str, Any]]:
     outfits = within(bundle, bundle / "mmd" / "outfits")
     if not outfits.is_dir():
         return []
@@ -42,11 +44,18 @@ def outfit_assets(asset_root: Path, bundle: Path) -> list[dict[str, Any]]:
         preview = _choose_file(folder, folder / "preview.webp")
         assets.append({
             "outfit_id": folder.name, "name": config.get("name", folder.name),
-            "pmx_url": asset_url("characters", asset_root, model),
-            "rig_url": asset_url("characters", asset_root, rig), "rig": read_object(rig),
-            "preview_url": asset_url("characters", asset_root, preview) if preview else None,
+            "pmx_url": asset_url(scope, asset_root, model),
+            "rig_url": asset_url(scope, asset_root, rig), "rig": read_object(rig),
+            "preview_url": asset_url(scope, asset_root, preview) if preview else None,
         })
     return assets
+
+
+def stage_outfits(root: Path, bundle: Path, bundled_root: Path) -> list[dict[str, Any]]:
+    built_in = (outfit_assets(bundled_root, bundled_root / "characters/phainon", "bundled")
+                if bundle.name == "phainon" else [])
+    merged = {item["outfit_id"]: item for item in (*built_in, *outfit_assets(root, bundle))}
+    return [merged[outfit_id] for outfit_id in sorted(merged)]
 
 
 def _sprite_files(root: Path) -> tuple[Path, Path]:
@@ -72,7 +81,9 @@ def _pet_files(root: Path) -> tuple[Path, dict[str, list[Path]]]:
     return manifest, result
 
 
-def _avatar_entries(root: Path, root_scope: Path) -> dict[str, dict[str, str]]:
+def _avatar_entries(
+    root: Path, root_scope: Path, scope: str = "characters",
+) -> dict[str, dict[str, str]]:
     if not root.is_dir():
         return {}
     entries = {}
@@ -81,7 +92,7 @@ def _avatar_entries(root: Path, root_scope: Path) -> dict[str, dict[str, str]]:
             continue
         path = within(root, path)
         if path.is_file() and path.suffix.lower() in _IMAGE_SUFFIXES:
-            entries[path.stem] = {"url": asset_url("characters", root_scope, path)}
+            entries[path.stem] = {"url": asset_url(scope, root_scope, path)}
         elif path.is_dir():
             sources = [asset for asset in path.glob("source.*")
                        if asset.is_file() and asset.suffix.lower() in _IMAGE_SUFFIXES]
@@ -90,7 +101,7 @@ def _avatar_entries(root: Path, root_scope: Path) -> dict[str, dict[str, str]]:
             paths = {"url": sources[0], "preview_96_url": path / "96.png",
                      "preview_44_url": path / "44.png"}
             entries[path.name] = {
-                key: asset_url("characters", root_scope, _file(within(path, asset)))
+                key: asset_url(scope, root_scope, _file(within(path, asset)))
                 for key, asset in paths.items()
             }
     return entries
@@ -141,7 +152,14 @@ def scan_stage(
         }}
 
     avatar_pack = pack(extension.get("avatar_binding") or {}, "emotion_pack", "avatar/emotions")
-    outfits = outfit_assets(root, bundle)
+    built_in_bundle = relative_asset(bundled_root, "characters/phainon") if bundle.name == "phainon" else None
+    emotions = (_avatar_entries(relative_asset(built_in_bundle, "avatar/emotions"), bundled_root, "bundled")
+                if built_in_bundle is not None else {})
+    local_emotions = relative_asset(bundle, "avatar/emotions")
+    emotions.update(_avatar_entries(local_emotions, root))
+    if avatar_pack is not None and avatar_pack != local_emotions:
+        emotions.update(_avatar_entries(avatar_pack, root))
+    outfits = stage_outfits(root, bundle, bundled_root)
     outfits_by_id = {item["outfit_id"]: item for item in outfits}
     mmd = extension.get("mmd_binding") or {}
     chosen = active_outfit or mmd.get("active_outfit_id")
@@ -158,6 +176,8 @@ def scan_stage(
                 raise ValueError("MMD 相机偏移需要三个有限数值")
             rig["camera_offset"] = camera_offset
     motion = _choose_file(bundle, bundle / "mmd" / "motion-manifest.json")
+    if motion is None and built_in_bundle is not None:
+        motion = _choose_file(built_in_bundle, built_in_bundle / "mmd/motion-manifest.json")
     if motion:
         read_object(motion)
     avatar = _choose_file(bundle, avatar)
@@ -166,10 +186,10 @@ def scan_stage(
         "outfits": outfits, "pmx_url": selected["pmx_url"] if selected else None,
         "rig_url": selected["rig_url"] if selected else None,
         "rig": rig,
-        "motion_manifest_url": asset_url("characters", root, motion) if motion else None,
+        "motion_manifest_url": package_url(motion) if motion else None,
         "pixel": sprite, "composer_pet": pet,
         "avatar": {"static_url": asset_url("characters", root, avatar) if avatar else None,
-                   "emotions": _avatar_entries(avatar_pack, root) if avatar_pack else {}},
+                   "emotions": emotions},
     }
 
 

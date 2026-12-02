@@ -129,3 +129,67 @@ def test_validation_keeps_invalid_outfits_out_of_stage(tmp_path: Path) -> None:
         library.import_outfit(card_id, archive, "outside")
     assert library.stage_assets(card_id)["outfits"] == []
     assert not list(tmp_path.rglob("escaped.pmx"))
+
+
+def test_installed_assets_merge_with_user_overrides(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    bundled = tmp_path / 'assets'
+    source = bundled / 'characters/phainon'
+    outfits = source / 'mmd/outfits'
+    outfits.mkdir(parents=True)
+    for timeline in ('pre34', 'v36_khaslana'):
+        folder = outfits / timeline
+        _model(folder).rename(folder / 'model.pmx')
+        (folder / 'rig.json').write_text('{}', encoding='utf-8')
+    (source / 'mmd/motion-manifest.json').write_text('{"schema_version": 1}', encoding='utf-8')
+    avatars = source / 'avatar/emotions'
+    avatars.mkdir(parents=True)
+    for name in ('happy', 'neutral'):
+        Image.new('RGB', (32, 32), 'blue').save(avatars / (name + '.png'))
+    monkeypatch.setenv('PHAINON_BUNDLED_ASSETS', str(bundled))
+    assert CharacterLibrary(tmp_path / 'local', bundled_root=tmp_path / 'override').bundled_root == tmp_path / 'override'
+    library = CharacterLibrary(tmp_path / 'local')
+    stage = library.stage_assets('phainon', 'pre34')
+    assert stage['pmx_url'].endswith('/bundled/characters/phainon/mmd/outfits/pre34/model.pmx')
+    assert stage['motion_manifest_url'].endswith('/bundled/characters/phainon/mmd/motion-manifest.json')
+    assert library.stage_assets('phainon', 'v36_khaslana')['outfit_id'] == 'v36_khaslana'
+    assert library.select_outfit('phainon', 'v36_khaslana', 'pre34')['outfit_id'] == 'v36_khaslana'
+
+    user = library.root / 'phainon'
+    user_outfits = user / 'mmd/outfits'
+    user_outfits.mkdir(parents=True)
+    user_version = user_outfits / 'v36_khaslana'
+    _model(user_version).rename(user_version / 'model.pmx')
+    (user_outfits / 'v36_khaslana/rig.json').write_text('{}', encoding='utf-8')
+    local_avatars = user / 'avatar/emotions'
+    local_avatars.mkdir(parents=True)
+    Image.new('RGB', (32, 32), 'red').save(local_avatars / 'happy.png')
+    stage = library.stage_assets('phainon', 'pre34')
+    assert stage['pmx_url'].endswith('/characters/phainon/mmd/outfits/v36_khaslana/model.pmx')
+    assert '/bundled/' not in stage['pmx_url']
+    assert '/bundled/' not in stage['avatar']['emotions']['happy']['url']
+    assert '/bundled/' in stage['avatar']['emotions']['neutral']['url']
+
+
+def test_mobile_serves_installed_backdrops_and_avatar(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    import asyncio
+    from io import BytesIO
+
+    from phainon_agent.backend.remote_media import artwork, avatar
+
+    bundled = tmp_path / 'assets'
+    backdrops = bundled / 'backdrops'
+    backdrops.mkdir(parents=True)
+    Image.new('RGB', (32, 32), 'red').save(backdrops / 'painting.png')
+    avatars = bundled / 'characters/phainon/avatar/emotions'
+    avatars.mkdir(parents=True)
+    Image.new('RGB', (32, 32), 'blue').save(avatars / 'neutral.png')
+    for key in ('PHAINON_BACKDROPS_DIR', 'PHAINON_BACKDROPS_FILE'):
+        monkeypatch.delenv(key, raising=False)
+    monkeypatch.setenv('PHAINON_BUNDLED_ASSETS', str(bundled))
+    library = CharacterLibrary(tmp_path / 'local')
+    portrait = asyncio.run(avatar(library, 'phainon', 'pre34', 'neutral', None, ''))
+    painting = asyncio.run(artwork('', 'painting.png'))
+    with Image.open(BytesIO(portrait.body)) as image:
+        assert image.getpixel((0, 0))[2] > 220
+    with Image.open(BytesIO(painting.body)) as image:
+        assert image.getpixel((0, 0))[0] > 220

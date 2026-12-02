@@ -148,6 +148,19 @@ pub(crate) struct Asset {
     pub(crate) mime: &'static str,
 }
 
+fn default_backdrops(bundled: &Path, development: bool) -> Backdrops {
+    let path = if development {
+        PathBuf::from("E:/Photo/白厄/官图")
+    } else {
+        bundled.join("backdrops")
+    };
+    if development || path.is_dir() {
+        Backdrops::Directory { path, default: true }
+    } else {
+        Backdrops::Unconfigured
+    }
+}
+
 impl Roots {
     pub(crate) fn configured(app: &impl Manager<tauri::Wry>, data_dir: &Path) -> tauri::Result<Arc<Self>> {
         let override_root = env::var_os("PHAINON_ROOT").map(PathBuf::from);
@@ -172,11 +185,7 @@ impl Roots {
                 default: false,
             },
             (None, Some(path)) => Backdrops::File(path.into()),
-            (None, None) if tauri::is_dev() => Backdrops::Directory {
-                path: PathBuf::from("E:/Photo/白厄/官图"),
-                default: true,
-            },
-            (None, None) => Backdrops::Unconfigured,
+            (None, None) => default_backdrops(&bundled, tauri::is_dev()),
             (Some(_), Some(_)) => Backdrops::Conflict,
         };
         Ok(Arc::new(Self {
@@ -217,12 +226,9 @@ impl Roots {
                 (open_from(root, &parts)?, mime)
             }
             "bundled" => {
-                let permitted =
-                    parts
-                        .iter()
-                        .take(3)
-                        .map(String::as_str)
-                        .eq(["characters", "phainon", "pixel"]);
+                let permitted = matches!(parts.as_slice(), [characters, role, group, ..]
+                    if characters == "characters" && role == "phainon"
+                        && matches!(group.as_str(), "pixel" | "mmd" | "avatar"));
                 let mime = if parts.as_slice() == ["vendor", "ammo.wasm"]
                     || parts.as_slice() == ["vendor", "ammo.wasm.wasm"]
                 {

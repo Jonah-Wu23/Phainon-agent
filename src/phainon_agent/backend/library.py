@@ -1,5 +1,6 @@
 from base64 import b64decode
 from binascii import Error as Base64Error
+from os import environ
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Any, NotRequired, TypedDict
@@ -19,7 +20,7 @@ from phainon_agent.characters.card_profile import (
 from phainon_agent.characters.mmd_assets import import_outfit
 from phainon_agent.characters.phainon_loader import PhainonProfile, load_phainon
 from phainon_agent.characters.stage_assets import (
-    _IMAGE_SUFFIXES, install_avatar, install_pack, outfit_assets, scan_stage,
+    _IMAGE_SUFFIXES, install_avatar, install_pack, scan_stage, stage_outfits,
 )
 from phainon_agent.core.execution import ExecutionDriver
 
@@ -51,7 +52,9 @@ class CharacterLibrary:
     ) -> None:
         self.root = root.resolve()
         self.legacy_root = legacy_root.resolve() if legacy_root is not None else self.root
-        self.bundled_root = bundled_root or Path(__file__).resolve().parents[3] / "assets"
+        configured = environ.get("PHAINON_BUNDLED_ASSETS")
+        default = Path(configured) if configured else Path(__file__).resolve().parents[3] / "assets"
+        self.bundled_root = (bundled_root if bundled_root is not None else default).resolve()
 
     def _bundle(self, character_id: str) -> Path:
         return within(self.root, self.root / asset_id(character_id))
@@ -166,7 +169,7 @@ class CharacterLibrary:
     ) -> dict[str, Any]:
         profile = self.resolve_character(character_id, timeline_id)
         bundle = self._bundle(character_id)
-        if outfit_id not in {outfit["outfit_id"] for outfit in outfit_assets(self.root, bundle)}:
+        if outfit_id not in {outfit["outfit_id"] for outfit in stage_outfits(self.root, bundle, self.bundled_root)}:
             raise ValueError(f"角色没有该服装：{outfit_id}")
         metadata = self._metadata(bundle)
         metadata.setdefault("active_outfits", {})[profile.timeline_id] = outfit_id

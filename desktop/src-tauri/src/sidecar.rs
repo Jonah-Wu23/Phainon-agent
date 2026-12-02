@@ -241,6 +241,7 @@ fn launch_command(app: &AppHandle) -> Result<Command, RpcError> {
         let mut command = Command::new(bundled);
         command.current_dir(&resources)
             .env("PHAINON_MOBILE_DIST", resources.join("mobile"))
+            .env("PHAINON_BUNDLED_ASSETS", resources.join("assets"))
             .env_remove("PYTHONPATH")
             .env_remove("PYTHONHOME");
         return Ok(command);

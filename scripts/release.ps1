@@ -2,7 +2,10 @@
 param(
     [switch]$CheckOnly,
     [string]$Python = 'python',
-    [string]$SidecarPython = $Python
+    [string]$SidecarPython = $Python,
+    [string]$BackdropsDir = 'E:/Photo/白厄/官图',
+    [string]$PhainonAssetsDir = (Join-Path $env:LOCALAPPDATA 'PhainonAgent/characters/phainon'),
+    [switch]$AllBackdrops
 )
 
 $ErrorActionPreference = 'Stop'
@@ -128,6 +131,7 @@ try {
 
     Assert-CleanMain
     $commit = git rev-parse HEAD
+    & (Join-Path $PSScriptRoot 'stage-bundled-assets.ps1') -BackdropsDir $BackdropsDir -PhainonAssetsDir $PhainonAssetsDir -AllBackdrops:$AllBackdrops
     $output = 'desktop/src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis'
     $record = Join-Path $output 'release-manifest.json'
     if (Test-Path -LiteralPath $record) { Copy-Item -LiteralPath $record -Destination (Join-Path $output 'release-manifest.prev.json') -Force }

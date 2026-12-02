@@ -1,0 +1,34 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 960" preserveAspectRatio="xMidYMid slice">
+  <defs>
+    <linearGradient id="sky" x2="0" y2="1" gradientUnits="objectBoundingBox">
+      <stop stop-color="#8caebf"/><stop offset=".75" stop-color="#d8d0ac"/><stop offset="1" stop-color="#e3ca9c"/>
+    </linearGradient>
+    <radialGradient id="sun" cx="76%" cy="27%" r="53%">
+      <stop stop-color="#fff1b9" stop-opacity=".92"/><stop offset="1" stop-color="#ffe5a3" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="field" x2=".85" y2="1" gradientUnits="objectBoundingBox">
+      <stop stop-color="#e3cb82"/><stop offset=".55" stop-color="#bf9c5c"/><stop offset="1" stop-color="#a6824d"/>
+    </linearGradient>
+    <pattern id="strokes" width="93" height="96" patternUnits="userSpaceOnUse" patternTransform="rotate(13)">
+      <path d="M4 33l14-4m6 30 20-6m-17 32 14-4m10-75 20-4m-5 24 14-4m-26 52 19-6m5 18 12-4" fill="none" stroke="#fbdfa1" stroke-width="2.5" stroke-linecap="round" opacity=".44"/>
+      <path d="M10 4l10-2m27 45 15-5m-55 26 9-4m58-14 15-5" fill="none" stroke="#8b6c48" stroke-width="1.5" stroke-linecap="round" opacity=".3"/>
+    </pattern>
+  </defs>
+  <path fill="url(#sky)" d="M0 0h960v960H0z"/>
+  <path fill="url(#sun)" d="M0 0h960v960H0z"/>
+  <g fill="none" stroke-linecap="round">
+    <path d="M66 329q115-28 221-17t218-23m112-31 113-15 143 2M281 387q214-35 492-40" stroke="#f6dec0" stroke-width="9" opacity=".44"/>
+    <path d="M44 321q143-34 262-19m322-54 114-13m-289 144 130-13 158-7" stroke="#fff0cd" stroke-width="3" opacity=".48"/>
+  </g>
+  <path fill="#9aa6a0" d="M0 530q98-79 197-70c76 7 116 59 197 62 112 5 177-63 283-65 107-2 184 48 283 54v449H0z"/>
+  <path fill="#a9ad84" d="M0 581q167-76 314-36c98 24 165 34 261 5 89-27 208-48 385-14v424H0z"/>
+  <path fill="#c5b477" d="M0 614c124-38 257-11 375-6 202 8 315-75 585-48v400H0z"/>
+  <path fill="url(#field)" d="M0 664q180-59 350-21t304 9q179-44 306-29v337H0z"/>
+  <path fill="#e5c78a" opacity=".71" d="M0 739q197-66 375-10c157 49 323 32 585-58v43c-144 64-356 135-566 81C234 754 91 769 0 813z"/>
+  <path fill="#f7da9d" opacity=".52" d="M611 658q120-43 265-51l29 11q-166 15-294 40z"/>
+  <path fill="url(#strokes)" d="M0 664q180-59 350-21t304 9q179-44 306-29v337H0z"/>
+  <g fill="none" stroke-linecap="round">
+    <path d="M552 874q110-15 215-56m-119 73 102-39m28-100 87-31M119 897q75-18 164-12" stroke="#f1d598" opacity=".62" stroke-width="4"/>
+    <path d="M745 960q11-92 31-125m-31 75-17-39m31-3 15-16m16 108q24-75 51-110m-42 90-7-33m24-9 21-16m17 78q14-60 31-87m-21 57-8-27" stroke="#e3c386" opacity=".54" stroke-width="3"/>
+  </g>
+</svg>

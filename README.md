@@ -46,7 +46,7 @@
 
 ## 安装与首次运行
 
-使用 Windows 10/11 x64 的 NSIS 安装包，启动 **Phainon**。安装包自带 Python Sidecar、画架工坊素材和手机页面，运行时无需安装 Python、Node.js 或 Rust。没有图库时，画架显示内置外光风景；信纸上的「准备第一封信」可打开项目目录、进入连接设置，也可按需配置图库、3D 模型和声音。
+使用 Windows 10/11 x64 的 NSIS 安装包，启动 **Phainon**。安装包自带 Python Sidecar、双时间线官图和情绪头像、白厄与卡厄斯兰那的 3D 模型与动作，以及麦田小屋、奇美拉和手机页面。运行时无需安装 Python、Node.js 或 Rust。自选图库可在设置里覆盖内置官图；信纸上的「准备第一封信」可打开项目目录、进入连接设置，也可按需配置图库、3D 模型和声音。
 
 角色对话支持服务商的标准 API 与本地模型。编程执行复用已安装的兼容桌面版 DeepSeek Harness；也可在「设置 → 连接」为它配置标准 API。第三方订阅适配依赖用户自行安装并配置的兼容插件，独立于服务商官方 API。兼容版本见 [DSH 清单](runtimes/dsh/manifest.json)。
 
@@ -66,6 +66,8 @@ $sidecarPython = 'desktop/src-tauri/target/sidecar-build-venv/Scripts/python.exe
 # 显式暂存并提交通过校验的改动后，从干净的本地 main 运行：
 ./scripts/release.ps1 -SidecarPython $sidecarPython
 ```
+
+默认从 `E:\Photo\白厄\官图` 读取 25 张官图及头像原图，从 `%LOCALAPPDATA%\PhainonAgent\characters\phainon` 读取模型、贴图、动作和可选的头像目录。可用 `-BackdropsDir` / `-PhainonAssetsDir` 指定素材来源，`-AllBackdrops` 会附带图库中所有支持的图像。素材暂存后仅进入安装包，不进入 Git。
 
 [发版脚本](scripts/release.ps1)输出安装包路径、字节数、SHA-256 和对应的 Git 提交；上一版记录保存在同目录的 release-manifest.prev.json。
 

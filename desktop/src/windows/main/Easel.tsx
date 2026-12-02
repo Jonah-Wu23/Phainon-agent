@@ -16,6 +16,8 @@ import { useWorkshopStage, type WorkshopStatus } from '../stage-pixel/workshop';
 import type { PixelRenderer, WorkshopPreview } from '../stage-pixel/engine/renderer';
 import { assetUrl } from './avatar-paint';
 import { TornPaperEdge } from './TornPaperEdge';
+import landscapeUrl from './plein-air.svg';
+import './easel-landscape.css';
 
 interface Props {
   onAssetsChanged: () => void;
@@ -51,7 +53,7 @@ function useGallery(timeline: TimelineId, index: number, layout: ArtworkLayout, 
     let cancelled = false;
     void (async () => {
       const list = pool(timeline, layout);
-      let error = !list.length ? '图库里没有这条时间线的官图。' : undefined;
+      let error = !list.length && galleryKey ? '图库里没有这条时间线的官图。' : undefined;
       const start = index % list.length;
       for (const [offset, art] of [...list.slice(start), ...list.slice(0, start)].entries()) {
         if (cancelled) return;
@@ -402,7 +404,7 @@ export function Easel({ timeline, paused, assets, workshop, workshopHidden, powe
     data-suspended={suspended || undefined} data-reduced={reduced || undefined}
     onPointerEnter={() => setHovered(true)} onPointerLeave={() => setHovered(false)}>
     <div hidden={showWork}>
-      {!frame ? <div className="easel-empty" aria-hidden="true" /> : null}
+      {!frame ? <div className="easel-empty" aria-hidden="true">{timeline !== 'default' ? <img className="easel-landscape" src={landscapeUrl} alt="" /> : null}</div> : null}
       {!!size.width && !!size.height && pictures.map(picture => picture ?
         <div key={picture.timeline + ':' + picture.art.file} hidden={picture !== frame}>
           <Picture frame={picture} width={size.width} height={size.height} narrow={size.narrow} />

@@ -37,6 +37,31 @@ impl Drop for Fixture {
     }
 }
 
+#[test]
+fn installed_resources_supply_backdrops_mmd_and_avatars() {
+    let fixture = Fixture::create();
+    let root = fixture.0.join("assets");
+    assert!(matches!(default_backdrops(&root, false), Backdrops::Unconfigured));
+    let backdrops = root.join("backdrops");
+    let mmd = root.join("characters/phainon/mmd");
+    let avatar = root.join("characters/phainon/avatar/emotions");
+    for directory in [&backdrops, &mmd, &avatar] { fs::create_dir_all(directory).unwrap(); }
+    fs::copy(pet(), backdrops.join("landscape.gif")).unwrap();
+    fs::copy(pet(), avatar.join("quiet.gif")).unwrap();
+    fs::write(mmd.join("rig.json"), "{}").unwrap();
+    let roots = Roots {
+        characters: None,
+        bundled: root.clone(),
+        backdrops: default_backdrops(&root, false),
+        custom_backdrops: RwLock::default(),
+    };
+    assert_eq!(roots.list_backdrops().unwrap(), ["landscape.gif"]);
+    for file in ["backdrops/landscape.gif", "bundled/characters/phainon/mmd/rig.json",
+                 "bundled/characters/phainon/avatar/emotions/quiet.gif"] {
+        assert!(roots.open(&format!("{ASSET_ORIGIN}/{file}")).is_ok(), "{file}");
+    }
+}
+
 fn pet() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
         .parent()
