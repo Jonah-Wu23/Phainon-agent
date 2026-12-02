@@ -6,7 +6,7 @@ use std::sync::{Arc, RwLock};
 
 use percent_encoding::percent_decode_str;
 use tauri::http::Uri;
-use tauri::{App, Manager, State};
+use tauri::{Manager, State};
 use windows_sys::Win32::Foundation::{
     ERROR_CANT_ACCESS_FILE, ERROR_INVALID_DRIVE, ERROR_LOCK_VIOLATION, ERROR_NOT_READY,
     ERROR_SHARING_VIOLATION,
@@ -18,6 +18,7 @@ use crate::sidecar::RpcError;
 pub(crate) const ASSET_ORIGIN: &str = "http://phainon-asset.localhost";
 
 enum Backdrops {
+    Unconfigured,
     Directory { path: PathBuf, default: bool },
     File(PathBuf),
     Conflict,
@@ -148,7 +149,7 @@ pub(crate) struct Asset {
 }
 
 impl Roots {
-    pub(crate) fn configured(app: &App) -> tauri::Result<Arc<Self>> {
+    pub(crate) fn configured(app: &impl Manager<tauri::Wry>, data_dir: &Path) -> tauri::Result<Arc<Self>> {
         let override_root = env::var_os("PHAINON_ROOT").map(PathBuf::from);
         let source = Path::new(env!("CARGO_MANIFEST_DIR"))
             .parent()
@@ -156,12 +157,8 @@ impl Roots {
             .parent()
             .unwrap();
         let project = override_root.as_deref().unwrap_or(source);
-        let characters = env::var_os("PHAINON_APP_DATA")
-            .filter(|p| !p.is_empty())
-            .map(PathBuf::from)
-            .or_else(|| env::var_os("LOCALAPPDATA").map(|p| PathBuf::from(p).join("PhainonAgent")))
-            .map(|p| project.join(p).join("characters"));
-        let bundled = if override_root.is_some() || cfg!(debug_assertions) {
+        let characters = Some(data_dir.join("characters"));
+        let bundled = if tauri::is_dev() {
             project.join("assets")
         } else {
             app.path().resource_dir()?.join("assets")
@@ -175,10 +172,11 @@ impl Roots {
                 default: false,
             },
             (None, Some(path)) => Backdrops::File(path.into()),
-            (None, None) => Backdrops::Directory {
+            (None, None) if tauri::is_dev() => Backdrops::Directory {
                 path: PathBuf::from("E:/Photo/白厄/官图"),
                 default: true,
             },
+            (None, None) => Backdrops::Unconfigured,
             (Some(_), Some(_)) => Backdrops::Conflict,
         };
         Ok(Arc::new(Self {
@@ -197,6 +195,7 @@ impl Roots {
                 let mime = image_mime(leaf).ok_or(Status::UnsupportedMediaType)?;
                 let custom = self.custom_backdrops.read().unwrap();
                 let file = match custom.as_ref().unwrap_or(&self.backdrops) {
+                    Backdrops::Unconfigured => return Err(Status::NotFound),
                     Backdrops::Directory { path, .. } => open_from(path, &parts),
                     Backdrops::File(path) => {
                         let (root, exact) = exact_file(path).map_err(io_status)?;
@@ -229,7 +228,10 @@ impl Roots {
                 {
                     "application/wasm"
                 } else if (permitted && parts.len() > 3)
-                    || (parts.len() == 2 && parts[0] == "pixel-room")
+                    || (parts.len() == 2 && parts[0] == "pixel-room" && matches!(
+                        leaf.as_str(), "room.json" | "room-atlas.json" | "room-atlas.png"
+                            | "machine-atlas.json" | "machine-atlas.png"
+                    ))
                 {
                     character_mime(leaf).ok_or(Status::UnsupportedMediaType)?
                 } else {
@@ -253,14 +255,13 @@ impl Roots {
             return Ok(inspect_backdrops(source)?.images);
         }
         match source {
+            Backdrops::Unconfigured => Ok(Vec::new()),
             Backdrops::Directory { path, default } => {
-                let directory = Directory::for_listing(path).map_err(|error| {
-                    if *default && missing(&error) {
-                        RpcError::new("BACKDROPS_NOT_CONFIGURED", "尚未配置本地图册。")
-                    } else {
-                        unavailable(error)
-                    }
-                })?;
+                let directory = match Directory::for_listing(path) {
+                    Ok(directory) => directory,
+                    Err(error) if *default && missing(&error) => return Ok(Vec::new()),
+                    Err(error) => return Err(unavailable(error)),
+                };
                 let mut images = Vec::new();
                 for name in directory.names().map_err(unavailable)? {
                     if name.starts_with('.') || !valid_name(&name) || image_mime(&name).is_none() {
@@ -312,6 +313,7 @@ fn gallery_error(error: io::Error) -> RpcError {
 fn inspect_backdrops(source: &Backdrops) -> Result<GalleryContents, RpcError> {
     let mut result = GalleryContents { directory: String::new(), images: vec![], failures: vec![] };
     let path = match source {
+        Backdrops::Unconfigured => return Ok(result),
         Backdrops::Directory { path, .. } => path,
         Backdrops::File(path) => {
             let (root, name) = exact_file(path).map_err(gallery_error)?;

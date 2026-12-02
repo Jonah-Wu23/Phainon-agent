@@ -1,0 +1,11 @@
+{
+  "build": { "beforeBuildCommand": null },
+  "bundle": {
+    "resources": {
+      "resources/sidecar/phainon-agent-sidecar/": "sidecar/",
+      "../dist/mobile/": "mobile/",
+      "../../LICENSE": "LICENSE",
+      "../../THIRD_PARTY_NOTICES.md": "THIRD_PARTY_NOTICES.md"
+    }
+  }
+}

@@ -14,6 +14,13 @@
   "minimumPackages": {
     "@eddyskywalker/dsh-chatgpt-subscription": "0.80.4"
   },
+  "bundledBridgeSha256": {
+    "desktop-sdk.mjs": "45951d340e2d629a556065395b173d9e56052575dc9b07f72da13fdd9be08996",
+    "dialogue-bridge.mjs": "d324c9ac4469bf5b297b73f676751bbc807b0b59074b3a406c6ebc5161bccc60",
+    "profiles/phainon-sdk/cordis.patch.yml": "1bb983d51dc6c26323b048fc34400150756202c3cbd99a1b9e5ac72c24882dab",
+    "plugins/phainon-sdk-control/index.mjs": "2d2bce2d30904fd2ff8afd7b3b61b48b6cc99c9c7ad8f07a75e942b98ae57b65",
+    "plugins/phainon-sdk-control/tool-replay.mjs": "32b5cdee5d66c0efba7176e8f54e90250bb2f321421f60ab3522563845adcd5e"
+  },
   "serverInfo": {
     "name": "deepseek-harness-sdk-runtime",
     "version": "0.0.1"

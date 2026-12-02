@@ -75,7 +75,8 @@ def desktop_sdk_launch(
     home = Path(env.get("DSH_HOME") or Path.home() / ".dsh").resolve()
     if not (home / "profiles" / "desktop" / "package.json").is_file():
         raise FileNotFoundError(f"DSH_HOME 下没有已初始化的 desktop profile：{home}")
-    state = Path(env.get("PHAINON_DSH_STATE_DIR") or Path(env["LOCALAPPDATA"]) / "PhainonAgent" / "dsh-sdk").resolve()
+    data = Path(env.get("PHAINON_APP_DATA") or Path(env["LOCALAPPDATA"]) / "PhainonAgent")
+    state = Path(env.get("PHAINON_DSH_STATE_DIR") or data / "dsh-sdk").resolve()
     if state.is_relative_to(home) or home.is_relative_to(state):
         raise ValueError("Phainon 的运行状态目录必须和 DSH_HOME 分开。")
 

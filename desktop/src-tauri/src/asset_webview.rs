@@ -2,7 +2,7 @@ use std::path::Path;
 use std::sync::{Arc, mpsc};
 
 use tauri::{
-    App, Manager, Url, WebviewUrl, WebviewWindow, WebviewWindowBuilder, webview::NewWindowResponse,
+    AppHandle, Manager, Url, WebviewUrl, WebviewWindow, WebviewWindowBuilder, webview::NewWindowResponse,
 };
 use webview2_com::{
     Microsoft::Web::WebView2::Win32::*, WebResourceRequestedEventHandler, take_pwstr,
@@ -13,10 +13,12 @@ use crate::asset_stream::stream;
 use crate::assets::{ASSET_ORIGIN, Asset, Roots, Status};
 
 pub(crate) fn start(
-    app: &mut App,
+    app: &AppHandle,
     data_dir: &Path,
 ) -> std::result::Result<(), Box<dyn std::error::Error>> {
-    app.manage(Roots::configured(app)?);
+    if app.try_state::<Arc<Roots>>().is_none() {
+        app.manage(Roots::configured(app, data_dir)?);
+    }
     build(app, crate::MAIN_WINDOW, data_dir)?;
     Ok(())
 }

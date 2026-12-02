@@ -54,7 +54,7 @@ function ConfirmDialog({ title, children, close, confirm }: {
 
 export function App() {
   const [state, dispatch] = useReducer(reducer, initialState);
-  const [recent, setRecent] = useState<ConversationRef[]>([]);
+  const [recent, setRecent] = useState<ConversationRef[]>();
   const [inspector, setInspector] = useState<Inspector>();
   const [modelChoice, setModelChoice] = useState<ModelRoute | null>(null);
   const [preferencesPage, setPreferencesPage] = useState<SettingsPageId>();
@@ -187,7 +187,7 @@ export function App() {
     paper.select({ id: result.conversation_id, timeline: result.timeline_id });
     setSideMenu(undefined);
     setDetailRun(undefined);
-    setRecent(entries => [chosen, ...entries.filter(row => row.conversation_id !== chosen.conversation_id)]);
+    setRecent(entries => [chosen, ...(entries ?? []).filter(row => row.conversation_id !== chosen.conversation_id)]);
     await loadHistory(result.conversation_id);
   }
 
@@ -200,7 +200,7 @@ export function App() {
     void act('project', async () => {
       const selected = await pickProject();
       if (selected) {
-        const saved = recent.find(row => row.project_path === selected && row.timeline_id === activeTimeline
+        const saved = recent?.find(row => row.project_path === selected && row.timeline_id === activeTimeline
           && (row.character_id ?? 'phainon') === characterId);
         await openProject(selected, activeTimeline, characterId, saved?.conversation_id);
       }
@@ -215,7 +215,7 @@ export function App() {
   function switchTimeline(next: PhainonTimeline) {
     if (next === activeTimeline) return;
     if (!conversation) { paper.select({ timeline: next }); return; }
-    const saved = recent.find(row => row.project_path === conversation.project_path && row.timeline_id === next
+    const saved = recent?.find(row => row.project_path === conversation.project_path && row.timeline_id === next
       && (row.character_id ?? 'phainon') === 'phainon');
     void act('project', () => openProject(conversation.project_path, next, 'phainon', saved?.conversation_id));
   }
@@ -329,7 +329,7 @@ export function App() {
     return () => window.removeEventListener('keydown', onShortcut);
   }, []);
 
-  const recentRows = recent.map(row => {
+  const recentRows = (recent ?? []).map(row => {
     const preview = state.conversations[row.conversation_id]?.messages.find(message => message.role === 'user' && message.text.trim())?.text.trim().slice(0, 24);
     const name = row.timeline_id === 'default' ? nameOf(row) : TIMELINES[row.timeline_id].title;
     return <button key={row.conversation_id} aria-current={row.conversation_id === activeId ? 'page' : undefined}
@@ -391,7 +391,7 @@ export function App() {
           speaking={signals.speaking}
           connected={isConnected}
           busy={busy}
-          recentRows={recentRows}
+          recentRows={recentRows} firstRun={recent?.length === 0 && isConnected ? openPreferences : undefined}
           chooseProject={chooseProject}
           openRun={openRunDetails}
           retryVerdict={retryVerdict}

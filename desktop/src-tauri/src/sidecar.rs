@@ -3,13 +3,15 @@ use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
-use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
+use std::process::{Child, ChildStderr, ChildStdin, ChildStdout, Command, Stdio};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
-use tauri::{AppHandle, Emitter};
+use tauri::{AppHandle, Emitter, Manager};
 use tokio::sync::oneshot;
+
+use crate::sidecar_log::SidecarLog;
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
 pub struct RpcError {
@@ -53,20 +55,24 @@ pub struct Bridge {
 }
 
 impl Bridge {
-    pub fn start(app: AppHandle, data_dir: &Path) -> Self {
+    pub fn start(app: AppHandle, data_dir: &Path, generation: u64, log: Arc<SidecarLog>) -> Self {
         let relay = Arc::new(Mutex::new(Relay {
             input: None,
             pending: HashMap::new(),
             failure: None,
         }));
-        let process = match spawn(data_dir) {
-            Ok((process, input, output)) => {
+        let process = match spawn(&app, data_dir) {
+            Ok((process, input, output, stderr)) => {
+                let diagnostics = Arc::clone(&log);
+                thread::spawn(move || diagnostics.collect(stderr));
                 relay.lock().unwrap().input = Some(input);
                 let subscribed = Arc::clone(&relay);
-                thread::spawn(move || read_stdout(output, &subscribed, &app));
+                let diagnostics = Arc::clone(&log);
+                thread::spawn(move || read_stdout(output, &subscribed, &app, &diagnostics, generation));
                 Some(process)
             }
             Err(error) => {
+                log.record(error.code.as_str().unwrap_or("SIDECAR_SPAWN"));
                 relay.lock().unwrap().failure = Some(error);
                 None
             }
@@ -152,7 +158,7 @@ fn write_frame(
         .map_err(|_| disconnected())
 }
 
-fn read_stdout(output: ChildStdout, relay: &Mutex<Relay>, app: &AppHandle) {
+fn read_stdout(output: ChildStdout, relay: &Mutex<Relay>, app: &AppHandle, log: &SidecarLog, generation: u64) {
     let mut failure = disconnected();
     for line in BufReader::new(output).lines() {
         let frame = line
@@ -189,15 +195,20 @@ fn read_stdout(output: ChildStdout, relay: &Mutex<Relay>, app: &AppHandle) {
         connected: false,
         error: Some(failure.clone()),
     };
-    {
+    let unexpected = {
         let mut relay = relay.lock().unwrap();
-        relay.input = None;
+        let running = relay.input.take().is_some();
         relay.failure = Some(failure.clone());
         for (_, pending) in relay.pending.drain() {
             let _ = pending.send(Err(failure.clone()));
         }
+        running
+    };
+    if unexpected {
+        log.record(failure.code.as_str().unwrap_or("SIDECAR_DISCONNECTED"));
+        let _ = app.emit("sidecar-status", status);
+        crate::recovery::sidecar_ended(app.clone(), generation);
     }
-    let _ = app.emit("sidecar-status", status);
 }
 
 fn root() -> PathBuf {
@@ -222,7 +233,22 @@ fn python(root: &Path) -> PathBuf {
     }
 }
 
-fn spawn(data_dir: &Path) -> Result<(Process, ChildStdin, ChildStdout), RpcError> {
+fn launch_command(app: &AppHandle) -> Result<Command, RpcError> {
+    let resources = app.path().resource_dir()
+        .map_err(|error| RpcError::new("SIDECAR_RESOURCES", error.to_string()))?;
+    let bundled = resources.join("sidecar/phainon-agent-sidecar.exe");
+    if bundled.try_exists().map_err(|error| RpcError::new("SIDECAR_RESOURCES", error.to_string()))? {
+        let mut command = Command::new(bundled);
+        command.current_dir(&resources)
+            .env("PHAINON_MOBILE_DIST", resources.join("mobile"))
+            .env_remove("PYTHONPATH")
+            .env_remove("PYTHONHOME");
+        return Ok(command);
+    }
+    if !(tauri::is_dev() || std::env::var_os("PHAINON_PYTHON").is_some()
+        || std::env::var_os("PHAINON_ROOT").is_some()) {
+        return Err(RpcError::new("SIDECAR_MISSING", "安装目录缺少内置 Sidecar。请重新安装 Phainon。"));
+    }
     let root = root()
         .canonicalize()
         .map_err(|error| RpcError::new("SIDECAR_ROOT", error.to_string()))?;
@@ -233,15 +259,19 @@ fn spawn(data_dir: &Path) -> Result<(Process, ChildStdin, ChildStdout), RpcError
     let python_path = std::env::join_paths(paths)
         .map_err(|error| RpcError::new("SIDECAR_ROOT", error.to_string()))?;
     let mut command = Command::new(python(&root));
-    command
-        .args(["-u", "-m", "phainon_agent.backend.sidecar"])
+    command.args(["-u", "-m", "phainon_agent.backend.sidecar"])
         .current_dir(&root)
-        .env("PHAINON_APP_DATA", data_dir)
         .env("PYTHONPATH", python_path)
-        .env("PYTHONUTF8", "1")
+        .env("PYTHONUTF8", "1");
+    Ok(command)
+}
+
+fn spawn(app: &AppHandle, data_dir: &Path) -> Result<(Process, ChildStdin, ChildStdout, ChildStderr), RpcError> {
+    let mut command = launch_command(app)?;
+    command.env("PHAINON_APP_DATA", data_dir)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
-        .stderr(Stdio::inherit());
+        .stderr(Stdio::piped());
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
@@ -258,6 +288,7 @@ fn spawn(data_dir: &Path) -> Result<(Process, ChildStdin, ChildStdout), RpcError
     })?;
     let input = child.stdin.take().expect("Sidecar stdin was piped");
     let output = child.stdout.take().expect("Sidecar stdout was piped");
+    let stderr = child.stderr.take().expect("Sidecar stderr was piped");
     Ok((
         Process {
             child,
@@ -266,6 +297,7 @@ fn spawn(data_dir: &Path) -> Result<(Process, ChildStdin, ChildStdout), RpcError
         },
         input,
         output,
+        stderr,
     ))
 }
 

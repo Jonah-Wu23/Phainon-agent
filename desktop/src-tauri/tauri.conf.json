@@ -40,7 +40,8 @@
     }
   },
   "bundle": {
-    "active": false,
+    "active": true,
+    "targets": ["nsis"],
     "icon": ["icons/icon.ico", "icons/icon.png"],
     "resources": {
       "../../assets/characters/phainon/pixel/": "assets/characters/phainon/pixel/",

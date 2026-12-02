@@ -157,7 +157,8 @@ mod windows {
                             let ui = app.clone();
                             if app
                                 .run_on_main_thread(move || {
-                                    if let Some(window) = ui.get_webview_window("main") {
+                                    if let Some(window) = ui.get_webview_window("main")
+                                        .or_else(|| ui.get_webview_window(crate::recovery::LABEL)) {
                                         let result = window
                                             .show()
                                             .and_then(|()| window.unminimize())

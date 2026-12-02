@@ -38,6 +38,7 @@ htmlcov/
 node_modules/
 desktop/dist/
 desktop/mobile-dist/
+desktop/.artifacts/phase6/
 desktop/src-tauri/target/
 desktop/src-tauri/gen/
 desktop/src-tauri/resources/sidecar/

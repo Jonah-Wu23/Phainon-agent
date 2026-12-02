@@ -172,6 +172,19 @@
 .easel-shell .inline-error { color: var(--bad); border-left: 2px solid var(--bad); padding-block: 5px; }
 
 .easel { grid-area: easel; min-width: 0; min-height: 0; position: relative; z-index: 1; }
+.easel-torn-edge {
+  position: absolute; left: -1px; top: 0; bottom: 0; height: 100%; z-index: 3;
+  pointer-events: none; user-select: none; transition: opacity 150ms ease-out;
+}
+.easel[data-stage='workshop'] > .easel-torn-edge { opacity: 0; }
+.easel[data-reduced] > .easel-torn-edge { transition: none; }
+@media (width >= 960px) {
+  .easel-shell:has(> .easel:not([data-stage='workshop'])) > .letter-paper > .letter-topbar {
+    border-image: linear-gradient(90deg, var(--line) calc(100% - 28px), transparent) 1;
+  }
+}
+.easel:not([data-stage='workshop']) :is(.easel-art, .easel-empty, .easel-character),
+.easel:not([data-stage='workshop']) .easel-brush:not([data-stage-brush='workshop']) > canvas { mask: none; }
 .easel-art, .easel-empty, .easel-character, .easel-brush > canvas {
   mask: var(--easel-paper-edge) left top / var(--easel-paper-edge-size) no-repeat;
 }
@@ -220,6 +233,7 @@
 @media (min-width: 1600px) { .shell.easel-shell[data-timeline] { --easel-width: 50%; --letter-width: 720px; } }
 @media (min-width: 960px) and (max-width: 1279px) { .shell.easel-shell[data-timeline] { --easel-width: 40%; --letter-width: 600px; } }
 @media (width < 960px) {
+  .easel-torn-edge { inset: auto 0 -1px; width: 100%; }
   .shell.easel-shell[data-timeline] { grid-template-areas: 'easel' 'paper'; grid-template-rows: 30vh minmax(0, 1fr); grid-template-columns: minmax(0, 1fr);
     --letter-width: 100%; --letter-left: 16px; --letter-right: 16px; }
   .easel-shell .letter-topbar { padding: 25px 15px 0; min-height: 74px; gap: 12px; }

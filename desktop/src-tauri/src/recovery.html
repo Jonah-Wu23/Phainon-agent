@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>白厄 · 安全模式</title>
+<style>
+  :root { color-scheme: light; color: #22303c; background: #f4efe3; font: 15px/1.65 "Microsoft YaHei UI", "Segoe UI", sans-serif; }
+  body { margin: 0; min-height: 100vh; background: linear-gradient(125deg, #faf7ed, #f4efe3 52%, #eae2d0); }
+  main { max-width: 39rem; padding: clamp(28px, 8vw, 68px); margin: 0 auto; }
+  header { border-top: 1px solid #d8cdb6; padding-top: 16px; }
+  h1 { font: 500 clamp(26px, 5vw, 34px)/1.3 "Songti SC", SimSun, serif; margin: 8px 0 12px; }
+  .byline { color: #7a5a12; letter-spacing: .15em; margin: 0; }
+  .lead { color: #55626e; margin: 0 0 22px; }
+  .actions { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+  button { font: inherit; padding: 6px 12px; color: #22303c; border: 1px solid #cbbda0; border-radius: 4px; background: #faf7ed; cursor: pointer; }
+  button:first-child { color: #fff; background: #2f6492; border-color: #2f6492; }
+  button:focus-visible { outline: 2px solid #3f7fb5; outline-offset: 2px; }
+  button:disabled { opacity: .56; cursor: wait; }
+  output { display: block; min-height: 1.7em; margin: 14px 0 0; }
+  output[data-error] { color: #8b3327; }
+  pre { margin: 12px 0 0; padding: 12px; max-height: 180px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; border: 1px solid #d8cdb6; background: #faf7ed; font: 13px/1.6 Consolas, "Microsoft YaHei UI", monospace; }
+</style>
+<main>
+  <header>
+    <p class="byline">画架信笺 · 安全模式</p>
+    <h1>主窗口暂未打开</h1>
+    <p class="lead">可以先查看崩溃日志。若本机设置或会话库损坏，可以备份后重新开始。备份留在应用数据目录。</p>
+  </header>
+  <div class="actions">
+    <button id="retry">重新启动主窗口</button>
+    <button id="logs" aria-controls="diagnostics" aria-expanded="false">查看脱敏崩溃日志</button>
+    <button id="folder">打开日志目录</button>
+    <button id="reset">备份并重置本机应用配置</button>
+  </div>
+  <output id="notice" aria-live="polite"></output>
+  <pre id="diagnostics" hidden tabindex="0" aria-label="脱敏崩溃日志"></pre>
+</main>
+<script nonce="phainon-safe-mode">
+  const notice = document.getElementById('notice');
+  const diagnostics = document.getElementById('diagnostics');
+  const logs = document.getElementById('logs');
+  const buttons = [...document.querySelectorAll('button')];
+  function invoke(command) { return window.__TAURI_INTERNALS__.invoke(command); }
+  async function action(callback) {
+    buttons.forEach(button => { button.disabled = true; });
+    notice.removeAttribute('data-error');
+    notice.textContent = '';
+    try { await callback(); }
+    catch (error) {
+      notice.setAttribute('data-error', '');
+      notice.textContent = typeof error === 'string' ? error : error.message;
+    } finally { buttons.forEach(button => { button.disabled = false; }); }
+  }
+  logs.onclick = () => action(async () => {
+    diagnostics.textContent = await invoke('safe_logs') || '当前未收到 Sidecar 诊断。';
+    diagnostics.hidden = false;
+    logs.setAttribute('aria-expanded', 'true');
+    diagnostics.focus();
+  });
+  document.getElementById('folder').onclick = () => action(() => invoke('safe_open_logs'));
+  document.getElementById('reset').onclick = () => {
+    if (!window.confirm('会话与应用设置将移入备份。继续重置吗？')) return;
+    void action(async () => { notice.textContent = await invoke('safe_reset'); });
+  };
+  document.getElementById('retry').onclick = () => action(async () => {
+    await invoke('safe_retry');
+    notice.textContent = '已发起重试。如果仍停留在此页，请查看最新日志。';
+  });
+</script>
+</html>

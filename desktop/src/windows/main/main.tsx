@@ -1,6 +1,7 @@
 import { createRoot } from 'react-dom/client';
 import { App } from './App';
-import { isTauri } from '@tauri-apps/api/core';
+import { invoke, isTauri } from '@tauri-apps/api/core';
+import { useEffect } from 'react';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import '../../shared/fonts.css';
 import './styles.css';
@@ -14,4 +15,16 @@ if (isTauri()) {
   if (import.meta.hot) import.meta.hot.dispose(() => void subscription.then(unlisten => unlisten()));
 }
 
-createRoot(document.getElementById('root')!).render(<App />);
+function DesktopRoot() {
+  useEffect(() => {
+    if (isTauri()) void invoke('main_window_ready').catch(console.error);
+  }, []);
+  return <App />;
+}
+
+createRoot(document.getElementById('root')!, {
+  onUncaughtError(error, info) {
+    console.error(error, info);
+    if (isTauri()) void invoke('main_window_failed').catch(console.error);
+  },
+}).render(<DesktopRoot />);

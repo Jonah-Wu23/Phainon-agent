@@ -10,10 +10,14 @@ mod asset_webview;
 mod assets;
 mod instance;
 mod partner;
+mod recovery;
+mod recovery_data;
 mod sidecar;
+mod sidecar_log;
 
 use serde_json::Value;
-use sidecar::{Bridge, RpcError, Status};
+use recovery::Recovery;
+use sidecar::{RpcError, Status};
 use tauri::{Manager, State, utils::config::WindowConfig};
 
 const MAIN_WINDOW: &str = "main";
@@ -31,13 +35,13 @@ fn window_config<'a>(
 }
 
 #[tauri::command]
-fn sidecar_status(bridge: State<'_, Bridge>) -> Status {
-    bridge.status()
+fn sidecar_status(recovery: State<'_, Recovery>) -> Status {
+    recovery.bridge().map_or_else(recovery::disconnected_status, |bridge| bridge.status())
 }
 
 #[tauri::command]
 async fn sidecar_request(
-    bridge: State<'_, Bridge>,
+    recovery: State<'_, Recovery>,
     method: String,
     params: Value,
 ) -> Result<Value, RpcError> {
@@ -95,6 +99,7 @@ async fn sidecar_request(
             ));
         }
     }
+    let bridge = recovery.bridge().ok_or_else(|| RpcError::new("SIDECAR_DISCONNECTED", "Sidecar 尚未连接。"))?;
     bridge.request(&method, params).await
 }
 
@@ -129,37 +134,44 @@ fn main() {
     };
     let primary = std::sync::Arc::new(primary);
     let setup = std::sync::Arc::clone(&primary);
+    let handler: fn(tauri::ipc::Invoke<tauri::Wry>) -> bool = tauri::generate_handler![
+        sidecar_status, sidecar_request, list_backdrops, configure_gallery, inspect_gallery,
+        partner::stage_partner_open, partner::stage_partner_context, partner::stage_partner_update,
+        partner::stage_partner_close, partner::stage_partner_pin, recovery::safe_logs,
+        recovery::safe_reset, recovery::safe_open_logs, recovery::safe_retry,
+        recovery::main_window_ready, recovery::main_window_failed,
+    ];
     let app = tauri::Builder::default()
+        .register_uri_scheme_protocol("phainon-recovery", |_, request| recovery::page(request))
         .plugin(tauri_plugin_dialog::init())
         .setup(move |app| {
-            app.manage(Bridge::start(app.handle().clone(), &setup.data_dir));
+            app.manage(Recovery::new(setup.data_dir.clone()));
             app.manage(partner::PartnerState::new(&setup.data_dir));
             #[cfg(windows)]
-            {
-                asset_webview::start(app, &setup.data_dir)?;
-                setup.activation.listen(app.handle().clone());
-            }
-            #[cfg(not(windows))]
-            tauri::WebviewWindowBuilder::from_config(app, window_config(app, MAIN_WINDOW)?)?
-                .build()?;
+            setup.activation.listen(app.handle().clone());
+            recovery::start(app.handle());
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![
-            sidecar_status,
-            sidecar_request,
-            list_backdrops,
-            configure_gallery,
-            inspect_gallery,
-            partner::stage_partner_open,
-            partner::stage_partner_context,
-            partner::stage_partner_update,
-            partner::stage_partner_close,
-            partner::stage_partner_pin,
-        ])
+        .invoke_handler(move |invoke| {
+            if recovery::permitted(invoke.message.webview().label(), invoke.message.command()) {
+                handler(invoke)
+            } else {
+                invoke.resolver.reject("这个窗口不能调用该命令。");
+                true
+            }
+        })
         .build(tauri::generate_context!())
         .expect("桌面主窗初始化失败");
 
     app.run(|handle, event| match event {
+        tauri::RunEvent::WindowEvent {
+            label,
+            event: tauri::WindowEvent::CloseRequested { api, .. },
+            ..
+        } if label == MAIN_WINDOW || label == recovery::LABEL => {
+            api.prevent_close();
+            handle.exit(0);
+        }
         tauri::RunEvent::WindowEvent {
             label,
             event: tauri::WindowEvent::Destroyed,
@@ -167,7 +179,7 @@ fn main() {
         } => {
             partner::window_destroyed(handle, &label);
         }
-        tauri::RunEvent::Exit => handle.state::<Bridge>().shutdown(),
+        tauri::RunEvent::Exit => handle.state::<Recovery>().stop(),
         _ => {}
     });
 }

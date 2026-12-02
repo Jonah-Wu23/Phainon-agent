@@ -7,6 +7,8 @@ import { MessageMarkdown } from './markdown';
 import { ApprovalReceipt, ApprovalStrip, WorkLetter } from './panels';
 import { CharacterAvatar } from './stage';
 import type { Conversation } from './state';
+import { FirstRun } from './FirstRun';
+import type { SettingsPageId } from './Settings';
 
 interface Props {
   chat: RefObject<HTMLDivElement | null>;
@@ -19,6 +21,7 @@ interface Props {
   connected: boolean;
   busy: ReadonlySet<string>;
   recentRows: ReactNode[];
+  firstRun?: (page: SettingsPageId) => void;
   chooseProject: () => void;
   openRun: (id: string) => void;
   retryVerdict?: (id: string) => void;
@@ -28,7 +31,7 @@ interface Props {
 
 export function LetterTranscript({
   chat, followChat, conversation, characterName, assets, speaking, renderAvatar, connected,
-  busy, recentRows, chooseProject, openRun, retryVerdict, resolveApproval, directReceipt,
+  busy, recentRows, firstRun, chooseProject, openRun, retryVerdict, resolveApproval, directReceipt,
 }: Props) {
   const messages = conversation?.messages ?? [];
   const runs = Object.values(conversation?.runs ?? {});
@@ -127,9 +130,11 @@ export function LetterTranscript({
               <div className="recent-list">{recentRows}</div>
             </>
           ) : null}
-          <button className="button quiet" disabled={!connected || busy.has('project')} onClick={chooseProject}>
-            <FolderOpen size={16} />打开项目
-          </button>
+          {firstRun ? <FirstRun disabled={busy.has('project')} chooseProject={chooseProject} settings={firstRun} /> : (
+            <button className="button quiet" disabled={!connected || busy.has('project')} onClick={chooseProject}>
+              <FolderOpen size={16} />打开项目
+            </button>
+          )}
         </section>
       )}
     </div>

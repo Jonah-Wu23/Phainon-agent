@@ -1,0 +1,26 @@
+.first-letter {
+  max-width: 29rem;
+  padding: 18px 0 12px 20px;
+  border-left: 1px solid var(--line);
+  color: var(--ink-2);
+}
+.letter-start .first-letter h2 { margin: 0 0 10px; color: var(--ink); font-size: 20px; }
+.first-letter p { margin: 0 0 14px; }
+.first-letter-project { min-height: 36px; }
+.first-letter-connection, .first-letter-links {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6px 12px;
+  margin-top: 12px;
+  font-size: 13px;
+}
+.first-letter :is(.first-letter-links, .first-letter-connection) button {
+  padding: 2px 0;
+  border: 0;
+  background: transparent;
+  color: var(--link);
+  font: inherit;
+  cursor: pointer;
+}
+.first-letter :is(.first-letter-links, .first-letter-connection) button:hover { text-decoration: underline; }

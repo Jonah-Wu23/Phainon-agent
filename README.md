@@ -44,18 +44,35 @@
 
 ---
 
-## 环境要求（目标栈）
+## 安装与首次运行
 
-- **OS**：Windows 10/11 x64（桌面主平台）
-- **Python**：3.11+
-- **Node.js**：22+（当前环境已验证兼容 Node 24）
-- **Rust**：stable（Tauri v2 宿主构建）
-- **DeepSeek Harness (`dsh`)**：锁定版本（Phase 0 验证后写入 `runtimes/dsh/manifest.json`）
+使用 Windows 10/11 x64 的 NSIS 安装包，启动 **Phainon**。安装包自带 Python Sidecar、画架工坊素材和手机页面，运行时无需安装 Python、Node.js 或 Rust。没有图库时，画架显示内置外光风景；信纸上的「准备第一封信」可打开项目目录、进入连接设置，也可按需配置图库、3D 模型和声音。
+
+角色对话支持服务商的标准 API 与本地模型。编程执行复用已安装的兼容桌面版 DeepSeek Harness；也可在「设置 → 连接」为它配置标准 API。第三方订阅适配依赖用户自行安装并配置的兼容插件，独立于服务商官方 API。兼容版本见 [DSH 清单](runtimes/dsh/manifest.json)。
+
+应用数据默认存放在 %LOCALAPPDATA%\PhainonAgent。安全模式可打开脱敏诊断和日志目录，也可备份设置与会话库，再重新打开主窗。隔离验收使用 [首次运行脚本](scripts/tauri-with-first-run-reset.ps1)。
+
+## 从源码构建 Windows 安装包
+
+需要 PowerShell 7、Windows x64 Python 3.11+、Node.js 22+、Rust 1.88+ 和 NSIS。开发环境安装测试依赖，使用只含应用、语音依赖与 PyInstaller 的独立构建环境冻结 Sidecar。
+
+```powershell
+python -m pip install -e '.[dev]'
+npm --prefix desktop ci
+python -m venv desktop/src-tauri/target/sidecar-build-venv
+$sidecarPython = 'desktop/src-tauri/target/sidecar-build-venv/Scripts/python.exe'
+& $sidecarPython -m pip install '.[voice]' 'pyinstaller==6.16.0'
+./scripts/release.ps1 -CheckOnly
+# 显式暂存并提交通过校验的改动后，从干净的本地 main 运行：
+./scripts/release.ps1 -SidecarPython $sidecarPython
+```
+
+[发版脚本](scripts/release.ps1)输出安装包路径、字节数、SHA-256 和对应的 Git 提交；上一版记录保存在同目录的 release-manifest.prev.json。
 
 ---
 
 ## 版权与合规说明
 
-- 本仓库**原创源代码**采用 Apache-2.0 许可证。
+- 本仓库**原创源代码**采用 [Apache-2.0 许可证](LICENSE)。随包组件和上游参考见[第三方声明](THIRD_PARTY_NOTICES.md)。
 - 角色“白厄”及相关世界观文本、参考语音与 MMD 模型素材为《崩坏：星穹铁道》非官方同人衍生内容，版权归上海米哈游海渊城科技有限公司 / HoYoverse 及对应模型/动作原作者所有，**严禁商用**，不受代码开源协议覆盖。
-- 模型与语音服务均使用用户个人账号凭据，本地存储且仅留存于用户 PC；应用界面明确区分官方 API、官方 ACP 代理登录与第三方订阅适配通道。
+- 模型与语音服务均使用用户个人账号凭据，本地存储且仅留存于用户 PC；应用界面明确区分标准 API 与第三方订阅适配通道。

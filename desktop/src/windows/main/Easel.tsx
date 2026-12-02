@@ -15,6 +15,7 @@ import { PixelStage } from '../stage-pixel/PixelStage';
 import { useWorkshopStage, type WorkshopStatus } from '../stage-pixel/workshop';
 import type { PixelRenderer, WorkshopPreview } from '../stage-pixel/engine/renderer';
 import { assetUrl } from './avatar-paint';
+import { TornPaperEdge } from './TornPaperEdge';
 
 interface Props {
   onAssetsChanged: () => void;
@@ -423,6 +424,7 @@ export function Easel({ timeline, paused, assets, workshop, workshopHidden, powe
         current={active.previous} incoming={active.next} width={size.width} height={size.height} narrowed={size.narrow} reduced={reduced}
         overWorkshop={showWork} onBrush={onBrush} onSettle={() => setVisible(active.next)} onEnd={() => setTransition(undefined)} />
     </div> : null}
+    {size.width > 0 && size.height > 0 && <TornPaperEdge length={size.narrow ? size.width : size.height} narrow={size.narrow} />}
     {!showCharacter && <div className="easel-label easel-stage-picker" role="group" aria-label="选择画架舞台">
       {!partner.away && !showWork && !wantsWork && <EaselCaption assets={assets} frame={frame} unavailable={unavailable} retry={retry} pinned={pinned}
         togglePin={() => setPinned(value => !value)} advance={advance} advancing={!!active} onOpenSettings={onOpenSettings} />}

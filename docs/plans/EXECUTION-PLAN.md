@@ -203,26 +203,18 @@ Phase 4 已在 Tauri 主窗通过真实 DSH 验收。十种机械状态均已实
 
 ---
 
-## Phase 6：稳定化、安全模式、合规检查与 Windows 安装包发布（预计 2–3 天）
+## Phase 6：安全模式、合规检查与 Windows 安装包
 
-> **目标**：完成真机首次运行闭环、发版硬校验、桌面端崩溃安全模式与合规声明，产出可直接分发的 Windows x64 安装包。
+> **发版状态**：0.1.0 由本地发版脚本构建。安装包对应的提交、校验和与隔离安装结果随本地发版记录保存。
 
-### 核心任务
-1. **打包、发版硬校验与资源装配 (`scripts/`)**：
-   - `scripts/build-sidecar.ps1`：使用 PyInstaller 打包 Python Sidecar（含 Silero VAD ONNX）；
-   - `scripts/prepare-dsh-bundle.ps1`：按 `runtimes/dsh/manifest.json` 锁定版本准备兜底的无头 DSH Runtime（不含未授权第三方逆向插件源码，由用户运行期按需安装）；
-   - `scripts/tauri-with-first-run-reset.ps1`：沿用 HSR 最佳实践，每次打包验收前彻底清理 `%LOCALAPPDATA%\PhainonAgent` 与 WebView 存储，确保全新用户首次启动引导完整可测；
-   - **程序化发版硬限制**：打包脚本强制校验本地全量测试通过、版本号与更新日志已同步更新，未满足则直接拦截构建，并保留上一版发布配置支持快速回滚。
-2. **桌面端启动安全模式（Safe Mode）**：
-   - 当 Sidecar 启动失败、本地配置损坏或 WebGL 初始化异常时，Tauri 宿主自动退回零外部依赖的极简安全模式恢复弹窗（提供查看崩溃日志、一键重置配置、跳转下载新版入口），避免用户陷入白屏死局。
-3. **全量真机回归与 Playwright E2E**：
-   - 首次启动引导（项目绑定 + 模型/桌面版 DSH 自动探测 + 语音与素材库配置）→ 画架 3D 白厄触摸语音 → 同一对话内委派自动转入像素工坊完成真实编程与审批 → 导入自定义酒馆卡+MMD → 手机扫码配对。
-4. **版权与合规终审**：
-   - 补全 `LICENSE`（Apache-2.0）、`THIRD_PARTY_NOTICES.md`（逐项列明 HSR、Anima、Three.js MMD、PixiJS、Ammo.js、DeepSeek Harness、模型/动作原作者与 HoYoverse 非商用同人声明）。
-   - 核查代码与打包产物中零硬编码密钥、零日志泄露 API Key、第三方订阅通道均有明确风险标识。
+- [Sidecar 构建](../../scripts/build-sidecar.ps1)冻结运行依赖、角色资源、DSH 桥接与 Silero VAD。安装版宿主直接启动内置程序，像素工坊、Ammo.js 和手机页面一并安装。
+- [DSH 桥接检查](../../scripts/prepare-dsh-bundle.ps1)按清单核对精确包版本与文件校验值。执行复用兼容的桌面版 DSH；标准 API 是模型连接的保底路径。安装包不附带 DSH 二进制或第三方订阅插件，订阅适配独立于服务商官方 API。
+- 首次运行直接打开画架信笺，准备卡连到项目目录和各项设置。可用[隔离启动脚本](../../scripts/tauri-with-first-run-reset.ps1)检查空数据目录。Sidecar 或主窗启动失败时，安全模式提供脱敏日志、备份并重置应用数据库、打开日志目录与重启；舞台渲染错误仍就地切回静画。
+- [发版脚本](../../scripts/release.ps1)验证版本、全量测试、合规资源和干净的本地提交，再构建 Windows x64 NSIS 安装包。[代码许可](../../LICENSE)和[第三方声明](../../THIRD_PARTY_NOTICES.md)随包提供。
 
 ### 验收门禁
-- 在干净 Windows 环境下安装生成的 NSIS `.exe` 安装包，无开发者工具依赖即可完成上述全流程真机验收。
+
+在隔离安装和隔离数据目录下验证首次运行、损坏数据库恢复、真实模型对话与委派审批、LAN 手机配对、关闭进程和卸载；仅以安装包本身的验收记录为准。
 
 ---
 
@@ -230,7 +222,7 @@ Phase 4 已在 Tauri 主窗通过真实 DSH 验收。十种机械状态均已实
 
 | 风险 | 概率 | 影响 | 确定性应对方案 |
 | :--- | :---: | :---: | :--- |
-| 桌面版 DSH 升级导致 SDK 协议或 Profile 加载破坏性变更 | 高 | 高 | Phase 0 已加入版本握手检查；DSH 执行由 `drivers/execution/` 和 `runtimes/dsh/` 负责，`dsh_sdk.py` 保留 `DshSdkDriver` 导入入口。不兼容时直接报错，内置锁定版 `bundled` 仍在规划。 |
+| 桌面版 DSH 升级导致 SDK 协议或 Profile 加载破坏性变更 | 高 | 高 | Phase 0 已加入版本握手检查；DSH 执行由 `drivers/execution/` 和 `runtimes/dsh/` 负责，`dsh_sdk.py` 保留 `DshSdkDriver` 导入入口。不兼容时直接报出版本差异。角色对话可选标准 API，编程执行需要本机兼容的桌面版 DSH。 |
 | `dsh-chatgpt-subscription` 部分非公开订阅线路被上游封禁或失效 | 高 | 中 | 外部按需加载且各线路彼此隔离，单条失效不影响主程序与其他线路；标准官方 API 线路（DeepSeek / OpenAI / Anthropic / Gemini / 中转）随时保底。 |
 | 第三方导入 PMX 骨骼命名混乱、贴图路径编码（Shift-JIS/GBK）乱码导致渲染失败 | 中 | 中 | `mmd-loader` 内置路径编码兼容、标准骨骼别名表与缺骨骼安全降级，加载失败按 Let It Fail 给出明确缺失文件清单而非黑屏。 |
 | 3D 与像素两套舞台同时高帧率渲染导致集显本风扇狂转或 WebView 崩溃 | 中 | 高 | 3D 与像素工坊两套舞台默认单活跃互斥，暂停未显示舞台的渲染循环，非活跃 10 分钟释放资源，并提供「只看画」与省电开关。 |

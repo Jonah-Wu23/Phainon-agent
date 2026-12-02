@@ -4,8 +4,8 @@
 
 ## 运行模式
 
-1. **`desktop_reuse`（默认优先）**：在独立的 `phainon-sdk` profile 加载 `dsh-base`、`dsh-sdk-app` 和官方 `dsh-experimental-auto-review`。DSH 在进程内复用 `DSH_HOME` 下的凭据、桌面订阅插件及 Provider 配置（包括 Loader 表达式）。Phainon 管理自己的预设，阻止订阅插件同步预设。独立 profile、会话和存储默认位于 `%LOCALAPPDATA%\PhainonAgent\dsh-sdk`。订阅插件使用绑定 `127.0.0.1` 临时端口的原生 HTTP 服务，Python 通过 stdio 使用 SDK。
-2. **`bundled`（规划）**：未安装兼容的桌面版 DSH 时使用随应用分发的无头 DSH。目前桌面启动器找不到兼容安装时会报错。
+1. **`desktop_reuse`（默认优先）**：在独立的 `phainon-sdk` profile 加载 `dsh-base`、`dsh-sdk-app` 和官方 `dsh-experimental-auto-review`。DSH 在进程内复用 `DSH_HOME` 下的凭据、桌面订阅插件及 Provider 配置（包括 Loader 表达式）。Phainon 管理自己的预设，阻止订阅插件同步预设。独立 profile、会话和存储默认位于 `%LOCALAPPDATA%\PhainonAgent\dsh-sdk`，指定 `PHAINON_APP_DATA` 时随应用数据一起隔离。订阅插件使用绑定 `127.0.0.1` 临时端口的原生 HTTP 服务，Python 通过 stdio 使用 SDK。
+2. **标准 API**：角色对话可直连服务商接口；编程执行仍复用兼容的桌面版 DSH，并可为其指定标准 API 模型。Phainon 安装包只附带本目录的开源桥接脚本和控制插件，不附带 DSH 或第三方订阅插件。
 
 ## Python 启动
 
