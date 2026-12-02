@@ -90,7 +90,14 @@ function Assert-FrozenResources {
     $expected = & (Join-Path $PSScriptRoot 'prepare-dsh-bundle.ps1') | ForEach-Object { $_.Substring('runtimes/dsh/'.Length) }
     $actual = @(Get-BundleFiles $dshRoot | ForEach-Object { [IO.Path]::GetRelativePath($dshRoot, $_.FullName).Replace('\', '/') })
     if (Compare-Object -ReferenceObject $expected -DifferenceObject $actual) { throw '冻结包中 DSH 文件不符合桥接清单。' }
+    $sourceCA = & $SidecarPython -c 'from certifi import where; print(where())'
     foreach ($item in (Get-BundleFiles $frozen)) {
+        if ($item.FullName -eq (Join-Path $frozen '_internal/certifi/cacert.pem')) {
+            if ((Get-FileHash -LiteralPath $item.FullName).Hash -ne (Get-FileHash -LiteralPath $sourceCA).Hash) {
+                throw '冻结包的公开 CA 证书与 Certifi 原件不符。'
+            }
+            continue
+        }
         if ($item.Extension -notin '.dll', '.pyd', '.exe') {
             if ($item.Name -match $unsafePath -or $item.Extension -in '.vmd', '.pmx', '.pmd', '.wav') {
                 throw "冻结资源不允许：$($item.Name)"

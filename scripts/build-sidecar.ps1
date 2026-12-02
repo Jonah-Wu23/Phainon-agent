@@ -27,7 +27,7 @@ foreach ($file in 'silero_vad_v5.onnx', 'silero-vad-LICENSE.txt') {
 }
 
 $build = @(
-    '--onedir', '--console', '--noconfirm', '--name', $name,
+    '--onedir', '--console', '--noupx', '--noconfirm', '--name', $name,
     '--specpath', $work, '--workpath', $work, '--distpath', $dist,
     '--paths', (Join-Path $root 'src'), '--paths', $root,
     '--hidden-import', 'phainon_agent.config'
