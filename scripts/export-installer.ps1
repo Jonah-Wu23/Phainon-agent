@@ -1,0 +1,34 @@
+#Requires -Version 7.0
+param(
+    [Parameter(Mandatory)][string]$ManifestPath,
+    [System.Collections.IDictionary]$Release
+)
+
+$ErrorActionPreference = 'Stop'
+$PSNativeCommandUseErrorActionPreference = $true
+$root = Split-Path $PSScriptRoot -Parent
+if ($null -eq $Release) {
+    $Release = [IO.File]::ReadAllText((Get-Item -LiteralPath $ManifestPath).FullName) | ConvertFrom-Json -AsHashtable
+}
+$source = Get-Item -LiteralPath (Join-Path $root $Release.path)
+$dir = Join-Path $root 'desktop/src-tauri/target/phase6-medium'
+if (![IO.Directory]::Exists($dir)) {
+    [void][IO.Directory]::CreateDirectory($dir)
+    icacls $dir /setintegritylevel '(OI)(CI)M' | Out-Null
+}
+$destination = Join-Path $dir $source.Name
+$staged = Join-Path $dir ([IO.Path]::GetRandomFileName())
+try {
+    # 同卷直接移动会保留构建产物的低完整性标签，导致 NSIS 写不了用户的临时目录。
+    [IO.File]::Copy($source.FullName, $staged)
+    if ((Get-FileHash -Algorithm SHA256 -LiteralPath $staged).Hash -ine $Release.sha256) { throw '交付副本与构建清单的 SHA-256 不一致。' }
+    icacls $staged /setintegritylevel M | Out-Null
+    [IO.File]::Move($staged, $destination, $true)
+} finally {
+    [IO.File]::Delete($staged)
+}
+$Release['deliveryPath'] = [IO.Path]::GetRelativePath($root, $destination).Replace([IO.Path]::DirectorySeparatorChar, [char]'/')
+$json = $Release | ConvertTo-Json
+$json | Set-Content -LiteralPath $ManifestPath -Encoding utf8
+Write-Host "可直接双击的安装包：$destination"
+$json

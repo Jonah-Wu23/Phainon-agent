@@ -211,7 +211,7 @@ Phase 4 已在 Tauri 主窗通过真实 DSH 验收。十种机械状态均已实
 - [Sidecar 构建](../../scripts/build-sidecar.ps1)冻结运行依赖、角色资源、DSH 桥接与 Silero VAD。安装版宿主直接启动内置程序；双时间线官图、头像原图、内置服装与动作和像素工坊、奇美拉、Ammo.js、手机页面一并安装。原始大素材在本地暂存，独立于 Git。
 - [DSH 桥接检查](../../scripts/prepare-dsh-bundle.ps1)按清单核对精确包版本与文件校验值。执行复用兼容的桌面版 DSH；标准 API 是模型连接的保底路径。安装包不附带 DSH 二进制或第三方订阅插件，订阅适配独立于服务商官方 API。
 - 首次运行直接打开画架信笺，准备卡连到项目目录和各项设置。可用[隔离启动脚本](../../scripts/tauri-with-first-run-reset.ps1)检查空数据目录。Sidecar 或主窗启动失败时，安全模式提供脱敏日志、备份并重置应用数据库、打开日志目录与重启；舞台渲染错误仍就地切回静画。
-- [发版脚本](../../scripts/release.ps1)验证版本、全量测试、合规资源和干净的本地提交，再构建 Windows x64 NSIS 安装包。[代码许可](../../LICENSE)和[第三方声明](../../THIRD_PARTY_NOTICES.md)随包提供。
+- [发版脚本](../../scripts/release.ps1)验证版本、全量测试、合规资源和干净的本地提交，再构建 Windows x64 NSIS 安装包。脚本自动把可双击的安装包放到 `desktop/src-tauri/target/phase6-medium/`，交付时使用发布清单的 `deliveryPath`。[代码许可](../../LICENSE)和[第三方声明](../../THIRD_PARTY_NOTICES.md)随包提供。
 
 ### 验收门禁
 

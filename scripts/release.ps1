@@ -167,8 +167,7 @@ try {
         bytes = $installer.Length; sha256 = (Get-FileHash -LiteralPath $installer.FullName).Hash.ToLowerInvariant()
         voiceSample = $voiceResource
     }
-    $release | ConvertTo-Json | Set-Content -LiteralPath $record -Encoding utf8
-    $release | ConvertTo-Json
+    & (Join-Path $PSScriptRoot 'export-installer.ps1') -ManifestPath $record -Release $release
 } finally {
     $env:TEMP = $oldTemp
     $env:TMP = $oldTmp
