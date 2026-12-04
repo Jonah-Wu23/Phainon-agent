@@ -18,6 +18,9 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-latest
+    env:
+      # 仓库使用 SHA-256 对象格式，checkout 的 git init 必须按同一格式初始化。
+      GIT_DEFAULT_HASH: sha256
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
