@@ -79,3 +79,11 @@ Thumbs.db
 !.vscode/extensions.json
 .idea/
 *.log
+
+# Android 远程端：SDK 路径、构建产物与签名密钥不进 Git
+android/local.properties
+android/.gradle/
+*.apk
+*.aab
+*.jks
+

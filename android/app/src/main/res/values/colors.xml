@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="paper">#F4EDE1</color>
+    <color name="paper_deep">#E7DAC5</color>
+    <color name="ink">#2A2118</color>
+    <color name="ink_soft">#6B5F52</color>
+    <color name="accent">#B4703C</color>
+    <color name="accent_deep">#8E5527</color>
+    <color name="danger">#A63A2B</color>
+</resources>

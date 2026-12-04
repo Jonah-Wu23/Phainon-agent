@@ -46,9 +46,12 @@
 
 ## 安装与首次运行
 
-当前 Windows 桌面版为 **0.1.2**（[变更记录](CHANGELOG.md)）。Windows 10/11 x64 用户双击 `Phainon_0.1.2_x64-setup.exe`，安装后启动 **Phainon**。安装包不随 Git 源码分发；从源码构建后，在 `desktop/src-tauri/target/phase6-medium/` 取安装包。
+当前版本 **0.1.2**（[变更记录](CHANGELOG.md)），安装包在 [Releases](https://github.com/Jonah-Wu23/Phainon-agent/releases) 下载，不随 Git 源码分发。
 
-安装包自带 Python Sidecar、双时间线官图和情绪头像、白厄与卡厄斯兰那的 3D 模型与动作、白厄参考语音，以及麦田小屋、奇美拉和手机页面。运行时无需安装 Python、Node.js 或 Rust。自选图库可在设置里覆盖内置官图。信纸上的「准备第一封信」可打开项目目录、进入连接设置，也可按需配置图库、3D 模型和声音。
+- **Windows 10/11 x64**：双击 `Phainon_0.1.2_x64-setup.exe`，安装后启动 **Phainon**。
+- **Android 8.0 及以上**：安装 `Phainon_0.1.2_android.apk`。先在电脑打开「设置 → 远程」，开启局域网或公网隧道并生成配对码，手机上点「扫码连接」扫二维码，或直接填电脑地址，配对后显示电脑当前打开的信笺。手机只是远程窗口，对话模型和执行仍跑在电脑上，密钥不离开 PC。源码见 [android](android/README.md)。
+
+Windows 安装包自带 Python Sidecar、双时间线官图和情绪头像、白厄与卡厄斯兰那的 3D 模型与动作、白厄参考语音，以及麦田小屋、奇美拉和手机页面。运行时无需安装 Python、Node.js 或 Rust。自选图库可在设置里覆盖内置官图。信纸上的「准备第一封信」可打开项目目录、进入连接设置，也可按需配置图库、3D 模型和声音。
 
 角色对话支持服务商的标准 API 与本地模型。编程执行复用已安装的兼容桌面版 DeepSeek Harness；也可在「设置 → 连接」为它配置标准 API。第三方订阅适配依赖用户自行安装并配置的兼容插件，独立于服务商官方 API。兼容版本见 [DSH 清单](runtimes/dsh/manifest.json)。
 

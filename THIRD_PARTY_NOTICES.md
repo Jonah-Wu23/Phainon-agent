@@ -17,6 +17,7 @@
 | [思源黑体 SC](desktop/public/fonts/Source-Han-Sans-SC-OFL.txt)与[思源宋体 SC](desktop/public/fonts/Source-Han-Serif-SC-OFL.txt) | SIL Open Font License 1.1，见随包版权声明。 |
 | [更纱黑体 SC](desktop/public/fonts/Sarasa-Mono-SC-OFL.txt) | SIL Open Font License 1.1，见随包版权声明。 |
 | DeepSeek Harness | 在用户电脑上复用兼容的桌面版 DSH。安装包只分发本项目的桥接脚本与控制插件；DSH 的程序、安装归档及订阅插件由用户自行取得和配置。第三方订阅适配不属于服务商的官方 API 授权。 |
+| [ZXing](https://github.com/zxing/zxing)与[ZXing Android Embedded](https://github.com/journeyapps/zxing-android-embedded) | 安卓远程端扫描配对二维码；Apache License 2.0，Copyright ZXing Authors 与 Journey Mobile。 |
 | [cloudflared](https://github.com/cloudflare/cloudflared) | 由用户单独安装，供可选的隧道远程访问使用。Apache License 2.0；安装包不附带该程序。 |
 | [PyInstaller](https://pyinstaller.org/en/stable/license.html) | 用于冻结 Python Sidecar；GPL v2 或更高版本，带 Bootloader 分发例外。构建工具不随应用安装。 |
 
