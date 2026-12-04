@@ -46,11 +46,20 @@
 
 ## 安装与首次运行
 
-当前桌面版为 **0.1.1**（[变更记录](CHANGELOG.md)）。在 Windows 10/11 x64 上运行 NSIS 安装包，安装后启动 **Phainon**。安装包自带 Python Sidecar、双时间线官图和情绪头像、白厄与卡厄斯兰那的 3D 模型与动作，以及麦田小屋、奇美拉和手机页面。运行时无需安装 Python、Node.js 或 Rust。自选图库可在设置里覆盖内置官图；信纸上的「准备第一封信」可打开项目目录、进入连接设置，也可按需配置图库、3D 模型和声音。
+当前 Windows 桌面版为 **0.1.2**（[变更记录](CHANGELOG.md)）。Windows 10/11 x64 用户双击 `Phainon_0.1.2_x64-setup.exe`，安装后启动 **Phainon**。安装包不随 Git 源码分发；从源码构建后，在 `desktop/src-tauri/target/phase6-medium/` 取安装包。
+
+安装包自带 Python Sidecar、双时间线官图和情绪头像、白厄与卡厄斯兰那的 3D 模型与动作、白厄参考语音，以及麦田小屋、奇美拉和手机页面。运行时无需安装 Python、Node.js 或 Rust。自选图库可在设置里覆盖内置官图。信纸上的「准备第一封信」可打开项目目录、进入连接设置，也可按需配置图库、3D 模型和声音。
 
 角色对话支持服务商的标准 API 与本地模型。编程执行复用已安装的兼容桌面版 DeepSeek Harness；也可在「设置 → 连接」为它配置标准 API。第三方订阅适配依赖用户自行安装并配置的兼容插件，独立于服务商官方 API。兼容版本见 [DSH 清单](runtimes/dsh/manifest.json)。
 
 应用数据默认存放在 %LOCALAPPDATA%\PhainonAgent。安全模式可打开脱敏诊断和日志目录，也可备份设置与会话库，再重新打开主窗。隔离验收使用 [首次运行脚本](scripts/tauri-with-first-run-reset.ps1)。
+
+## 配置百炼语音与复刻音色
+
+1. 打开「设置 → 声音」，将「语音后端」设为「云端 DashScope」，填写 `DASHSCOPE_API_KEY` 和百炼控制台里当前工作空间的接口地址 `DASHSCOPE_BASE_URL`，例如 `https://llm-xxxxxxxx.cn-beijing.maas.aliyuncs.com/api/v1`。应用从地址识别工作空间和地域。点击「保存语音设置」，再用「检测连通」确认连接，无需重启。
+2. 在声音页或画室的「角色音色」中，点击「使用内置白厄样本一键复刻」，也可选择自己有权使用的本地 WAV，或绑定已有的音色 ID。复刻会把参考音频提交到百炼。复刻白厄音色时，默认同时绑定到 3.4 前和 3.4 后；取消勾选后只绑定当前时间线。复刻完成后可点「试听已保存的音色」。
+
+百炼 API Key 保存在本机，在 Windows 上使用 DPAPI 加密。留空会保留已保存的 Key；需要移除时点击「清除密钥」。已有的环境变量配置仍可使用。
 
 ## 从源码构建 Windows 安装包
 
@@ -67,9 +76,9 @@ $sidecarPython = 'desktop/src-tauri/target/sidecar-build-venv/Scripts/python.exe
 ./scripts/release.ps1 -SidecarPython $sidecarPython
 ```
 
-默认从 `E:\Photo\白厄\官图` 读取 25 张官图及头像原图，从 `%LOCALAPPDATA%\PhainonAgent\characters\phainon` 读取模型、贴图、动作和可选的头像目录。可用 `-BackdropsDir` / `-PhainonAssetsDir` 指定素材来源，`-AllBackdrops` 会附带图库中所有支持的图像。素材暂存后仅进入安装包，不进入 Git。
+默认从 `E:\Photo\白厄\官图` 读取 25 张官图及头像原图，从 `%LOCALAPPDATA%\PhainonAgent\characters\phainon` 读取模型、贴图、动作和可选的头像目录。可用 `-BackdropsDir` / `-PhainonAssetsDir` 指定素材来源，`-AllBackdrops` 会附带图库中所有支持的图像。脚本默认从本机的 `HSR Partner Harness` 读取 `phainon_concat.wav`；没有这份文件时，使用 `-PhainonVoiceSample` 指定参考 WAV。原始素材不进入 Git。
 
-[发版脚本](scripts/release.ps1)输出安装包路径、字节数、SHA-256 和对应的 Git 提交；上一版记录保存在同目录的 release-manifest.prev.json。
+[发版脚本](scripts/release.ps1)会把可双击的安装包复制到 `desktop/src-tauri/target/phase6-medium/`。构建目录 `desktop/src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis/` 下的 `release-manifest.json` 记录交付路径 `deliveryPath`、原始构建路径 `path`、字节数、SHA-256 和对应的 Git 提交。上一版记录保存在同目录的 `release-manifest.prev.json`。
 
 ---
 
