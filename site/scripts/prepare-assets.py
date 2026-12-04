@@ -80,7 +80,7 @@ def poster(video: Path, name: str, seek: float, width: int, height: int) -> None
 
 
 def video() -> None:
-    source = PROMO / "out/promo-v2.mp4"
+    source = PROMO / "out/promo-v2-fast-open.mp4"
     run([FFMPEG, "-hide_banner", "-loglevel", "error", "-y", "-i", source,
          "-vf", "scale=1920:1080:flags=lanczos", "-c:v", "libx264", "-preset", "medium",
          "-crf", "27", "-maxrate", "2100k", "-bufsize", "4200k", "-pix_fmt", "yuv420p",
@@ -107,17 +107,17 @@ def video() -> None:
     poster(PROMO / "capture/clips/v36_khaslana.mp4", "v36-poster", 1.0, 960, 720)
     poster(PROMO / "capture/clips/pixel-scroll.mp4", "pixel-scroll-poster", 1.0, 960, 1080)
     poster(PROMO / "capture/clips/pixel-gears-owls.mp4", "pixel-gears-poster", 1.0, 960, 1080)
-    poster(source, "promo-poster", 1600 / 30, 1600, 900)
+    poster(source, "promo-poster", 48, 1600, 900)
     art = Image.open(PROMO / "out/qa-v2/S01-110.png").convert("RGB")
     art.resize((1600, 900), Image.Resampling.LANCZOS).save(MEDIA / "promo-poster-art.webp", "WEBP", quality=86, method=6)
 
     (MEDIA / "promo-v2.zh.vtt").write_text(
         "WEBVTT\n\n"
-        "00:00:09.033 --> 00:00:13.933\n"
+        "00:00:04.500 --> 00:00:09.400\n"
         "好，这事交给古代机械盯着，你先歇会儿，有动静我喊你。\n\n"
-        "00:00:29.000 --> 00:00:34.100\n"
+        "00:00:24.467 --> 00:00:29.567\n"
         "改动和测试我都看过了，采样率那处报错已经修干净，随时能用。\n\n"
-        "00:00:39.000 --> 00:00:44.900\n"
+        "00:00:34.467 --> 00:00:40.367\n"
         "好久不见，搭档。长夜已经过去，接下来也一起走吧。\n",
         encoding="utf-8",
     )
