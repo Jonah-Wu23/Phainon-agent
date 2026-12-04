@@ -1,0 +1,89 @@
+/* 小奇美拉与页面提示 */
+.pet {
+  position: fixed;
+  z-index: 80;
+  right: 24px;
+  bottom: 24px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 4px;
+  pointer-events: none;
+}
+.pet__button {
+  position: relative;
+  display: block;
+  padding: 0;
+  border: 0;
+  background: none;
+  pointer-events: auto;
+  filter: drop-shadow(0 4px 6px color-mix(in srgb, var(--ink) 14%, transparent));
+}
+.pet__crop {
+  position: relative;
+  display: block;
+  width: var(--pet-w, 62px);
+  height: var(--pet-h, 72px);
+  overflow: hidden;
+  transition: transform .22s var(--ease-spring);
+}
+.pet__crop img {
+  position: absolute;
+  max-width: none;
+  image-rendering: pixelated;
+  user-select: none;
+  -webkit-user-drag: none;
+}
+.pet__button:hover .pet__crop { transform: translateY(-2px); }
+.pet__shadow {
+  position: absolute;
+  left: 50%;
+  bottom: -3px;
+  width: calc(var(--pet-w, 62px) * .72);
+  height: 6px;
+  translate: -50% 0;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--shade) 24%, transparent);
+  filter: blur(2px);
+}
+:root[data-timeline="v36_khaslana"] .pet__shadow { background: color-mix(in srgb, var(--accent-2) 20%, transparent); }
+.pet__label {
+  padding: 4px 7px;
+  border: 1px solid var(--line);
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--paper) 94%, transparent);
+  color: var(--ink-2);
+  font: 400 11px/1.3 var(--font-source-han-sans-sc);
+  opacity: 0;
+  transform: translateY(3px);
+  transition: opacity .15s ease, transform .15s ease;
+  pointer-events: none;
+  white-space: nowrap;
+}
+.pet:hover .pet__label,
+.pet:focus-within .pet__label { opacity: 1; transform: none; }
+
+.toast {
+  position: fixed;
+  z-index: 120;
+  left: 50%;
+  bottom: 30px;
+  translate: -50% 0;
+  max-width: min(86vw, 440px);
+  padding: 10px 14px;
+  border: 1px solid var(--line);
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--paper) 96%, transparent);
+  color: var(--ink);
+  font-size: 13px;
+  line-height: 1.5;
+  box-shadow: 0 10px 30px color-mix(in srgb, var(--ink) 12%, transparent);
+  animation: toast-in .25s var(--ease-soft) both;
+}
+@keyframes toast-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+
+@media (width < 960px) {
+  .pet { right: 16px; bottom: 16px; }
+  .pet__label { display: none; }
+  .toast { bottom: 80px; }
+}

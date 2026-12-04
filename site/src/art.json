@@ -1,0 +1,162 @@
+[
+  {
+    "id": "kv-sword",
+    "source": "精选15/02_官方KV_持剑主视觉.jpg",
+    "title": "持剑的晴空",
+    "hour": "正午",
+    "timeline": "pre34",
+    "fx": 0.52,
+    "fy": 0.34,
+    "face": [
+      0.32,
+      0.07,
+      0.2,
+      0.33
+    ],
+    "sun": [
+      0.12,
+      0.08
+    ],
+    "sunAngle": 132
+  },
+  {
+    "id": "wheat-book",
+    "source": "精选15/05_官方CG_麦田持书.jpg",
+    "title": "麦田午睡",
+    "hour": "正午",
+    "timeline": "pre34",
+    "fx": 0.4,
+    "fy": 0.34,
+    "face": [
+      0.26,
+      0.14,
+      0.27,
+      0.4
+    ],
+    "sun": [
+      0.8,
+      0.18
+    ],
+    "sunAngle": 38
+  },
+  {
+    "id": "gold-eyes",
+    "source": "精选15/11_游戏CG_金瞳胸像.jpg",
+    "title": "熔金的瞳",
+    "hour": "黎明",
+    "timeline": "v36_khaslana",
+    "fx": 0.42,
+    "fy": 0.3,
+    "face": [
+      0.29,
+      0.05,
+      0.36,
+      0.58
+    ],
+    "sun": [
+      0.62,
+      0.34
+    ],
+    "sunAngle": 205
+  },
+  {
+    "id": "anan-white",
+    "source": "精选15/01_ANAN封面完整版_便装白衣.jpg",
+    "title": "溪畔白衣",
+    "hour": "清晨",
+    "timeline": "pre34",
+    "fx": 0.7,
+    "fy": 0.23,
+    "face": [
+      0.55,
+      0.1,
+      0.2,
+      0.25
+    ],
+    "sun": [
+      0.82,
+      0.1
+    ],
+    "sunAngle": 45
+  },
+  {
+    "id": "guitar-evening",
+    "source": "精选15/07_官方节庆插画_弹吉他.jpeg",
+    "title": "篝火边的琴",
+    "hour": "傍晚",
+    "timeline": "pre34",
+    "fx": 0.72,
+    "fy": 0.36,
+    "face": [
+      0.63,
+      0.08,
+      0.16,
+      0.23
+    ],
+    "sun": [
+      0.8,
+      0.3
+    ],
+    "sunAngle": 300
+  },
+  {
+    "id": "crystal-sword",
+    "source": "精选15/10_官方千星纪游_异瞳与水晶剑.png",
+    "title": "异瞳与水晶剑",
+    "hour": "黎明",
+    "timeline": "v36_khaslana",
+    "fx": 0.55,
+    "fy": 0.4,
+    "face": [
+      0.42,
+      0.12,
+      0.22,
+      0.4
+    ],
+    "sun": [
+      0.7,
+      0.3
+    ],
+    "sunAngle": 110
+  },
+  {
+    "id": "burning-field",
+    "source": "精选15/09_官方CG_战损持剑金焰.jpg",
+    "title": "燃烧的原野",
+    "hour": "黄昏",
+    "timeline": "v36_khaslana",
+    "fx": 0.64,
+    "fy": 0.34,
+    "face": [
+      0.56,
+      0.15,
+      0.16,
+      0.28
+    ],
+    "sun": [
+      0.75,
+      0.3
+    ],
+    "sunAngle": 290
+  },
+  {
+    "id": "winged-lieutenant",
+    "source": "精选15/03_官方立绘_全身光翼.jpg",
+    "title": "光翼展开",
+    "hour": "黄昏",
+    "timeline": "pre34",
+    "fx": 0.52,
+    "fy": 0.26,
+    "face": [
+      0.43,
+      0.12,
+      0.12,
+      0.18
+    ],
+    "sun": [
+      0.74,
+      0.12
+    ],
+    "sunAngle": 320
+  }
+]

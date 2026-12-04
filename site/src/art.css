@@ -1,0 +1,226 @@
+/* 画框：原画、外光、破色与未完成纸边 */
+.easel-frame {
+  position: relative;
+  isolation: isolate;
+  --fx: 50%;
+  --fy: 40%;
+  --face-x: 50%;
+  --face-y: 30%;
+  --face-w: 18%;
+  --face-h: 24%;
+  --sun-x: 22%;
+  --sun-y: 16%;
+  --sun-angle: 135deg;
+  --sun-strength: .18;
+}
+
+.easel-frame .paint {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+}
+
+.easel-frame .paint img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: var(--fx) var(--fy);
+  user-select: none;
+}
+
+.easel-frame .stage {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  overflow: hidden;
+  transition: opacity .35s ease;
+  pointer-events: none;
+}
+.easel-frame .stage.is-active { opacity: 1; }
+.easel-frame .stage > video,
+.easel-frame .near__video {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: var(--fx) var(--fy);
+}
+.easel-frame .stage[data-stage="wheat"] .paint img { object-position: var(--wheat-fx, 40%) var(--wheat-fy, 34%); }
+
+.easel-frame .near__video { opacity: 0; transition: opacity .8s ease; }
+.easel-frame .near__video.is-active { opacity: 1; }
+
+.daylight,
+.grade-shade,
+.grade-light {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  -webkit-mask-image: radial-gradient(ellipse var(--face-w) var(--face-h) at var(--face-x) var(--face-y), transparent 0 76%, #000 100%);
+  mask-image: radial-gradient(ellipse var(--face-w) var(--face-h) at var(--face-x) var(--face-y), transparent 0 76%, #000 100%);
+}
+
+.daylight {
+  z-index: 3;
+  opacity: .95;
+  mix-blend-mode: soft-light;
+}
+.daylight::before {
+  content: "";
+  position: absolute;
+  inset: -12%;
+  background:
+    radial-gradient(ellipse 54% 48% at var(--sun-x) var(--sun-y),
+      color-mix(in srgb, var(--sun-color) 90%, white) 0,
+      color-mix(in srgb, var(--sun-color) 52%, transparent) 36%,
+      transparent 72%);
+  opacity: var(--sun-strength);
+  animation: daylight-breathe 28s var(--ease-soft) infinite alternate;
+  animation-delay: var(--sun-delay, 0s);
+}
+
+@keyframes daylight-breathe {
+  0% { transform: translate3d(-1.4%, 1%, 0) scale(1.02); opacity: calc(var(--sun-strength) * .72); }
+  48% { transform: translate3d(.8%, -.6%, 0) scale(1.05); opacity: var(--sun-strength); }
+  100% { transform: translate3d(2.2%, 1.2%, 0) scale(1.03); opacity: calc(var(--sun-strength) * .84); }
+}
+
+.grade-shade {
+  z-index: 2;
+  background:
+    linear-gradient(175deg,
+      color-mix(in srgb, var(--shade) 38%, transparent) 0,
+      transparent 42%,
+      color-mix(in srgb, var(--shade) 14%, transparent) 100%),
+    linear-gradient(90deg, color-mix(in srgb, var(--shade) 16%, transparent), transparent 30%);
+  mix-blend-mode: multiply;
+  opacity: .34;
+}
+
+.grade-light {
+  z-index: 2;
+  background:
+    radial-gradient(ellipse 48% 38% at var(--sun-x) var(--sun-y),
+      color-mix(in srgb, var(--accent-2) 28%, transparent) 0,
+      transparent 68%);
+  mix-blend-mode: screen;
+  opacity: .34;
+}
+
+.brush-fringe {
+  position: absolute;
+  left: -110px;
+  top: 0;
+  z-index: 8;
+  width: 161px;
+  height: 100%;
+  pointer-events: none;
+  opacity: .92;
+}
+
+.paint-brush {
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  opacity: 1;
+  transition: opacity .28s linear;
+}
+.paint-brush.is-settled { opacity: 0; }
+.paint-brush.is-fading { opacity: 0; transition-duration: .3s; }
+
+.torn-edge {
+  position: absolute;
+  left: -1px;
+  top: 0;
+  z-index: 7;
+  width: 86px;
+  height: 100%;
+  pointer-events: none;
+}
+
+:root[data-timeline="v36_khaslana"] .grade-shade { opacity: .4; }
+:root[data-timeline="v36_khaslana"] .grade-light { opacity: .28; }
+
+.paint-label {
+  position: absolute;
+  right: 18px;
+  bottom: 20px;
+  z-index: 8;
+  max-width: min(420px, calc(100% - 48px));
+  padding: 6px 9px 5px 12px;
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--paper) 94%, transparent);
+  color: var(--ink);
+  font: 600 14px/1.45 var(--font-source-han-serif-sc);
+  box-shadow: 0 4px 16px color-mix(in srgb, var(--ink) 8%, transparent);
+  transition: background-color .8s ease, color .8s ease;
+}
+
+/* 画框在桌面朝左撕开，窄版改为下缘 */
+@media (width < 960px) {
+  .torn-edge {
+    inset: auto 0 -1px;
+    width: 100%;
+    height: 48px;
+  }
+  .brush-fringe { display: none; }
+}
+
+/* 四边画布边 */
+.easel-frame .edge {
+  position: absolute;
+  z-index: 7;
+  pointer-events: none;
+}
+.easel-frame .edge canvas { display: block; }
+.easel-frame .edge--left {
+  left: -1px;
+  top: 0;
+  width: 86px;
+  height: 100%;
+}
+.easel-frame .edge--left canvas { width: 86px; height: 100%; }
+.easel-frame .edge--right {
+  right: -1px;
+  top: 0;
+  width: 86px;
+  height: 100%;
+  transform: scaleX(-1);
+  transform-origin: center;
+}
+.easel-frame .edge--right canvas { width: 86px; height: 100%; }
+.easel-frame .edge--top {
+  left: 0;
+  top: -1px;
+  width: 100%;
+  height: 48px;
+  transform: scaleY(-1);
+  transform-origin: center;
+}
+.easel-frame .edge--top canvas { width: 100%; height: 48px; }
+.easel-frame .edge--bottom {
+  left: 0;
+  bottom: -1px;
+  width: 100%;
+  height: 48px;
+}
+.easel-frame .edge--bottom canvas { width: 100%; height: 48px; }
+
+.wash-enter {
+  animation: wash-enter .7s var(--ease-soft) both;
+}
+@keyframes wash-enter {
+  from { opacity: 0; transform: translateY(10px); }
+  to { opacity: 1; transform: none; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .daylight::before { animation: none; }
+  .paint-brush { display: none; }
+  .easel-frame .stage,
+  .easel-frame .near__video { transition-duration: .2s; }
+}

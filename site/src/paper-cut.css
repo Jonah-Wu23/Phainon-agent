@@ -1,0 +1,49 @@
+/* A single opaque silhouette. Only the edge facing the letter is unfinished. */
+.paper-cut {
+  --paper-edge: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1000 1000' preserveAspectRatio='none'%3E%3Cpath d='M8 0H1000V1000H8L12 984 8 973 16 950 15 938Q29 917 27 899L22 890 24 878 18 869Q13 848 9 837L12 828 7 814 8 796 4 781Q3 758 10 745L8 734 15 722 13 717 19 696Q27 677 21 660L23 650 18 649 13 634 16 627 8 615Q3 597 5 578L9 571 7 556 13 548 14 532 21 512Q27 493 21 471L14 464 16 449 10 440 12 425Q7 405 6 382L9 366 6 362 12 350Q19 339 19 321L15 306 18 297 10 287 11 274 6 257Q2 239 8 223L7 214 14 204 13 192 18 180 17 161 21 155Q25 136 18 127L12 124 14 110 9 101 11 88 6 69 9 56 5 48 9 34 7 26 11 16Z'/%3E%3C/svg%3E");
+}
+
+.paper-cut__media { position: absolute; inset: 0; }
+
+.paper-cut :is(img, video, .paint-brush--live) {
+  mask: var(--paper-edge) center / 100% 100% no-repeat;
+}
+
+@media (width < 960px) {
+  .paper-cut {
+    --paper-edge: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1000 1000' preserveAspectRatio='none'%3E%3Cpath transform='matrix(0 -1 1 0 0 1000)' d='M8 0H1000V1000H8L12 984 8 973 16 950 15 938Q29 917 27 899L22 890 24 878 18 869Q13 848 9 837L12 828 7 814 8 796 4 781Q3 758 10 745L8 734 15 722 13 717 19 696Q27 677 21 660L23 650 18 649 13 634 16 627 8 615Q3 597 5 578L9 571 7 556 13 548 14 532 21 512Q27 493 21 471L14 464 16 449 10 440 12 425Q7 405 6 382L9 366 6 362 12 350Q19 339 19 321L15 306 18 297 10 287 11 274 6 257Q2 239 8 223L7 214 14 204 13 192 18 180 17 161 21 155Q25 136 18 127L12 124 14 110 9 101 11 88 6 69 9 56 5 48 9 34 7 26 11 16Z'/%3E%3C/svg%3E");
+  }
+  /* Put the cut above the soft streamers in the artwork's foreground. */
+  .cover__paint img { object-view-box: inset(0 0 14% 0); }
+}
+
+.pet[hidden] { display: none; }
+
+@media (width < 960px) {
+  :root {
+    --story-composer-height: 58px;
+    --story-composer-inset: calc(8px + env(safe-area-inset-bottom));
+  }
+
+  /* The panel is anchored to the bottom of the viewport-height sticky scene. */
+  .story__letter { padding-bottom: var(--story-composer-inset); }
+  .story .composer {
+    flex: 0 0 var(--story-composer-height);
+    max-width: none;
+    margin-top: 8px;
+  }
+  .story .letter-date { margin-left: 0; }
+  .story .chat {
+    justify-content: safe flex-end;
+    padding: 0 53px 0 0;
+  }
+  .story .chat::before { display: none; }
+  .story .chat > * { flex-shrink: 0; }
+  .story .chat > [data-reveal]:not(.is-shown),
+  .story .chat > .msg--user:not(.is-sent) { display: none; }
+
+  body:has(.story.is-pinned) .pet {
+    bottom: calc(var(--story-composer-height) + var(--story-composer-inset));
+    right: calc(var(--gutter) + 6px);
+  }
+}

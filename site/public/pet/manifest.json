@@ -1,0 +1,262 @@
+{
+  "schema_version": 1,
+  "pack_id": "phainon_chibi_chimera_default",
+  "display_name": "白厄小奇美拉 · 动画宠物包",
+  "format": "gif",
+  "notes": "7 种核心工作/互动状态共 9 枚透明底 GIF；各 GIF 已自带状态符号演出（Zz/笔记本/感叹号/金星/晕星/爱心），前端无需叠加硬编码文字气泡。渲染时按 bottom_pad_ratio 对齐脚底基线至底部停靠栏顶边。",
+  "states": {
+    "sleep": {
+      "meaning": "睡觉",
+      "triggers": [
+        "sidecar.disconnected",
+        "session.dormant"
+      ],
+      "files": [
+        "sleep.gif"
+      ],
+      "playback": "loop"
+    },
+    "idle": {
+      "meaning": "待机",
+      "triggers": [
+        "visual.pixel.IDLE",
+        "visual.pixel.DISCUSSING"
+      ],
+      "files": [
+        "idle_1.gif",
+        "idle_2.gif",
+        "idle_3.gif"
+      ],
+      "playback": "random_cycle"
+    },
+    "busy": {
+      "meaning": "工作",
+      "triggers": [
+        "visual.pixel.DELEGATING",
+        "visual.pixel.READING",
+        "visual.pixel.CODING",
+        "visual.pixel.RUNNING_CMD"
+      ],
+      "files": [
+        "busy.gif"
+      ],
+      "playback": "loop"
+    },
+    "attention": {
+      "meaning": "警觉",
+      "triggers": [
+        "visual.pixel.WAITING_APPROVAL"
+      ],
+      "files": [
+        "attention.gif"
+      ],
+      "playback": "loop"
+    },
+    "celebrate": {
+      "meaning": "庆祝",
+      "triggers": [
+        "visual.pixel.CELEBRATE",
+        "usage.token_milestone"
+      ],
+      "files": [
+        "celebrate.gif"
+      ],
+      "playback": "once_then_idle"
+    },
+    "dizzy": {
+      "meaning": "眩晕",
+      "triggers": [
+        "interaction.pet.shake",
+        "visual.pixel.ERROR_ALERT"
+      ],
+      "files": [
+        "dizzy.gif"
+      ],
+      "playback": "loop_or_once"
+    },
+    "heart": {
+      "meaning": "示爱",
+      "triggers": [
+        "approval.fast_approved",
+        "interaction.pet.tap"
+      ],
+      "files": [
+        "heart.gif"
+      ],
+      "playback": "once_then_idle"
+    }
+  },
+  "files": {
+    "sleep.gif": {
+      "canvas": [
+        418,
+        627
+      ],
+      "frames": 6,
+      "union_bbox": [
+        41,
+        121,
+        366,
+        530
+      ],
+      "visible_size": [
+        325,
+        409
+      ],
+      "bottom_pad_px": 97,
+      "bottom_pad_ratio": 0.1547
+    },
+    "idle_1.gif": {
+      "canvas": [
+        418,
+        627
+      ],
+      "frames": 6,
+      "union_bbox": [
+        41,
+        116,
+        381,
+        546
+      ],
+      "visible_size": [
+        340,
+        430
+      ],
+      "bottom_pad_px": 81,
+      "bottom_pad_ratio": 0.1292
+    },
+    "idle_2.gif": {
+      "canvas": [
+        341,
+        768
+      ],
+      "frames": 6,
+      "union_bbox": [
+        23,
+        225,
+        321,
+        604
+      ],
+      "visible_size": [
+        298,
+        379
+      ],
+      "bottom_pad_px": 164,
+      "bottom_pad_ratio": 0.2135
+    },
+    "idle_3.gif": {
+      "canvas": [
+        341,
+        768
+      ],
+      "frames": 6,
+      "union_bbox": [
+        21,
+        232,
+        327,
+        610
+      ],
+      "visible_size": [
+        306,
+        378
+      ],
+      "bottom_pad_px": 158,
+      "bottom_pad_ratio": 0.2057
+    },
+    "busy.gif": {
+      "canvas": [
+        418,
+        627
+      ],
+      "frames": 6,
+      "union_bbox": [
+        17,
+        158,
+        406,
+        544
+      ],
+      "visible_size": [
+        389,
+        386
+      ],
+      "bottom_pad_px": 83,
+      "bottom_pad_ratio": 0.1324
+    },
+    "attention.gif": {
+      "canvas": [
+        418,
+        627
+      ],
+      "frames": 6,
+      "union_bbox": [
+        24,
+        106,
+        383,
+        526
+      ],
+      "visible_size": [
+        359,
+        420
+      ],
+      "bottom_pad_px": 101,
+      "bottom_pad_ratio": 0.1611
+    },
+    "celebrate.gif": {
+      "canvas": [
+        418,
+        627
+      ],
+      "frames": 6,
+      "union_bbox": [
+        22,
+        97,
+        369,
+        537
+      ],
+      "visible_size": [
+        347,
+        440
+      ],
+      "bottom_pad_px": 90,
+      "bottom_pad_ratio": 0.1435
+    },
+    "dizzy.gif": {
+      "canvas": [
+        418,
+        627
+      ],
+      "frames": 6,
+      "union_bbox": [
+        41,
+        108,
+        387,
+        528
+      ],
+      "visible_size": [
+        346,
+        420
+      ],
+      "bottom_pad_px": 99,
+      "bottom_pad_ratio": 0.1579
+    },
+    "heart.gif": {
+      "canvas": [
+        418,
+        627
+      ],
+      "frames": 6,
+      "union_bbox": [
+        36,
+        64,
+        382,
+        519
+      ],
+      "visible_size": [
+        346,
+        455
+      ],
+      "bottom_pad_px": 108,
+      "bottom_pad_ratio": 0.1722
+    }
+  }
+}

@@ -1,0 +1,38 @@
+.duality__sweep::before,.duality__sweep::after{opacity:calc(var(--duality-sweep-opacity,0)*.52)}@media (width >= 960px){.duality__copy{width:min(35vw,520px)}.duality__copy .display{font-size:clamp(56px,6.3vw,96px)}.brush-fringe{opacity:.42}} :root[data-timeline="v36_khaslana"] .gallery-paint .edge canvas,:root[data-timeline="v36_khaslana"] .film-poster .edge canvas,:root[data-timeline="v36_khaslana"] .duality__paint .torn-edge,:root[data-timeline="v36_khaslana"] .download-block__paint .torn-edge{filter:brightness(.72) saturate(.78)}@media (prefers-reduced-motion: reduce){.duality__sweep::before,.duality__sweep::after{display:none}}
+.download-block__paint .brush-fringe{display:none}
+.topbar__links a{color:var(--ink)}
+.gallery__caption{left:auto;right:18vw;justify-content:flex-end;top:calc(48% + 31vh + 18px);bottom:auto}
+.exec__seal{background:var(--accent-2);box-shadow:inset 0 0 0 2px color-mix(in srgb,var(--paper) 36%,transparent)}
+
+html,body{overflow-x:clip}
+
+@media (width < 960px){.cover__copy{margin-top:56vh;padding-top:26px}.avatars{padding-right:96px}}
+
+@media (width < 960px){:root[data-timeline="v36_khaslana"] .duality__sweep{background:linear-gradient(180deg,#202331 0,#202331 38%,transparent 62%)}}
+
+@media (width < 960px){.chat{overflow-y:auto;overscroll-behavior:contain;scrollbar-width:none;padding-bottom:4px}.chat::-webkit-scrollbar{display:none}.story[data-step="5"] .story__letter{transform:scale(.93);transform-origin:50% 24%}}
+
+@media (width < 960px){.near__paint{height:42vh}.near__copy{padding:28px var(--gutter) 0}.near__copy .display{margin:10px 0 8px}.listen{margin-top:18px}.near__moods{padding:8px 0 28px}}
+
+
+@media (width < 960px){.cover__wordmark span,.cover__rule,.cover__tagline,.cover__actions,.cover__meta{animation:none !important}}
+
+
+.easel-frame img.paint{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:var(--fx) var(--fy);overflow:hidden}
+
+
+@media (width < 960px){.near__paint{height:38vh}.near__copy{padding-top:24px}.near__moods{padding-bottom:20px}.duality .paint-label{display:none}.story[data-step="5"] .story__letter{transform:none}.exec::before,.exec__stem{display:none}.exec{margin-left:40px;padding-left:0}}
+@media (width < 960px){.duality__paint{height:50vh;top:auto;bottom:0}}
+:root[data-timeline="v36_khaslana"] .gallery-paint .edge canvas,:root[data-timeline="v36_khaslana"] .film-poster .edge canvas,:root[data-timeline="v36_khaslana"] .duality__paint .torn-edge,:root[data-timeline="v36_khaslana"] .download-block__paint .torn-edge{filter:brightness(.85) saturate(.72)}
+@media (width < 960px){.cover__paint{height:52vh}.cover__copy{margin-top:52vh;padding-top:12px}}
+:root{--font-source-han-serif-sc:"Songti SC","SimSun",serif;--font-source-han-sans-sc:"Microsoft YaHei","PingFang SC",sans-serif;--font-wenkai-gb:"Kaiti SC","STKaiti",serif;--font-sarasa-mono-sc:"Cascadia Mono",monospace}
+:root.fonts-ready{--font-source-han-serif-sc:"Source Han Serif SC","Songti SC",serif;--font-source-han-sans-sc:"Source Han Sans SC","Microsoft YaHei",sans-serif;--font-wenkai-gb:"LXGW WenKai GB","Kaiti SC",serif;--font-sarasa-mono-sc:"Sarasa Mono SC","Cascadia Mono",monospace}
+@font-face{font-family:"Source Han Serif Boot";src:url("/fonts/boot-serif.woff2") format("woff2");font-weight:200 900;font-display:swap}
+.cover__wordmark{font-family:"Source Han Serif Boot","Songti SC",serif}
+html:not(.textures-ready) .paper-grain,html:not(.textures-ready) body::before{background-image:none!important}
+.download-block,.film-block{border-top:0;border-bottom:0}
+.download-block__paint{background:transparent}
+.download-block__paint .torn-edge{display:none}
+.download-block__paint::before{content:"";position:absolute;inset:6% 4% 8% 8%;z-index:0;background:radial-gradient(ellipse at 58% 42%,color-mix(in srgb,var(--accent-2) 32%,transparent),transparent 66%);filter:blur(18px);pointer-events:none}
+.download-block__paint img.paint{z-index:1;object-fit:contain;object-position:center}
+.download-block__paint .grade-shade,.download-block__paint .grade-light,.download-block__paint .daylight{display:none}

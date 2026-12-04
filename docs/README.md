@@ -16,7 +16,7 @@
 | :--- | :--- |
 | [easel-letters-main-window.md](design/easel-letters-main-window.md) | 「画架信笺」主窗口设计稿（现行唯一依据）：左侧信纸在同一段对话里完成委派、授权、成果、失败与 Diff 核查，右侧画架平时是 3D 白厄、委派后自动换成像素工坊、静息时是清晰官图，三态间覆笔转场；3.4 前「正午麦田」与 3.4 后「重逢的黎明」两种光、输入台权限与补充对象、小奇美拉、情绪头像、设置整页、窄版与手机、导入角色、素材清单、接口依赖、实施步骤与验收 |
 | [easel-letters-stages.md](design/easel-letters-stages.md) | 「画架信笺」画架舞台：状态选择规则、未完成边缘、覆笔转场、渲染生命周期与异常隔离、清晰官图处理、3D 白厄的外光背景/取景/语音状态/神态/触摸/桌面伙伴窗、像素工坊概要 |
-| [website-plein-air-atelier.md](design/website-plein-air-atelier.md) | 「外光画室」项目官网设计稿：纯静态单页经 GitHub Pages 发布，整页是一轮真实对话，滚动推进信纸与画架同步换画、可亲手落印的授权笺与细节纸核查，两条时间线滚动换光，小奇美拉全站彩蛋，素材处理、体积预算与验收 |
+| [website-plein-air-atelier.md](design/website-plein-air-atelier.md) | 「外光画室」项目官网设计稿：纯静态单页经 GitHub Pages 发布；印象派画法（外光、破色、笔触、时辰调色）、首屏笔触成画、滚动推进的一轮对话与画布覆笔重画、两段光影换光、官图画廊、小奇美拉，素材处理与视觉验收 |
 | [pixel-workshop-wheat-cottage.md](design/pixel-workshop-wheat-cottage.md) | 像素工坊「麦田小屋」：哀丽秘榭木屋的 256×320 整数倍放大与相机跟随、房间布局与站位、调色板与时辰光线、白厄的演出分层与生活日程、石板回信与十种状态演出、铜枭子代理、模块与渲染、生图素材流程与验收；概念图在 `design/图片/像素工坊-2026-11-29/` |
 | [frontend-phainon-identity.md](design/frontend-phainon-identity.md) | 白厄 Agent 前端视觉系统与三窗口改造规范（原始基线，已由画架信笺取代）：三套白厄原生主题色板、太阳光轮与奥赫玛几何母题、3D 三大光影预设、像素「奥赫玛阳光工坊」与导入角色换肤机制 |
 | [frontend-impressionist-phainon.md](design/frontend-impressionist-phainon.md) | 印象派外光画框统一画板前端规范（素材来源，已由画架信笺取代）：固定 `16px` 清晰外光画框 + 单一连续工作板、四区分级模糊渐白轮播白厄官图、协作双子态（普通 Agent / 像素工坊）、陪伴聊天 3D 柔光同框、3.4前/3.4后黑曜熔金全站联动与 9 枚小奇美拉 GIF 踩边契约 |
