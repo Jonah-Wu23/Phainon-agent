@@ -4,7 +4,7 @@
 
 <h1 align="center">Phainon Agent · 白厄桌面端</h1>
 
-<p align="center">给白厄写封信，和他一起改代码。</p>
+<p align="center">给白厄写封信，和他一起完成事情。</p>
 
 <p align="center">
   <a href="https://github.com/Jonah-Wu23/Phainon-agent/releases/tag/v0.1.2"><img src="https://img.shields.io/badge/version-v0.1.2-E8B25C" alt="Version 0.1.2" /></a>
@@ -21,15 +21,15 @@
   <a href="docs/README.md">文档总索引</a>
 </p>
 
-平时，白厄在桌面画架里陪你聊天，拥有长期记忆与 3D 触摸语音互动。聊到手头的项目时，他可以把任务交给神秘的古代机械，右侧画架随即切入像素工坊并在本机真实执行编程任务。过程记录、危险操作授权、代码 Diff 与终端核查都留在当前对话里。除了内置的白厄，你也可以导入 SillyTavern v2/v3 角色卡与 MMD 模型，创建自己的角色搭档。
+平时，白厄在印象派外光的画架里陪你聊天，拥有长期记忆与 3D 触摸语音互动。你只和他说话；聊到想做的事，他会在同一段对话里把任务交给古代机械，在这台电脑上真实做完，再用自己的口吻把目标、过程和结果讲给你听。代码改动与终端输出留在信纸上，不需要换工具，也不需要学提示词。除了内置的白厄，你也可以导入 SillyTavern v2/v3 角色卡与 MMD 模型，创建自己的角色搭档。
 
 <p align="center">
   <a href="https://jonah-wu23.github.io/Phainon-agent/media/promo-v2.mp4">
-    <img src="docs/assets/readme-promo.gif" alt="Phainon Agent 宣传片预览：白厄在画架信笺中对话，像素工坊执行编程任务" width="720" />
+    <img src="docs/assets/readme-promo.gif" alt="印象派外光画风中的白厄在画架信笺里陪用户聊天，并在同一段对话里修好采样率问题后用白厄的口吻讲结果" width="720" />
   </a>
 </p>
 
-<p align="center"><a href="https://jonah-wu23.github.io/Phainon-agent/media/promo-v2.mp4">观看 50 秒完整宣传片</a></p>
+<p align="center"><a href="https://jonah-wu23.github.io/Phainon-agent/media/promo-v2.mp4">看白厄把这件事做完（50 秒完整宣传片）</a></p>
 
 ## 安装与首次运行
 
