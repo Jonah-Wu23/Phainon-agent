@@ -102,7 +102,8 @@ flowchart TB
    - 在 `phainon-sdk` 中常驻挂载内嵌于 `app.asar` 的 `@deepseek-ai/dsh-experimental-auto-review`（不改动新会话默认的 `workspace-write` 预设，既解锁 `auto [EXP]` 档位，又避免历史 `auto` 会话在 `session/resume` 时因缺少插件而失败）。
 3. **版本契约握手与权限对齐**：启动时对 SDK 核心协议包（`dsh-sdk-protocol` / `dsh-sdk-jsonrpc-server` / `serverInfo`）执行严格校验，对高频热修的第三方订阅插件采用最低兼容版本 + 运行期 Provider 注册校验；权限模型全面对齐 DSH 原生四档（`read-only` / `workspace-write` / `danger-full-access` / `auto`），当前安装缺失或版本不兼容时直接报错。
 
-### 模式 B：`bundled`（规划：未安装桌面版 DSH 或用户选择完全隔离时）
+### 模式 B：`bundled`（尚未实现，保留的完全隔离方案）
+当前安装包不附带 DSH 二进制，`DshSdkDriver` 只复用本机桌面版 DSH；未检测到兼容版本时直接报错，不启动内置运行时。已评估的后续方案为：
 1. 启动应用内置打包的锁定版本 DSH 无头 SDK 运行时，数据与凭据隔离存储在 `%LOCALAPPDATA%\PhainonAgent\dsh-home`。
 2. 在应用的“模型与订阅中心”提供：
    - **标准 API 配置**：直接写入隔离 Profile 的 LLM 适配器；

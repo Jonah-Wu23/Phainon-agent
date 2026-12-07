@@ -1,6 +1,6 @@
 # Phainon Agent 完整执行计划（Execution Plan）
 
-本计划覆盖从 **Phase 0 关键假设实机验证** 到 **Phase 6 Windows 安装包交付** 的全生命周期。每个阶段均锁定唯一目标、源码迁移映射、明确产出物与**不可绕过的真实联调验收门禁**。
+本计划覆盖从 **Phase 0 关键假设实机验证** 到 **Phase 6 Windows 安装包、Android 远程端与官网交付** 的全生命周期。每个阶段均锁定唯一目标、源码迁移映射、明确产出物与**不可绕过的真实联调验收门禁**。
 
 ---
 
@@ -54,7 +54,7 @@
    - 注册 `/steer <text>`：调用 `agent.steer(createUserMessage({ content: [{ type: 'text', text }], source: { kind: 'user' } }))`，实现真·中途插入式纠偏（`next-step` 立即生效且保留 `auto-review` 用户授权语义）；
    - 注册 `/cancel`：调用 `agent.cancel({ kind: 'user' })`，优雅终止在途回合。
 2. **`src/phainon_agent/drivers/execution/dsh_sdk.py`**：
-   - 基于 Phase 0 验证协议实现完整 `DshSdkDriver`；支持 `desktop_reuse`（含 `PHAINON_DSH_EXE` 持久化路径）与 `bundled` 双模式；
+   - 基于 Phase 0 验证协议实现完整 `DshSdkDriver`；实现 `desktop_reuse`（含 `PHAINON_DSH_EXE` 持久化路径），`bundled` 隔离运行时尚未随安装包交付；
    - 默认以 `workspace-write` 启动并在 `phainon-sdk` 常驻挂载 `@deepseek-ai/dsh-experimental-auto-review`，经 `session/query` 执行 `/permission <preset>` 切换四档权限、`/steer` 执行中途纠偏、`/cancel` 执行优雅打断；
    - 原生透传 `approval/request`（`allowed-once` / `rejected` / `cancelled`）、`AUTO_REVIEW_DENIED` / `AUTO_REVIEW_FAILED` / `SANDBOX_PREPARATION_FAILED`、子代理事件、流式 delta 与**仅脱敏凭据而保留可读报错栈**的 `stderr` 环形诊断缓冲；
    - **Windows 沙箱工作区一键授权能力**：结构化识别 `SANDBOX_PREPARATION_FAILED`（`workspace grant` 缺 `WRITE_OWNER`），在 Sidecar 提供需用户显式确认的定向项目目录 ACL 授权命令（仅给绑定项目目录补充当前账户 `FullControl`，保留原有 ACE 与继承），供主窗展示友好一键授权卡片并重试；
@@ -78,8 +78,8 @@ Phase 2 已通过整包终审。六页设置、第三方角色卡与 PMX 往返�
 > **目标**：按 [画架信笺主窗口设计稿](../design/easel-letters-main-window.md) 与 [画架舞台](../design/easel-letters-stages.md) 重做主窗口：左侧信纸在同一段对话里完成委派、授权、Diff 核查与裁决，右侧画架先以静息官图运行并为 Phase 3、Phase 4 的舞台留好挂载与转场；同时打通统一角色包与「标准 API + 第三方订阅适配」模型配置界面。
 
 ### 核心任务
-1. **画架信笺主窗口 (`desktop/src/shared/theme/`、`desktop/src/windows/main/`、`desktop/src/windows/main/easel/`)**：
-   - 主题变量：3.4 前「正午麦田」与 3.4 后「重逢的黎明」两种光，导入角色按 `extensions.phainon_agent.theme` 覆盖强调色并校验对比度；
+1. **画架信笺主窗口 (`desktop/src/windows/main/`)**：
+   - 主题变量：写在 `desktop/src/windows/main/easel.css`，3.4 前「正午麦田」与 3.4 后「重逢的黎明」两种光，导入角色按 `extensions.phainon_agent.theme` 覆盖强调色并校验对比度；
    - 信纸：竖向细线、白厄气泡与情绪头像挂载位、工作笺与过程记录、授权笺与落印、成果区、失败笺、细节纸、触摸记录位；
    - 委派交给白厄决定：Sidecar 去掉 `mode` 参数，每一轮都允许委派，执行期间也能和白厄说话（这一轮若带委派则作为追发排队）；界面没有模式开关；
    - 输入台：常驻的 DSH 原生四档权限标记（「自动」前弹出实验风险说明）、执行中的「说给白厄 / 直接补充给古代机械」、按住说话、自动聆听与白厄朗读；顶栏只有时间线名牌、项目与会话标题、连接状态、模型菜单与设置；
@@ -119,11 +119,11 @@ Phase 2 已通过整包终审。六页设置、第三方角色卡与 PMX 往返�
 ### 3.1 源码迁移与去耦合映射（来自 `E:\AI\二次元情感陪伴助手`）
 | 源路径 (`二次元情感陪伴助手`) | 目标路径 (`Phainon agent`) | 重构要点 |
 | :--- | :--- | :--- |
-| `web/src/lib/vendor/mmd/*` + `assets/vendor/ammo.wasm.*` | `desktop/src/windows/stage-3d/vendor/mmd/` + `assets/vendor/` | 保留 MMDLoader / MMDAnimationHelper / MMDPhysics / 补丁；改为本地 `phainon-asset://` 加载 `ammo.wasm` |
-| `web/src/lib/mmd/*` (`mmd-loader`, `motion-driver`, `motion-state-machine`, `expression-driver`, `lipsync`, `motion-cache`, `memory-monitor`) | `desktop/src/windows/stage-3d/engine/` | 剥离 Next.js 路径与白厄/洛天依硬编码；改为读取 `CharacterBundle` 的 `rig.json` 与 `motion-manifest.json` |
-| `web/src/lib/interaction/RaycastManager.ts` + `TouchInteractionProvider.tsx` | `desktop/src/windows/stage-3d/interaction/` | 接入共享事件总线，上报 `interaction.3d.touch`（head/face/eyes/hand/shoulder/body × tap/double_tap/long_press/drag） |
+| `web/src/lib/vendor/mmd/*` + `assets/vendor/ammo.wasm.*` | `desktop/src/windows/stage-3d/model/` + `assets/vendor/` | 保留 MMDLoader / MMDAnimationHelper / MMDPhysics / 补丁；改为本地 `phainon-asset://localhost/bundled/vendor/ammo.wasm.wasm` 加载 |
+| `web/src/lib/mmd/*` (`mmd-loader`, `motion-driver`, `motion-state-machine`, `expression-driver`, `lipsync`, `motion-cache`, `memory-monitor`) | `desktop/src/windows/stage-3d/model/` + `desktop/src/windows/stage-3d/scene/` | 剥离 Next.js 路径与白厄/洛天依硬编码；改为读取 `CharacterBundle` 的 `rig.json` 与 `motion-manifest.json` |
+| `web/src/lib/interaction/RaycastManager.ts` + `TouchInteractionProvider.tsx` | `desktop/src/windows/stage-3d/scene/` + `desktop/src/windows/stage-3d/easel/` | 命中与触摸在 `scene/touch.ts`，画架浮层和伙伴窗接入共享事件总线，上报 `interaction.3d.touch`（head/face/eyes/hand/shoulder/body × tap/double_tap/long_press/drag） |
 | `web/src/components/Viewport3D.tsx` + `MMDCharacter.tsx` + `TouchFeedback.tsx` | `desktop/src/windows/stage-3d/scene/` | 去 `"use client"` 与 Next.js Store；实现基于 BoundingBox 的通用 PMX 自动取景；支持窗口活跃态渲染挂起 |
-| `web/src/components/wardrobe/*` | `desktop/src/windows/stage-3d/wardrobe/` | 对接 `CharacterBundle` 的多服装列表，支持换装即时热切换与缓存回收 |
+| `web/src/components/wardrobe/*` | `desktop/src/windows/stage-3d/easel/` | 由 `Wardrobe.tsx` 与 `outfit-preview.worker.ts` 对接 `CharacterBundle` 的多服装列表，支持换装即时热切换与缓存回收 |
 
 ### 3.2 新增白厄专属 3D 舞台能力
 - **画架舞台与伙伴窗**：舞台模块挂在主窗画架上，悬停出现服装、光线与「请他到桌面上」浮层；弹出时主窗先释放渲染器，再由 `stage-3d` 伙伴窗加载同一模块，屏幕上同时只有一个 3D 白厄。
@@ -204,18 +204,20 @@ Phase 4 已在 Tauri 主窗通过真实 DSH 验收。十种机械状态均已实
 
 ---
 
-## Phase 6：安全模式、合规检查与 Windows 安装包
+## Phase 6：安全模式、合规检查、Windows 安装包、Android 远程端与官网
 
-> **发版状态**：当前 Windows x64 NSIS 安装包为本地构建的 **0.1.2**（安装包对应提交 `ec04fc0`，见[变更记录](../../CHANGELOG.md)）。隔离安装已验证百炼语音配置、内置白厄样本复刻、试听及重启后的配置保留。安装包对应的提交、校验和与隔离安装结果随本地发版记录保存。
+> **发版状态**：Windows x64 NSIS 安装包与 Android 远程端均为 **0.1.2**（Windows 安装包对应提交 `ec04fc0`，见[变更记录](../../CHANGELOG.md)）。隔离安装已验证百炼语音配置、内置白厄样本复刻、试听及重启后的配置保留。Windows 安装包的提交、校验和与隔离安装结果随本地发版记录保存；Android APK 的版本与 SHA-256 见[安装说明](../../README.md#安装与首次运行)；官网已发布同一版本的下载入口。
 
 - [Sidecar 构建](../../scripts/build-sidecar.ps1)冻结运行依赖、角色资源、DSH 桥接与 Silero VAD。安装版宿主直接启动内置程序；双时间线官图、头像原图、内置服装与动作和像素工坊、奇美拉、Ammo.js、手机页面一并安装。原始大素材在本地暂存，独立于 Git。
+- [Android 远程端](../../android/README.md)复用同一手机页面并单独构建 APK；配对、回信、语音与远程审批仍由 PC 端 Sidecar 处理，密钥和执行不离开电脑。
 - [DSH 桥接检查](../../scripts/prepare-dsh-bundle.ps1)按清单核对精确包版本与文件校验值。执行复用兼容的桌面版 DSH；标准 API 是模型连接的保底路径。安装包不附带 DSH 二进制或第三方订阅插件，订阅适配独立于服务商官方 API。
 - 首次运行直接打开画架信笺，准备卡连到项目目录和各项设置。可用[隔离启动脚本](../../scripts/tauri-with-first-run-reset.ps1)检查空数据目录。Sidecar 或主窗启动失败时，安全模式提供脱敏日志、备份并重置应用数据库、打开日志目录与重启；舞台渲染错误仍就地切回静画。
 - [发版脚本](../../scripts/release.ps1)验证版本、全量测试、合规资源和干净的本地提交，再构建 Windows x64 NSIS 安装包。脚本自动把可双击的安装包放到 `desktop/src-tauri/target/phase6-medium/`，交付时使用发布清单的 `deliveryPath`。[代码许可](../../LICENSE)和[第三方声明](../../THIRD_PARTY_NOTICES.md)随包提供。
+- [官网](../../site/)独立构建并部署到 GitHub Pages，展示与安装包一致的版本、Windows 与 Android 下载链接和功能说明。
 
 ### 验收门禁
 
-在隔离安装和隔离数据目录下验证首次运行、损坏数据库恢复、真实模型对话与委派审批、LAN 手机配对、关闭进程和卸载；仅以安装包本身的验收记录为准。
+Windows 安装包在隔离安装和隔离数据目录下验证首次运行、损坏数据库恢复、真实模型对话与委派审批、LAN 手机配对、关闭进程和卸载；Android APK 验证扫码配对、回信、语音与远程审批；官网执行 `npm --prefix site run build` 并核对 Windows、Android 下载链接。
 
 ---
 

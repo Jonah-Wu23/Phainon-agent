@@ -20,7 +20,7 @@
 | --- | --- |
 | 用户 | 吴宗河本人。白天在 Windows 桌面长时间使用，夜里常常只聊天；偶尔用手机远程。 |
 | 主视口 | 桌面主窗 1440×900；支持 1280×800 到 1920×1080；宽度不足 960 切到窄版；手机 390×844。 |
-| 委派 | 白厄每一轮自己决定是否委派：`delegation` 为 `null` 就接着聊，带 `summary` 就交给古代机械。界面没有模式开关。Sidecar 现在用 `mode` 参数在 `chat` 下禁止委派，执行期间还会锁住 `conversation.send`，两处都按第十八节修改。 |
+| 委派 | 白厄每一轮自己决定是否委派：`delegation` 为 `null` 就接着聊，带 `summary` 就交给古代机械。界面没有模式开关；编排器每轮都允许委派，执行期间的角色回话与追发按第十八节处理。 |
 | 角色内容 | `character.delta` 流式台词与 `character.completed` 定稿；`visual.3d.embodiment` 带 `emotion`（neutral、happy、gentle、focused、surprised、sad、worried）、`motion_tag`、`gaze_target`（user、desk、assistant、away）。 |
 | 执行内容 | `delegation.dispatched`、`turn.*`、`tool.*`（read、write、shell、search、web、mcp、other）、`subagent.*`、`approval.*`、`workspace.permission.required`、`permission.changed`；失败事件带错误码与原文。 |
 | 视觉状态 | Sidecar 的 `visual.pixel.state_changed` 给出十种 `pixel_state`（IDLE、DISCUSSING、DELEGATING、READING、CODING、RUNNING_CMD、WAITING_APPROVAL、CELEBRATE、ERROR_ALERT、VERDICT_SPEAKING）、最多三个 `active_subagents` 与可空的 `approval`。 |
@@ -299,7 +299,7 @@
 
 ## 十七、素材清单
 
-正式位置是 `assets/characters/phainon/easel/manifest.json`，只存相对路径与参数，路径相对于用户设置的素材库目录。
+内置官图清单在 `desktop/src/windows/main/EaselArtwork.ts` 的 `paintings` 表，记录相对素材库的文件名、焦点与裁切参数；图片由设置里的素材库目录经 `list_backdrops` 扫描，并由 `phainon-asset://localhost/backdrops/` 加载。下面保留设计期字段示例，JSON 不是仓库文件，当前代码以 TS 表为准。
 
 ```json
 {
@@ -336,17 +336,19 @@
 
 第 14 幅「伸出的手」宽版采用竖幅近景。脸放在画架上三分之一，最左指尖越过朝向聊天栏的撕纸边；肩甲和远侧背景可裁切。画面上下沿用原画的光影和纹理，暗金逐渐收进画缘，纸缘笔触从接缝附近取色。紧凑和窄屏沿用原裁切。
 
-`hour` 取值 `dawn`、`morning`、`noon`、`afternoon`、`evening`、`dusk`、`night`，`dawn` 与 `morning` 归清晨，`evening` 与 `dusk` 归傍晚。`scenes` 是画架舞台第三节里可选的 3D 背景风景图，用户在素材页选定后写入。录屏截图的 B 站水印与字幕由焦点裁切避开，裁不掉的不收录；HEIC 文件不收录。
+设计期示例里的 `hour` 分组未进入当前 `Artwork` 接口，默认表按素材文件是否存在过滤。3D 背景风景图由设置页选定，保存在 `desktop_preferences.backdrops`。录屏截图的 B 站水印与字幕由焦点裁切避开，裁不掉的不收录；HEIC 文件不收录。
 
 3D 角色资产按 `CharacterBundle` 规范放在 `%LOCALAPPDATA%\PhainonAgent\characters\<character_id>\`：PMX 与贴图、`rig.json`、动作清单 `motion-manifest.json`。动作清单新增三张表：`emotion`（七种情绪各自的表情 Morph 与动作片段）、`touch`（命中区 × 手势的反馈片段）、`pipeline`（idle、listening、vad_active、thinking 的待机片段）。像素素材放在 `assets/pixel-room/`（古代机械、场景与摆件）与角色包的 `pixel/`（角色小人），精灵表配一份帧清单。
 
-## 十八、接口依赖
+## 十八、接口依赖（改造记录）
 
-| 需要 | 现状 | 处理 |
+下表记录这些接口从设计期到当前实现的改造；当前行为以代码为准。
+
+| 需要 | 改造前 | 落地结果 |
 | --- | --- | --- |
-| 委派由模型决定 | `conversation.send`、`voice.ptt.stop`、`voice.vad.start` 带 `mode`，`chat` 下编排器拒绝委派；场景上下文也写入 `mode` | 去掉 `mode` 参数与 `Mode` 类型；编排器每一轮都允许委派，统一使用现有的协作指令，场景上下文不再写 `mode`（`core/`、`backend/`、`voice/`） |
-| 执行中和白厄说话 | 编排器的 `_sending` 锁覆盖整个执行回合，执行期间 `conversation.send` 被拒绝，只能纠偏、追发或取消 | 锁只覆盖角色回话本身；执行期间的角色回话照常流式输出并发出 `visual.3d.embodiment`，且不得把进行中的 `pixel_state` 冲回 `IDLE` 或 `DISCUSSING`；这一轮若带 `delegation`，作为 `execution.followup` 排在当前回合之后，工作笺写「排在这一轮之后」，排队失败照常显示失败笺（`core/`） |
-| 视觉事件类型 | Sidecar 已发布 `visual.3d.embodiment` 与 `visual.pixel.state_changed`，`desktop/src/shared/protocol.ts` 尚未声明 | 在 `Payloads` 里补这两类 |
+| 委派由模型决定 | 改造前 `conversation.send`、`voice.ptt.stop`、`voice.vad.start` 带 `mode`，`chat` 下编排器拒绝委派；场景上下文也写入 `mode` | 已去掉 `mode` 参数与 `Mode` 类型；编排器每一轮都允许委派，统一使用现有的协作指令，场景上下文不再写 `mode`（`core/`、`backend/`、`voice/`） |
+| 执行中和白厄说话 | 改造前编排器的 `_sending` 锁覆盖整个执行回合，执行期间 `conversation.send` 被拒绝，只能纠偏、追发或取消 | 已改为 `_speech_lock` 只覆盖角色回话；执行期间的角色回话照常流式输出并发出 `visual.3d.embodiment`，且不得把进行中的 `pixel_state` 冲回 `IDLE` 或 `DISCUSSING`；这一轮若带 `delegation`，经 `queue_followup` 排在当前回合之后，工作笺写「排在这一轮之后」，排队失败照常显示失败笺（`core/`） |
+| 视觉事件类型 | 改造前 `desktop/src/shared/protocol.ts` 未声明 `visual.3d.embodiment` 与 `visual.pixel.state_changed` | 已在 `Payloads` 中声明 |
 | 历史消息的情绪 | `conversation.open` 返回的消息只有文本 | Sidecar 在角色消息上保存 `embodiment` 并随消息返回（`core/`、`storage/`） |
 | 口型能量 | TTS 在 PC 端播放，前端拿不到音频 | 新增 `visual.3d.lip_sync`：`message_id`、`energy`（0–1），约 30Hz，走轻量事件不写 SQLite（`voice/`、`backend/`） |
 | 触摸上报 | 契约已规划 `interaction.3d.touch`，Sidecar 未实现 | 新增请求方法 `interaction.3d.touch`；编排器做冷却与合并后把触摸事实作为上下文交给角色大脑，台词与神态照常走 `character.*` 与 `visual.3d.embodiment`（`core/`） |
@@ -357,7 +359,7 @@
 | 3D 光线预设 | 已同步更新至 [事件与视觉契约](../architecture/event-and-visual-contract.md) | 契约已改为 `elysiae_noon`、`dawncloud_blaze`、`minimal_eco`，并删掉旧 `theme_id` 枚举 |
 | 窗口拓扑 | 已同步更新至 [系统总架构](../architecture/system-architecture.md) 与 [ADR-001](../architecture/ADR-001-architecture-decision.md) | 已改为主窗画架挂载 3D 与像素两个舞台模块、`stage-3d` 作为可选伙伴窗；`stage-pixel` 不再单独开窗 |
 
-前端代码位置：画架与静息官图在 `desktop/src/windows/main/easel/`，3D 舞台模块在 `desktop/src/windows/stage-3d/`，像素工坊模块在 `desktop/src/windows/stage-pixel/`，主题变量在 `desktop/src/shared/theme/`。单文件不超过 500 行。
+前端代码位置：主窗、画架、静息官图与主题变量在 `desktop/src/windows/main/`（`Easel.tsx`、`EaselArtwork.ts`、`easel.css`），3D 舞台模块在 `desktop/src/windows/stage-3d/`，像素工坊模块在 `desktop/src/windows/stage-pixel/`。单文件不超过 500 行。
 
 ## 十九、实施步骤
 

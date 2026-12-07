@@ -1,0 +1,183 @@
+/* 画廊 */
+.gallery { position: relative; z-index: 2; }
+.gallery__track { height: 400vh; }
+.gallery__sticky {
+  position: sticky;
+  top: 0;
+  height: 100svh;
+  overflow: hidden;
+  background: var(--paper);
+  transition: background-color .9s ease;
+}
+.gallery__head { position: absolute; z-index: 8; top: calc(var(--topbar-h) + 24px); left: var(--gutter); }
+.gallery__rail {
+  position: absolute;
+  top: 48%;
+  left: 0;
+  display: flex;
+  gap: 12vw;
+  align-items: center;
+  padding-left: 18vw;
+  transform: translate3d(0, -50%, 0);
+  will-change: transform;
+}
+.gallery-slide { width: 64vw; flex: none; }
+.gallery-paint {
+  position: relative;
+  width: 100%;
+  height: 62vh;
+  background: var(--paper-deep);
+  transition: opacity .6s ease, filter .6s ease;
+}
+.gallery-slide:not(.is-current) .gallery-paint { opacity: .62; filter: saturate(.75) brightness(.84); }
+.gallery-slide .paint figcaption,
+.gallery-slide__caption { display: none; }
+.gallery__caption {
+  position: absolute;
+  z-index: 9;
+  left: 18vw;
+  right: var(--gutter);
+  bottom: clamp(22px, 4vh, 42px);
+  display: flex;
+  align-items: baseline;
+  gap: 16px;
+}
+.gallery__counter { font: 400 11px/1.4 var(--font-sarasa-mono-sc); color: var(--ink-3); letter-spacing: .06em; }
+.gallery__title { font: 600 15px/1.4 var(--font-source-han-serif-sc); color: var(--ink); letter-spacing: .04em; }
+.gallery__hour { font: 400 12px/1.4 var(--font-source-han-sans-sc); color: var(--ink-3); }
+
+/* 短片与开始 */
+.finale { position: relative; z-index: 2; }
+.film-block {
+  display: grid;
+  place-items: center;
+  padding: clamp(80px, 13vh, 140px) var(--gutter) clamp(70px, 10vh, 110px);
+}
+.film-poster {
+  position: relative;
+  width: 72vw;
+  aspect-ratio: 16 / 9;
+  padding: 0;
+  border: 0;
+  background: var(--paper-deep);
+  overflow: visible;
+  box-shadow: 0 30px 80px color-mix(in srgb, var(--ink) 16%, transparent);
+}
+.film-poster__clip { position: absolute; inset: 0; display: block; overflow: hidden; }
+.film-poster img { width: 100%; height: 100%; object-fit: cover; transition: transform 1s var(--ease-soft), filter .4s ease; }
+.film-poster:hover img { transform: scale(1.012); filter: brightness(1.03); }
+.film-poster__play {
+  position: absolute;
+  z-index: 9;
+  left: 50%;
+  top: 50%;
+  translate: -50% -50%;
+  display: grid;
+  place-items: center;
+  width: 74px;
+  height: 74px;
+  border: 1px solid color-mix(in srgb, white 65%, transparent);
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--ink) 16%, transparent);
+  backdrop-filter: blur(8px);
+  color: #fff;
+  transition: background-color .25s ease, transform .25s ease;
+}
+.film-poster:hover .film-poster__play { background: color-mix(in srgb, var(--ink) 28%, transparent); transform: scale(1.04); }
+.film-poster__play svg { width: 26px; height: 26px; fill: currentColor; stroke: none; margin-left: 3px; }
+.film-poster__time {
+  position: absolute;
+  z-index: 9;
+  right: 14px;
+  bottom: 12px;
+  color: #fff;
+  font: 400 12px/1 var(--font-sarasa-mono-sc);
+  letter-spacing: .08em;
+  text-shadow: 0 1px 8px #0007;
+}
+
+.download-block {
+  position: relative;
+  display: flex;
+  min-height: 76vh;
+  border-top: 1px solid var(--line);
+  overflow: hidden;
+}
+.download-block__copy {
+  position: relative;
+  z-index: 8;
+  width: 56%;
+  padding: clamp(64px, 10vh, 108px) 40px clamp(56px, 8vh, 90px) var(--gutter);
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+}
+.download-block__copy .display { margin: 26px 0 38px; }
+.download-block__note { max-width: 42ch; margin-top: 24px; color: var(--ink-3); font-size: 13px; line-height: 1.7; }
+.download-block__copy .text-link { margin-top: 28px; font-size: 14px; }
+.mobile-download-note { display: none; margin-top: 10px; color: var(--ink-3); font-size: 12px; }
+.download-block__paint {
+  position: absolute;
+  z-index: 3;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: 44%;
+  background: var(--paper-deep);
+}
+.download-block__paint .paint img { object-position: 52% 23%; }
+.footer {
+  padding: 30px var(--gutter) 38px;
+  border-top: 1px solid var(--line);
+  color: var(--ink-3);
+  font-size: 11.5px;
+  line-height: 1.7;
+}
+.footer p + p { margin-top: 3px; }
+
+/* 短片弹层 */
+.film-dialog {
+  width: min(86vw, 1280px);
+  max-width: none;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--ink);
+  overflow: visible;
+}
+.film-dialog::backdrop {
+  background: color-mix(in srgb, var(--paper-deep) 88%, transparent);
+  backdrop-filter: blur(6px) saturate(.8);
+}
+.film-dialog__frame {
+  position: relative;
+  aspect-ratio: 16 / 9;
+  background: #0d1014;
+  box-shadow: 0 40px 120px #0008;
+}
+.film-dialog video { width: 100%; height: 100%; background: #0d1014; }
+.film-dialog__close {
+  position: absolute;
+  z-index: 2;
+  top: -42px;
+  right: -2px;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 1px solid color-mix(in srgb, var(--ink) 30%, transparent);
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--paper) 80%, transparent);
+  color: var(--ink);
+}
+.film-dialog__close svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 1.2; }
+
+@media (prefers-reduced-motion: reduce) {
+  .cover__wordmark span,
+  .cover__rule,
+  .cover__tagline,
+  .cover__actions,
+  .cover__meta { animation: none !important; }
+  .daylight::before { animation: none; }
+}

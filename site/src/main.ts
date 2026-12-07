@@ -1,6 +1,8 @@
 import './theme.css';
 import './art.css';
 import './sections.css';
+import './duality.css';
+import './gallery.css';
 import './responsive.css';
 import './ui.css';
 import './polish.css'; import './polish2.css';

@@ -22,7 +22,7 @@
 | 核对白厄人格、时间线与世界书 | [人格与世界观规范](docs/design/phainon-persona-and-lore-spec.md)、[台词规范](config/characters/phainon/anti_slop_phi.md) |
 | 分工、并行工作树、验证与阶段治理 | [开发工作流](docs/workflow/dev-workflow.md)、[分级审查](REVIEW.md) |
 
-Python Sidecar 在 [src/phainon_agent](src/phainon_agent/)：`core/` 管领域契约与编排，`backend/` 管通信，`drivers/` 管对话与执行适配，`characters/`、`voice/`、`storage/` 各管角色包、语音与 SQLite。桌面前端位于 [desktop/src](desktop/src/)，`windows/` 存放窗口与舞台入口，`shared/` 存放共享协议、状态与主题；原生宿主位于 [desktop/src-tauri](desktop/src-tauri/)。工具脚本见 [scripts](scripts/)，测试见 [tests](tests/)。
+Python Sidecar 在 [src/phainon_agent](src/phainon_agent/)：`core/` 管领域契约与编排，`backend/` 管通信，`drivers/` 管对话与执行适配，`characters/`、`voice/`、`storage/` 各管角色包、语音与 SQLite。桌面前端位于 [desktop/src](desktop/src/)，`windows/` 存放窗口与舞台入口，`shared/` 存放共享协议、状态与主题；原生宿主位于 [desktop/src-tauri](desktop/src-tauri/)；Android 远程端见 [android](android/README.md)，项目官网见 [site](site/)。工具脚本见 [scripts](scripts/)，测试见 [tests](tests/)。
 
 ## 核心底线（仅限不可妥协项）
 
