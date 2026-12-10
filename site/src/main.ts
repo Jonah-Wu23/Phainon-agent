@@ -7,6 +7,7 @@ import './responsive.css';
 import './ui.css';
 import './polish.css'; import './polish2.css';
 import './paper-cut.css';
+import './mobile.css';
 
 import { artById } from './artworks';
 import { Duality } from './duality';

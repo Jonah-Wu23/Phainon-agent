@@ -1,0 +1,74 @@
+/* 移动端补充修正：只在窄屏与矮屏生效，桌面样式保持不变 */
+
+@media (width < 960px) {
+  /* 刘海屏/状态栏安全区；沿用 --topbar-h 推导的版式会自动跟随 */
+  :root { --topbar-h: calc(56px + env(safe-area-inset-top, 0px)); }
+  .topbar {
+    padding-top: env(safe-area-inset-top, 0px);
+    padding-left: max(14px, env(safe-area-inset-left, 0px));
+    padding-right: max(18px, env(safe-area-inset-right, 0px));
+  }
+
+  .timeline-switch__button { padding-block: 10px; }
+  .timeline-switch__menu button { min-height: 44px; }
+
+  /* 聊天内容向上溢出时柔化截断，避免把字切一半 */
+  .story .chat {
+    -webkit-mask-image: linear-gradient(180deg, transparent 0, #000 26px);
+    mask-image: linear-gradient(180deg, transparent 0, #000 26px);
+  }
+
+  /* 执行记录：命令与说明分成两列对齐 */
+  .exec__rows { gap: 4px; }
+  .exec__rows li {
+    display: grid;
+    grid-template-columns: max-content minmax(0, 1fr);
+    align-items: baseline;
+    column-gap: 12px;
+    row-gap: 2px;
+  }
+
+  /* 打字阶段草稿允许换行，权限行暂时让位，避免窄屏叠字 */
+  .story .composer__draft { right: 46px; font-size: 13.5px; line-height: 1.5; }
+  .story .composer__permission { transition: opacity .18s ease; }
+  .story .composer.is-typing .composer__permission { opacity: 0; }
+
+  /* 短片弹窗按视口高度收窄，矮屏和横屏不再超出可视区 */
+  .film-dialog { width: min(94vw, calc((100svh - 96px) * 16 / 9)); }
+}
+
+@media (width < 960px) and (max-height: 640px) {
+  .story { --story-paint-height: 46vh; }
+  .story__sign { top: calc(var(--story-paint-height) + 10px); }
+  .story__titles { height: 30px; }
+  .story__title { font-size: 23px; }
+  .story .chat { gap: 10px; }
+  .letter-date { margin-bottom: 8px; }
+
+  .duality__copy { top: calc(var(--topbar-h) + 18px); }
+  .duality__copy .display { margin: 12px 0 10px; font-size: clamp(32px, 9vw, 42px); }
+  .duality__sub { font-size: 16px; }
+  .duality__time { margin-top: 12px; }
+  .duality__paint { height: 42vh; }
+
+  .cover__wordmark { font-size: min(22vw, 32svh); }
+  .gallery-paint { height: 46vh; }
+  .near__paint { height: 38vh; }
+}
+
+@media (width < 960px) and (orientation: landscape) and (max-height: 540px) {
+  .story { --story-paint-height: 40vh; }
+  .story__sign { top: calc(var(--story-paint-height) + 8px); }
+  .story__titles { height: 28px; }
+  .story__title { font-size: 22px; }
+  .story .letter-date { display: none; }
+  .story__letter { padding-top: calc(var(--story-paint-height) + 40px); }
+  .story .chat { gap: 8px; }
+  .story .composer { margin-top: 4px; }
+
+  .duality__copy { top: calc(var(--topbar-h) + 8px); }
+  .duality__copy .display { margin: 10px 0 8px; font-size: clamp(30px, 8vw, 38px); }
+  .duality__sub { font-size: 15px; }
+  .duality__time { margin-top: 10px; }
+  .duality__paint { height: 36vh; }
+}
