@@ -6,7 +6,7 @@ from typing import Any
 
 from phainon_agent.core.execution import ApprovalOutcome, ProviderModelInfo
 
-from .dsh_diagnostics import _StderrRing
+from .dsh_diagnostics import _StderrRing, primary_diagnostic
 
 JsonObject = dict[str, Any]
 RpcId = int | str
@@ -34,6 +34,19 @@ class DshRpcError(DshSdkError):
 
     def details(self) -> JsonObject:
         return {"method": self.method, **self.rpc_error}
+
+
+class DshRouteError(DshSdkError):
+    code = "DSH_ROUTE_ERROR"
+
+    def __init__(self, provider: str, model: str, cause: DshRpcError) -> None:
+        self.provider = provider
+        self.model = model
+        self.cause = cause
+        super().__init__(f"执行线路 {provider}/{model} 未通过桌面 DSH 初始化：{cause}")
+
+    def details(self) -> JsonObject:
+        return {"provider": self.provider, "model": self.model, **self.cause.details()}
 
 
 class DshProcessError(DshSdkError):
@@ -72,6 +85,9 @@ def _text_params(session_id: str, text: str) -> JsonObject:
 async def _spawn(
     argv: Sequence[str], env: Mapping[str, str], *, cwd: Path | None = None,
 ) -> asyncio.subprocess.Process:
+    if cwd is None and env.get("PHAINON_DSH_BRIDGE_CWD"):
+        cwd = Path(env["PHAINON_DSH_BRIDGE_CWD"])
+        cwd.mkdir(parents=True, exist_ok=True)
     return await asyncio.create_subprocess_exec(
         *argv, env=env, cwd=cwd, stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE,
         stderr=asyncio.subprocess.PIPE, limit=_FRAME_LIMIT,
@@ -124,7 +140,11 @@ class _Rpc:
         self._reader = asyncio.create_task(self._read(process.stdout))
 
     def process_error(self, message: str) -> DshProcessError:
-        return DshProcessError(message, self.process.returncode, self.ring.snapshot())
+        stderr = self.ring.snapshot()
+        diagnostic = primary_diagnostic(stderr)
+        if diagnostic is not None:
+            message = f"{message}（{diagnostic}）"
+        return DshProcessError(message, self.process.returncode, stderr)
 
     def _fail(self, error: DshSdkError) -> None:
         if self._failure is None:
@@ -246,6 +266,82 @@ class _Rpc:
             raise self.process_error("DSH SDK 进程以非零状态退出")
 
 
+def _optional_text(obj: JsonObject, key: str) -> str | None:
+    value = obj.get(key)
+    return value if isinstance(value, str) and value else None
+
+
+def _catalog_base(entry: JsonObject) -> JsonObject:
+    registered = entry.get("registered", True)
+    if type(registered) is not bool:
+        registered = True
+    error = _optional_text(entry, "error")
+    return {
+        "display_name": _optional_text(entry, "displayName"),
+        "source": _optional_text(entry, "source") or "native",
+        "source_version": _optional_text(entry, "sourceVersion"),
+        "registered": registered,
+        "status": _optional_text(entry, "status") or ("ok" if registered else "not-registered"),
+        "error": error[:300] if error else None,
+    }
+
+
+def _model_fields(entry: JsonObject) -> JsonObject:
+    fields: JsonObject = {}
+    for key in ("name", "description", "badge"):
+        if value := _optional_text(entry, key):
+            fields[key] = value
+    modalities = entry.get("inputModalities")
+    if isinstance(modalities, list) and all(isinstance(value, str) for value in modalities):
+        fields["input_modalities"] = tuple(modalities)
+    tools = entry.get("tools")
+    fields["tools"] = tools if tools in ("supported", "unsupported", "unknown") else "unknown"
+    return fields
+
+
+def _provider_rows(entry: Any) -> list[ProviderModelInfo]:
+    provider_entry = _object(entry, "Provider")
+    provider = _str(provider_entry, "provider")
+    models = provider_entry.get("models")
+    if not isinstance(models, list):
+        raise DshProtocolError("DSH Provider 的 models 必须是列表")
+    base = _catalog_base(provider_entry)
+    rows: list[ProviderModelInfo] = []
+    for value in models:
+        if isinstance(value, str):
+            model_id, fields = value, {"tools": "unknown"}
+        else:
+            model_entry = _object(value, "模型")
+            model_id = _str(model_entry, "id")
+            fields = _model_fields(model_entry)
+        rows.append(ProviderModelInfo(provider, model_id, **base, **fields))
+    if not rows:
+        # 空目录、未注册和读取失败也必须保留该线路，不能从列表里静默消失。
+        rows.append(ProviderModelInfo(provider, "", **base))
+    return rows
+
+
+def _parse_catalog(payload: Any) -> list[ProviderModelInfo]:
+    if isinstance(payload, list):
+        # 兼容 schema 1 的清单行；新桥接输出 schema 2。
+        return [row for entry in payload for row in _provider_rows(entry)]
+    if not isinstance(payload, dict) or payload.get("schema") != 2:
+        raise DshProtocolError("DSH 模型清单须为 schema 2 对象")
+    providers = payload.get("providers")
+    if not isinstance(providers, list):
+        raise DshProtocolError("DSH 模型清单须返回 Provider 列表")
+    rows = [row for entry in providers for row in _provider_rows(entry)]
+    catalog_error = payload.get("catalogError")
+    if isinstance(catalog_error, str) and catalog_error.strip():
+        # 可配置目录读取失败时保留一行明确错误，避免被误读成空目录或未注册线路。
+        message = " ".join(catalog_error.split())[:300]
+        rows.append(ProviderModelInfo(
+            "catalog-error", "", display_name="可配置线路目录", source="configurable",
+            registered=False, status="error", error=message,
+        ))
+    return rows
+
+
 async def _list_models(
     argv: Sequence[str], env: Mapping[str, str], *, request_timeout: float, shutdown_timeout: float,
 ) -> list[ProviderModelInfo]:
@@ -273,17 +369,7 @@ async def _list_models(
     if not line or extra:
         raise DshProtocolError("DSH 模型清单须返回一行 JSON")
     try:
-        providers = json.loads(line)
+        payload = json.loads(line)
     except (ValueError, UnicodeError) as error:
         raise DshProtocolError("DSH 模型清单返回无效 JSON") from error
-    if not isinstance(providers, list):
-        raise DshProtocolError("DSH 模型清单须返回 Provider 列表")
-    result = []
-    for entry in providers:
-        provider = _object(entry, "Provider")
-        name = _str(provider, "provider")
-        models = provider.get("models")
-        if not isinstance(models, list) or any(not isinstance(m, str) for m in models):
-            raise DshProtocolError("DSH Provider 的 models 必须是模型标识列表")
-        result.extend(ProviderModelInfo(name, model) for model in models)
-    return result
+    return _parse_catalog(payload)

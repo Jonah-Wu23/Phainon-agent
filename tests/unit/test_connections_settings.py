@@ -9,10 +9,12 @@ from secrets import compare_digest, token_urlsafe
 import pytest
 
 from phainon_agent.backend.connections import ConnectionService
+from phainon_agent.backend.connections_dsh import selection
 from phainon_agent.backend.connections_http import _anthropic_messages
-from phainon_agent.backend.settings import ApplicationSettings
+from phainon_agent.backend.settings import ApplicationSettings, ConnectionProfile, ConnectionSettings
 from phainon_agent.backend.sidecar import Sidecar
 from phainon_agent.core.dialogue import SystemTail
+from phainon_agent.core.execution import ModelSelection
 from phainon_agent.storage.sqlite import SQLiteStore
 
 
@@ -197,3 +199,23 @@ def test_windows_credential_migration_cleans_old_pages_and_resumes_after_busy_wa
         cleared_blob_store = not store.get_connection_profile(profile)[1]
         assert cleared_blob_store
     assert not reopened()
+
+
+def test_shared_and_separate_bindings_preserve_api_and_subscription_routes():
+    standard = ConnectionProfile(channel='standard_api', provider='deepseek',
+                                 model='deepseek-flash', base_url='https://api.deepseek.com')
+    subscription = ConnectionProfile(channel='dsh_subscription', provider='codex-chatgpt',
+                                     model='gpt-5')
+    shared_api = ConnectionSettings(share_dialogue=True, dialogue=standard)
+    separate_api = ConnectionSettings(share_dialogue=False, execution=standard)
+    shared_subscription = ConnectionSettings(share_dialogue=True, dialogue=subscription)
+    separate_subscription = ConnectionSettings(share_dialogue=False, execution=subscription)
+    for settings in (shared_api, separate_api):
+        route = settings.binding('execution')
+        assert route.endpoint == 'https://api.deepseek.com'
+        assert selection(route, execution=True) == ModelSelection(
+            'phainon-standard-api', 'deepseek-flash')
+    for settings in (shared_subscription, separate_subscription):
+        route = settings.binding('execution')
+        assert route.provider == 'codex-chatgpt' and route.model == 'gpt-5'
+        assert selection(route, execution=True) == ModelSelection('codex-chatgpt', 'gpt-5')

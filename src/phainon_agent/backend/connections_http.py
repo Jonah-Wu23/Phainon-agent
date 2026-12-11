@@ -41,7 +41,12 @@ async def list_standard_models(profile: ConnectionProfile) -> list[DshModel]:
             if profile.provider != 'anthropic' or not body.get('has_more'):
                 break
             cursor = body['last_id']
-    return [{'provider': profile.provider, 'model': model} for model in sorted(models)]
+    models = sorted(models)
+    if not models:
+        return [{'provider': profile.provider, 'model': '', 'source': 'standard-api',
+                 'registered': True, 'status': 'empty', 'tools': 'unknown'}]
+    return [{'provider': profile.provider, 'model': model, 'source': 'standard-api',
+             'registered': True, 'status': 'ok', 'tools': 'unknown'} for model in models]
 
 
 _ANTHROPIC_HISTORY = (

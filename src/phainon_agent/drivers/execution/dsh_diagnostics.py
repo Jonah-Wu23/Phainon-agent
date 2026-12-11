@@ -9,12 +9,19 @@ from importlib.resources import files
 
 _DIAGNOSTIC_PREFIX = b"PHAINON_DSH_DIAGNOSTIC "
 _DIAGNOSTIC_CODES = {
-    "version-check": {"package-missing", "version-mismatch"},
+    "version-check": {"package-missing", "version-mismatch", "version-unverified"},
     "profile-init": {"profile-unavailable"},
     "runtime-boot": {"boot-failed"},
+    "route-check": {"provider-unregistered", "plugin-unavailable"},
+    "dialogue-bridge": {"dialogue-bridge-failed"},
     "model-catalog": {"catalog-failed"},
 }
 _PUBLIC_VERSION = re.compile(r"\d{1,5}\.\d{1,5}\.\d{1,5}(?:-(?:alpha|beta|rc)\.\d{1,5})?", re.ASCII)
+_PUBLIC_RANGE = re.compile(
+    r">=\d{1,5}\.\d{1,5}\.\d{1,5}(?:-(?:alpha|beta|rc)\.\d{1,5})? "
+    r"<\d{1,5}\.\d{1,5}\.\d{1,5}(?:-(?:0|(?:alpha|beta|rc)\.\d{1,5}))?", re.ASCII,
+)
+_PUBLIC_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:@/-]{0,127}", re.ASCII)
 _ANSI_STYLE = re.compile(rb"\x1b\[[\d;]*m")
 _NODE_IMPORT = re.compile(
     rb"^(Error(?: \[(?:ERR_MODULE_NOT_FOUND|MODULE_NOT_FOUND)\])?: Cannot find (?:module|package) )"
@@ -44,8 +51,12 @@ _PEM_END = re.compile(rb"^-----END (?:[A-Z0-9]+ )*(?:PRIVATE KEY|CERTIFICATE)---
 @cache
 def _public_packages() -> frozenset[str]:
     manifest = json.loads(files("runtimes.dsh").joinpath("manifest.json").read_text("utf-8"))
-    return frozenset((*manifest["packages"], *manifest.get("minimumPackages", {}),
-                      "@deepseek-ai/dsh-app-boot"))
+    catalog_package = manifest.get("pluginCatalog", {}).get("package")
+    return frozenset((
+        *manifest["packages"], *manifest.get("minimumPackages", {}),
+        *([catalog_package] if isinstance(catalog_package, str) else []),
+        "@deepseek-ai/dsh-app-boot",
+    ))
 
 
 def _structured_diagnostic(line: bytes, public: Callable[[str], bool]) -> str | None:
@@ -68,11 +79,50 @@ def _structured_diagnostic(line: bytes, public: Callable[[str], bool]) -> str | 
     package = entry.get("package")
     if isinstance(package, str) and package in _public_packages() and public(package):
         safe.append(f"package={package}")
-        for key in ("expected", "actual"):
-            version = entry.get(key)
-            if isinstance(version, str) and _PUBLIC_VERSION.fullmatch(version) and public(version):
-                safe.append(f"{key}={version}")
+    for key in ("expected", "verified", "actual", "range"):
+        value = entry.get(key)
+        patterns = (
+            (_PUBLIC_VERSION, _PUBLIC_RANGE) if key == "expected"
+            else (_PUBLIC_RANGE,) if key == "range"
+            else (_PUBLIC_VERSION,)
+        )
+        if isinstance(value, str) and any(pattern.fullmatch(value) for pattern in patterns) and public(value):
+            safe.append(f"{key}={value}")
+    label = entry.get("rangeLabel")
+    if (isinstance(label, str) and 0 < len(label) <= 80
+            and not any(char in label for char in "\r\n") and public(label)):
+        safe.append(f"rangeLabel={label}")
+    for key in ("provider", "model"):
+        value = entry.get(key)
+        if isinstance(value, str) and _PUBLIC_ID.fullmatch(value) and public(value):
+            safe.append(f"{key}={value}")
     return " ".join(safe)
+
+
+def public_startup_diagnostic(line: bytes, env: Mapping[str, str] | None = None) -> str | None:
+    if not line.startswith(_DIAGNOSTIC_PREFIX):
+        return None
+    ring = _StderrRing(env or os.environ)
+    body = line.rstrip(b"\r\n")
+    ring._record(body, len(body))
+    return next((value for value in ring.snapshot() if value.startswith("phase=")), None)
+
+
+def public_stderr(text: str | bytes, env: Mapping[str, str] | None = None) -> tuple[str, ...]:
+    raw = text.encode("utf-8", errors="replace") if isinstance(text, str) else text
+    ring = _StderrRing(env or os.environ)
+    for line in raw.splitlines():
+        ring._record(line, len(line))
+    return ring.snapshot()
+
+
+def primary_diagnostic(lines: tuple[str, ...] | list[str]) -> str | None:
+    for line in lines:
+        if line.startswith("phase=") and not line.startswith(
+            "phase=version-check code=version-unverified "
+        ):
+            return line
+    return None
 
 
 class _StderrRing:

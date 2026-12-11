@@ -1,0 +1,358 @@
+DSH 0.2.x 适配 — 独立验收记录（acceptance 阶段）
+================================================
+
+阶段：acceptance（独立验收；不修改产品代码/测试/配置/凭据/权限；不提交、不推送）
+工作区：E:\AI\Phainon agent（Windows / Git Bash）
+被测对象：工作区未提交改动（`git status --short` 可见 24 个已跟踪文件被修改 + 未跟踪 artifacts/）
+基线：main @ d5c93e7
+日期：2026-12-11
+输入材料：artifacts/dsh-adaptation/diagnosis.txt 第 11 节 AC-01～AC-12；artifacts/dsh-adaptation/implementation.txt（实现报告）
+说明：开发者的自测结论只作为待核对声明，本记录全部结论来自本次独立重跑与实测；合同测试通过不等于真实连通。
+环境：Python 3.11.4、Node v24.14.0（Git Bash 实测）、cargo 1.88.0 / rustc 1.88.0；桌面 DSH E:\AI\dsh-harness\DeepSeek Harness.exe 正在运行。
+
+一、总体验收结论
+----------------
+
+结论：不通过（存在 1 项合同级策略失败 + 2 项门禁在默认环境下失败）。
+
+- 用户三项诉求的主干已修好并经本次实测确认：rc.5 不再被 version-check 拦截（真实探测通过）；共用标准 DeepSeek API 的真实只读工具回合经桌面 DSH 完整跑通（应用已保存凭据）；29 条线路目录 29/29 全部出现。
+- 但版本范围实现为 `>=0.2.2-rc.5 <0.3.0`，0.3 预发布版（0.3.0-alpha.1）被放行并标记为"范围内未验证"，与用户"只放行 0.2.x"的决定不符；README 与架构文档却写"支持 0.2.2-rc.5 及以上的 0.2.x"，实现与文档、用户决定三者不一致。
+- 默认环境下 `python -m pytest tests/unit -q` 有 2 个失败（开发者只报告了 1 个）。本次已用 HEAD 基线对照确认这两个失败与本轮改动无关，属工作区 .env 造成的既有环境依赖问题；但按 AGENTS.md 门禁字面定义，默认环境下门禁仍然不通过。
+- 本地模型实机回合未验证（本机 127.0.0.1:11434 未运行 Ollama，按要求不安装、不启动）。
+
+检查项统计：共 29 项；通过 25 项；失败 3 项；未验证 1 项。
+
+二、检查项总表
+--------------
+
+| # | 检查项 | 证据类型 | 结论 |
+|---|--------|----------|------|
+| 1 | 聚焦单测（默认环境） | 真实运行 | 失败（1 failed / 41 passed） |
+| 2 | 聚焦单测（空对话环境文件） | 真实运行 | 通过（42 passed） |
+| 3 | 全量单测（默认环境） | 真实运行 | 失败（2 failed / 136 passed） |
+| 4 | 全量单测（空对话环境文件） | 真实运行 | 通过（138 passed） |
+| 5 | ruff check src tests | 真实运行 | 通过 |
+| 6 | node --check desktop-sdk.mjs | 真实运行 | 通过 |
+| 7 | node --check dialogue-bridge.mjs | 真实运行 | 通过 |
+| 8 | npm --prefix desktop run build | 真实运行 | 通过 |
+| 9 | pwsh prepare-dsh-bundle.ps1 | 真实运行 | 通过 |
+| 10 | cargo test --locked | 真实运行 | 通过（6 passed / 0 failed） |
+| 11 | 默认环境失败归因（HEAD 基线对照） | 真实运行 | 通过（确认与本轮改动无关） |
+| 12 | 版本门禁矩阵（9 个版本，真实执行门禁） | 真实运行（合成安装目录） | 失败（0.3.0-alpha.1 被放行） |
+| 13 | 未验证提示进入 Sidecar 探测结构 | 合同测试 | 通过 |
+| 14 | 版本阻断在 Sidecar 结构的阶段与兼容性 | 合同测试 | 通过 |
+| 15 | 真实桌面 DSH 运行时探测 | 真实运行 | 通过 |
+| 16 | 共用/独立 × 标准 API/本地 四组合配置传递 | 合同测试 | 通过 |
+| 17 | 共用标准 DeepSeek API 真实只读工具回合 | 真实运行 | 通过 |
+| 18 | 原生线路 deepseek-official 真实只读工具回合（对照） | 真实运行 | 通过 |
+| 19 | 启动目录变更回归（工具读会话工作区） | 真实运行 | 通过 |
+| 20 | 缺少运行时：探测 | 真实运行 | 通过 |
+| 21 | 缺少运行时：执行检测 | 真实运行 | 通过 |
+| 22 | 缺少运行时：标准 HTTP 角色对话不受阻 | 真实运行 | 通过 |
+| 23 | 29 条线路目录 | 真实运行 | 通过 |
+| 24 | 单条线路失败不拖垮全表 | 合同测试 | 通过 |
+| 25 | 检测分级：不请求工具时不发起模型调用 | 真实运行 | 通过 |
+| 26 | 遇到审批请求不自动放行 | 代码核对 | 通过（无实机触发、无单测覆盖） |
+| 27 | 界面文案与三态版本状态 | 构建 + 代码核对 | 通过（未做实机界面查看） |
+| 28 | 本地模型实机回合 | — | 未验证（Ollama 未运行） |
+| 29 | 编排器 drivers() 执行接线 | 合同测试 | 通过 |
+
+三、门禁重跑记录（命令、退出码、通过/失败数）
+--------------------------------------------
+
+说明：pytest 统一加 `-p no:cacheprovider`，避免向工作区写缓存；不影响用例与结果。
+
+| 门禁 | 命令 | 退出码 | 结果 |
+|------|------|--------|------|
+| 聚焦单测（默认环境） | `python -m pytest tests/unit/test_connections_settings.py tests/unit/test_dsh_sdk_diagnostics.py tests/unit/test_dialogue_drivers.py -q -p no:cacheprovider` | 1 | 1 failed, 41 passed（5.96s） |
+| 聚焦单测（空对话环境） | 同上 + `PHAINON_DIALOGUE_ENV_FILE="E:/AI/Phainon agent/.tmp/empty.env"` | 0 | 42 passed（4.14s） |
+| 全量单测（默认环境） | `python -m pytest tests/unit -q -p no:cacheprovider` | 1 | 2 failed, 136 passed（24.01s） |
+| 全量单测（空对话环境） | 同上 + `PHAINON_DIALOGUE_ENV_FILE="E:/AI/Phainon agent/.tmp/empty.env"` | 0 | 138 passed（22.67s） |
+| Ruff | `python -m ruff check src tests` | 0 | All checks passed! |
+| JS 语法 | `node --check runtimes/dsh/desktop-sdk.mjs` | 0 | 通过 |
+| JS 语法 | `node --check runtimes/dsh/dialogue-bridge.mjs` | 0 | 通过 |
+| 前端构建 | `TMP/TEMP="E:/AI/Phainon agent/.tmp/vite-temp" npm --prefix desktop run build` | 0 | tsc --noEmit + vite build + vite build --mode remote 全部成功 |
+| 打包清单 | `pwsh -NoProfile -File scripts/prepare-dsh-bundle.ps1` | 0 | 输出 desktop-sdk.mjs、dialogue-bridge.mjs、profiles/phainon-sdk/cordis.patch.yml、plugins/phainon-sdk-control/index.mjs、tool-replay.mjs、manifest.json |
+| Rust 门禁 | `cargo test --manifest-path desktop/src-tauri/Cargo.toml --locked` | 0 | 6 passed; 0 failed（编译 2m02s） |
+
+开发者未跑的 cargo 门禁本次已跑通（环境具备 cargo 1.88.0），结果通过。
+
+默认环境两个失败的归因（检查项 11）：
+- 失败 A：`tests/unit/test_connections_settings.py::test_connection_credential_is_inherited_only_on_the_same_provider_and_origin`
+  - 断言：`assert draft.public()['api_key_set']` → `assert False`（tests/unit/test_connections_settings.py:67）
+  - 机制：工作区 `.env` 的 PHAINON_DIALOGUE_BASE_URL 经 `_initial_settings()` 写入默认角色连接的 base_url，使该用例构造的 openai 同源判定不成立，密钥不继承。
+- 失败 B：`tests/unit/test_phase3_touch.py::test_unconfigured_touch_is_accepted_and_failure_identifies_record`
+  - 断言：`assert failure['code'] == 'ValueError'` → `AssertionError: assert 'RuntimeError' == 'ValueError'`（tests/unit/test_phase3_touch.py:103）
+  - 实际 failure 载荷：`{'code': 'RuntimeError', 'message': '角色对话请求返回 HTTP 401', ...}`
+  - 机制：`.env` 让角色对话成为"已配置"，用例因此真的发起了一次 HTTP 请求并得到 401。
+- 与本轮改动的关系：已用基线对照确认无关。
+  - HEAD 代码（`git archive HEAD` 展开到系统临时目录，`PYTHONPATH=<基线>/src` 覆盖可编辑安装）+ 工作区 `.env` → 失败 A 同样失败（1 failed）。
+  - HEAD 代码 + 本地 401 桩端点（`PHAINON_DIALOGUE_BASE_URL=http://127.0.0.1:18999/v1`）→ 失败 B 同样失败（`assert 'RuntimeError' == 'ValueError'`）；当前代码在同一桩端点下表现一致。
+  - 佐证：`src/phainon_agent/backend/settings.py`、`drivers/dialogue/openai_compatible.py`、`core/orchestrator.py`、`backend/sidecar.py` 均不在本轮 24 个修改文件内；两个失败用例的测试体在本轮 diff 中未被触碰（`git diff -U0 tests/unit/test_connections_settings.py | grep -c credential_is_inherited` = 0）。
+- 结论：属既有环境依赖问题，不是本轮回归；但默认环境下门禁字面仍不通过，且失败 B 会产生真实网络请求，建议由编码成员决定是否让这两个用例与本机 `.env` 解耦。
+
+四、版本策略（合同级 + 门禁真实执行）
+------------------------------------
+
+本机只有 rc.5，其他版本用"合成 DSH 安装目录"真实执行 `runtimes/dsh/desktop-sdk.mjs` 的 version-check 门禁（不触碰用户真实 DSH 安装；夹具建在系统临时目录）。夹具脚本：`.tmp/accept-version-gate.mjs`，命令：`node .tmp/accept-version-gate.mjs "E:/AI/Phainon agent"`。
+
+| 实际版本 | 门禁结果 | 诊断 |
+|----------|----------|------|
+| 0.2.2-rc.5 | 放行，无提示 | version-check 通过，无 version-unverified 行 |
+| 0.2.2-rc.6 | 放行 + 未验证提示 | 6 条 `version-unverified`，含 package/verified/actual/range |
+| 0.2.2-rc.10 | 放行 + 未验证提示 | 同上（rc.10 > rc.5 判定正确） |
+| 0.2.2 | 放行 + 未验证提示 | 同上（正式版 > 同号预发布） |
+| 0.2.3-alpha.4 | 放行 + 未验证提示 | 同上 |
+| 0.2.2-rc.3 | 阻断 | `{"phase":"version-check","code":"version-mismatch","package":"@deepseek-ai/dsh","expected":">=0.2.2-rc.5 <0.3.0","verified":"0.2.2-rc.5","actual":"0.2.2-rc.3"}` |
+| 0.2.2-rc.4 | 阻断 | 同上（actual=0.2.2-rc.4） |
+| 0.3.0 | 阻断 | 同上（actual=0.3.0） |
+| **0.3.0-alpha.1** | **放行 + 未验证提示（不符合用户决定）** | `{"phase":"version-check","code":"version-unverified","package":"@deepseek-ai/dsh","verified":"0.2.2-rc.5","actual":"0.3.0-alpha.1","range":">=0.2.2-rc.5 <0.3.0"}` |
+
+阻断诊断包含 package / 期望范围（expected）/ 实际版本（actual）/ 阶段（phase），满足"不只报 EOF"的要求。
+
+纯函数复现（无需夹具）：
+`node --input-type=module -e "import {dshVersionStatus} from './runtimes/dsh/desktop-sdk.mjs'; console.log(dshVersionStatus('0.3.0-alpha.1','0.2.2-rc.5','>=0.2.2-rc.5 <0.3.0'))"` → `unverified`（应为 out-of-range）。
+
+Sidecar 探测结构（检查项 13/14，脚本 `.tmp/accept_b_contract.py`、`.tmp/accept_f_version_block.py`）：
+- 未验证版本：`ready=true`、`compatibility=unverified`（即使探针自称 verified 也被强制降级）、`warnings=[{code,package,verified,actual,range}]`、`diagnostics` 保留 `phase=version-check code=version-unverified ...` 安全行。提示确实出现在 Sidecar 返回结构里。
+- 阻断版本：`stage=version`、`ready=false`、`compatibility=incompatible`、`error.code=DSH_RUNTIME_NOT_READY`，message 含 phase/package/expected/verified/actual。
+
+不一致点（记录，不修改）：
+- `scripts/prepare-dsh-bundle.ps1:32` 用正则 `^>=... <0\.3\.0$` 硬编码上界，收紧范围时必须同步修改该脚本。
+- `runtimes/dsh/README.md:34` 写"即支持 0.2.2-rc.5 及以上的 0.2.x……低于 rc.5 或 `>=0.3.0` 在 version-check 阶段阻断"，与 0.3 预发布实际被放行的行为不一致。
+
+五、原始故障复现点（真实，非 mock）
+----------------------------------
+
+命令：`python .tmp/accept_a_runtime.py`（内部调用应用自身的 `ConnectionService.probe_dsh`）
+结果（真实桌面 DSH，E:\AI\dsh-harness\DeepSeek Harness.exe）：
+- `stage=ready`、`ready=true`、`compatibility=verified`、`warnings=[]`、`diagnostics=[]`
+- 六个核心包全部如实返回 0.2.2-rc.5：`@deepseek-ai/dsh`、`dsh-base`、`dsh-sdk-app`、`dsh-sdk-jsonrpc-server`、`dsh-sdk-protocol`、`dsh-experimental-auto-review`
+- `verified` 同为 rc.5；`range=">=0.2.2-rc.5 <0.3.0"`
+- 插件：`available=true`、`version=1.8.0`、`minimum=1.8.0`、`catalogVersion=1.8.0`、`dshRange=">=0.2.1-alpha.5 <0.2.4-0"`、`compatible=true`
+- 不再出现 `expected=0.2.2-rc.3` 的 version-mismatch；用户报告的 `DshProcessError「DSH SDK 进程已退出或关闭了标准输出」` 在本轮真实探测与真实回合中均未再出现。
+
+六、共用 / 独立 × 标准 API / 本地 四种组合（合同级）
+--------------------------------------------------
+
+脚本：`.tmp/accept_b_contract.py`（使用应用真实函数 `binding`/`selection`/`execution_launch`/`execution_driver`；临时状态目录指向系统临时目录）。
+
+| 组合 | 有效绑定 | 路由 | 驱动 | overlay |
+|------|----------|------|------|---------|
+| 共用 × 标准 API | 取角色对话配置（deepseek / deepseek-flash / https://api.deepseek.com） | phainon-standard-api/deepseek-flash | DshSdkDriver | baseURL `https://api.deepseek.com`、models `[{id: deepseek-flash}]`、apiKeyEnv `PHAINON_STANDARD_API_KEY` |
+| 共用 × 本地 | 取角色对话配置（ollama / qwen3-coder:30b / http://127.0.0.1:11434/v1） | phainon-standard-api/qwen3-coder:30b | DshSdkDriver | baseURL 原样、loopback 无密钥时用 `ollama` 占位 |
+| 独立 × 标准 API | 取独立执行配置（openai / gpt-4.1-mini / https://api.openai.com/v1） | phainon-standard-api/gpt-4.1-mini | DshSdkDriver | 独立 endpoint/model，未串用角色配置 |
+| 独立 × 本地 | 取独立执行配置（ollama / llama3.1:8b） | phainon-standard-api/llama3.1:8b | DshSdkDriver | 同上 |
+
+- DeepSeek 根地址 `https://api.deepseek.com` 与模型 `deepseek-flash` 原样保留（未被改写为 /v1 或其他）。
+- 凭据只以 `apiKeyEnv: PHAINON_STANDARD_API_KEY` 引用进入 YAML；生成的 patch YAML 中不含密钥本身（`patch_contains_key=false`），密钥只进子进程环境变量。
+- 四种组合的执行驱动都是 `DshSdkDriver`（执行仍走桌面 DSH）。
+- 编排器接线（检查项 29）：`ConnectionService.drivers()` 返回 dialogue=`OpenAICompatibleDialogueModel`、execution=`DshSdkDriver`（默认模型 `phainon-standard-api/deepseek-flash`）；`backend/sidecar.py:68/243` 用 `connections.drivers()` 装配编排器的执行驱动，路径一致。
+
+七、用户原始场景的真实执行（最重要项）
+--------------------------------------
+
+7.1 401 来源判断（先做）
+- 401 来自**工作区 `.env` 中的 PHAINON_DIALOGUE_API_KEY**，不是应用已保存的连接凭据，也不是 overlay 路由错误。
+- 证据 1（.env 密钥无效）：默认环境全量单测中 `test_phase3_touch` 真实请求得到 `角色对话请求返回 HTTP 401`。
+- 证据 2（应用已保存凭据有效）：用应用真实数据库的只读副本走应用自身 `ConnectionService.test_connection(target=dialogue)`，标准 HTTP 角色对话返回文字回复（`text: ok`）。
+- 证据 3：同一应用已保存凭据经 DSH 标准 API overlay 完成了真实只读工具回合（见 7.2）。
+- 开发者自测用的是 `.env` 密钥，因此其 401 结论对本轮 overlay 合同不构成反证；但也不能据此声称 `.env` 线路可用。
+
+7.2 共用标准 DeepSeek API 的真实只读工具回合（真实运行）
+- 脚本 `.tmp/accept_d_real_turn.py`：使用应用真实数据库的**只读副本**（`shutil.copy2` 到系统临时目录，不打开、不写入真实库），经 `ApplicationSettings.read()` → `binding('execution')` → `execution_launch` → `DshSdkDriver.open_session(permission_preset='read-only')` → `run_turn`。
+- 有效执行绑定：channel=standard_api、provider=deepseek、model=deepseek-flash、base_url=https://api.deepseek.com、api_key_set=true（会话模型 `phainon-standard-api/deepseek-flash`）。
+- 会话工作区：系统临时目录 `C:\Users\JonahWu\AppData\Local\Temp\phainon-accept-turn-wq39d102`（内含标记文件 `ACCEPTANCE_MARKER_SHARED.txt`）；权限档位 `read-only`。
+- 事件序列（真实）：`turn.started` → `assistant.thinking`×N → `tool.started` → `tool.completed` → `assistant.delta`×N → `usage.updated` → `turn.completed`
+  - tool.started：`tool_name=glob`、`category=search`、`args={"pattern":"*","path":"C:\\Users\\JonahWu\\AppData\\Local\\Temp\\phainon-accept-turn-wq39d102"}`
+  - tool.completed：`ok=true`、`error_code=null`、`result=[{"type":"text","text":"ACCEPTANCE_MARKER_SHARED.txt"}]`、`meta={"shape":"paths","paths":["ACCEPTANCE_MARKER_SHARED.txt"],"truncated":false,"total":1}`
+  - usage.updated：`input_tokens=25020`、`output_tokens=365`
+  - turn.completed：`summary="当前工作目录下只有一个文件：ACCEPTANCE_MARKER_SHARED.txt；这次只调用了只读的 glob 工具，没有修改任何文件。"`、`changed_files=[]`
+- 结论：委派载荷 → DSH agent 回合 → 只读工具调用 → 工具结果 → 最终结果 全链路真实跑通；无审批请求；无文件改动。
+- 范围说明：本次执行层真实回合由 `TaskRequest` 直接派发（与 `core/orchestrator.py:289` 的派发方式一致）；未在编排器内做"角色模型输出 delegation → 派发"的完整串联（角色对话侧由 7.1 证据 2 的真实文字回复覆盖）。
+
+7.3 原生线路对照（真实运行）
+- 线路：`deepseek-official/deepseek-flash`（无 overlay），临时工作区含 `ACCEPTANCE_MARKER_NATIVE.txt`，`read-only`。
+- 事件序列：`turn.started` → `assistant.thinking`×N → `tool.started` → `tool.completed` → `assistant.thinking`×N → `assistant.delta`×N → `usage.updated` → `turn.completed`
+  - tool.started：`tool_name=pwsh`、`category=shell`、`args={"description":"List current directory filenames","command":"Get-ChildItem -Force -Name"}`
+  - tool.completed：`ok=true`、`result` 含 `ACCEPTANCE_MARKER_NATIVE.txt`、`meta={"cwd":"C:\\Users\\JonahWu\\AppData\\Local\\Temp\\phainon-accept-turn-4d1c8t10"}`（stderr 有 `InvalidOperation: 无法创建类型。此语言模式仅支持核心类型。`，不影响 ok）
+  - usage.updated：`input_tokens=11515`、`output_tokens=586`
+  - turn.completed：`summary="当前工作目录下的文件名是 ACCEPTANCE_MARKER_NATIVE.txt。"`、`changed_files=[]`
+- 结论：同一 DSH 执行路径在原生线路同样完成真实只读工具回合。
+
+八、缺少运行时（真实）
+----------------------
+
+指向不存在的路径 `C:/does-not-exist-phainon-acceptance/DeepSeek Harness.exe`：
+- 探测（`probe_dsh`）：`found=false`、`stage=executable`、`ready=false`、`compatibility=unknown`、`error.code=FileNotFoundError`、`message="未找到 DSH 可执行文件；请选择桌面版 DeepSeek Harness EXE。"` —— 明确在运行时阶段失败，未提示任何 API 密钥错误。
+- 执行检测（`test_connection(target=execution)`）：`ok=false`、`checks.runtime={ok:false,status:"executable",detail:"未找到 DSH 可执行文件；请选择桌面版 DeepSeek Harness EXE。"}`，sdk/route/text/tools 全部 `not-tested`；未发起替代执行引擎，未伪造成功。
+- 标准 HTTP 角色对话（`test_connection(target=dialogue)`，同一缺失路径）：`ok=true`、`runtime={status:"not-required", detail:"标准 HTTP 角色对话不依赖桌面 DSH。"}`、`text={ok:true,status:"ok"}` —— 未被阻断（真实模型调用 1 次）。
+- 界面补充：连接页"编程执行运行时"区域提供"选择便携目录/选择程序/打开桌面版 DSH/官方下载安装"按钮，安装入口在 UI 上存在。
+- 记录（不判失败）：显式路径分支的后端文案只说"请选择…EXE"，未提"安装"，也未带"该问题与模型 API 密钥无关"这句（该句只在自动探测分支的 `_desktop_executable` 中）。
+
+九、29 条线路目录（真实，只读取模型目录，不发起对话）
+------------------------------------------------------
+
+命令：`python .tmp/accept_a_runtime.py`（`ConnectionService.list_models`，走 DSH `models` 模式；不发起任何对话）。
+总量：79 行、72 个 provider；状态分布 ok=14、empty=25、not-registered=40、error=0。
+
+29 条目标线路逐条状态（全部 `registered=true`，来源 native/configurable/plugin-catalog 可追溯）：
+
+| provider | 状态 | 模型数 | 示例模型 |
+|----------|------|--------|----------|
+| codex-chatgpt | 有模型（ok） | 5 | gpt-6-astra |
+| minimax-code | 有模型（ok） | 1 | MiniMax-M4 |
+| opendesign | 有模型（ok） | 1 | deepseek-v4.1-flash |
+| relayone | 有模型（ok） | 2 | gpt-6.2-sol |
+| claude-subscription | 空 | 0 | — |
+| claude-api | 空 | 0 | — |
+| chatgpt-api | 空 | 0 | — |
+| kimi-code | 空 | 0 | — |
+| glm-coding-plan | 空 | 0 | — |
+| step-code | 空 | 0 | — |
+| command-code | 空 | 0 | — |
+| cline-pass | 空 | 0 | — |
+| qoder | 空 | 0 | — |
+| workbuddy-subscription | 空 | 0 | — |
+| qianwen-token-plan | 空 | 0 | — |
+| sub2api | 空 | 0 | — |
+| ollama | 空 | 0 | — |
+| antigravity-acp | 空 | 0 | — |
+| aws-quick | 空 | 0 | — |
+| opencode-go | 空 | 0 | — |
+| copilot | 空 | 0 | — |
+| volcengine-ark | 空 | 0 | — |
+| qianfan-token-plan | 空 | 0 | — |
+| longcat | 空 | 0 | — |
+| xiaomi-mimo | 空 | 0 | — |
+| tencent-tokenhub | 空 | 0 | — |
+| alibaba-token-plan | 空 | 0 | — |
+| opencode-zen | 空 | 0 | — |
+| grok | 空 | 0 | — |
+
+- 29/29 全部出现；未注册 0 条；错误 0 条；空目录 25 条。空目录只表示"已注册但当前无可用模型/未配置账号"，**不等于连通**；本次未对任何无账号线路发起调用，未登录、未注册、未导入任何账号。
+- 全部 29 条的 `tools` 字段均为 `unknown`（界面显示"工具能力未知"），未冒充支持。
+- 单线路失败隔离（检查项 24，合同测试 `.tmp/accept_c_catalog.mjs`）：让 `boom-provider` 的 `listModels` 抛错后，只有该条 `status=error` 且保留 `error` 原文，其余条目（含 3 条 expected 目录项）状态不变、`allExpectedPresent=true`；未注册条目保留 `registered=false / status=not-registered`。
+
+十、检测分级
+------------
+
+- 只做文字/连接检测（`test_connection(target=execution)`，不带 tools）：真实运行返回 `ok=true`、`runtime=ready`、`sdk=ok`、`route=ok`、`text=not-tested`、`tools={ok:null,status:"not-tested",detail:"尚未发起模型调用；如需验证工具回合，请手动运行只读工具检测。"}`；**未发起任何模型调用**。
+- 返回结构不宣称工具可用：界面 `checkSummary` 过滤掉 `ok === null` 的项，`tools: not-tested` 不出现在提示里；提示文案为"连接检测通过"，不含工具执行成功声明。
+- 工具检测只在用户主动触发时执行：后端 `test_connection` 仅当 `params.get('tools') is True` 才进入 `_test_tools`；界面只有"只读工具检测"按钮会传 `tools: true`，并配文案"只读工具检测会主动发起一次真实模型调用并消耗额度，受桌面 DSH 原生权限与审批约束；遇到审批不会自动放行。"未保存共用开关时按钮禁用。
+- 遇到审批请求不自动放行（代码核对）：`backend/connections.py:_test_tools` 在 `approval.requested` 事件上立即返回 `approval-required`（"工具回合触发了桌面 DSH 原生审批；自检不会自动放行"），不调用 `resolve_approval`。本次两个真实回合均未触发审批，故无实机证据；`tests/unit/` 中也没有覆盖该分支的用例（仅 `test_visual_state_machine.py` 覆盖视觉状态）。
+
+十一、启动目录变更的回归（真实）
+--------------------------------
+
+- 子进程工作目录：`PHAINON_DSH_BRIDGE_CWD = C:\Users\JonahWu\AppData\Local\PhainonAgent\dsh-sdk\bridge`（隔离 bridge 目录）。
+- 会话工作目录：`open_session(ProjectRef(<系统临时目录>))` → `session_cwd` 为该临时目录。
+- 真实工具回合中，工具读到的正是会话指定的临时工作区：共用线路 `glob` 的 `path` 与结果均为临时目录内的 `ACCEPTANCE_MARKER_SHARED.txt`；原生线路 `pwsh` 的 `meta.cwd` 为另一个临时目录、结果为 `ACCEPTANCE_MARKER_NATIVE.txt`。
+- 未出现读到 bridge 目录或仓库目录的情况；`changed_files=[]`，未修改任何文件。
+
+十二、界面（构建通过 + 代码核对，未做实机界面查看）
+--------------------------------------------------
+
+- 构建：`npm --prefix desktop run build`（tsc --noEmit + vite build + vite build --mode remote）exit 0。
+- 依赖与共用语义说明（`desktop/src/windows/main/connections.tsx:219`）："所有编程执行（标准 API、本地模型或订阅线路）都依赖本机桌面 DSH；共用只复用模型连接。标准 HTTP 角色对话不依赖 DSH。"；执行绑定区另有"编程执行始终依赖本机桌面 DSH；共用只复用模型连接，执行仍由古代机械在原生权限下完成。"（同文件:186）。
+- 三种版本状态文案（`probeStatus`，同文件:46-56）："状态：已验证版本" / "状态：范围内未验证版本（已放行，尚未经本项目验证）" / "状态：不兼容版本（已在版本检查阶段阻断）"（另有"不兼容版本（已阻断）""版本兼容性未确认"）；探测成功提示对未验证版本明确写"尚未经本项目验证"。
+- 目录空项 / 错误 / 能力未知（同文件:36-38、271-272）："目录正常 / 目录为空 / 目录读取失败 / 未注册 / 状态未知"；"工具能力已声明支持 / 明确不支持 / 未知"；"账号状态未知"，并附 `route.error`。
+- 未新增引擎选择器；未新增认证页。
+- 说明：本次未启动桌面应用做界面实机查看（避免改动用户数据），界面结论为构建 + 代码级核对。
+
+十三、本地模型
+--------------
+
+- `http://127.0.0.1:11434/api/tags` 无响应（curl 退出码 000），`Test-NetConnection 127.0.0.1:11434` = False：本机未运行 Ollama。
+- 按要求未安装、未启动任何本地服务；**本地模型实机回合记为未验证**。
+- 合同层面已验证本地 loopback 组合的 overlay（baseURL 原样、无密钥时用 `ollama` 占位、远端无密钥不加占位），但合同不等于真实连通。
+
+十四、AC-01～AC-12 逐项结论
+---------------------------
+
+| AC | 结论 | 证据类型 | 说明 |
+|----|------|----------|------|
+| AC-01 版本 | **不通过** | 真实运行（门禁真实执行 + 真实探测） | rc.5 实测通过且无提示；rc.6/rc.10/0.2.2/0.2.3-alpha.4 放行并带未验证提示；rc.3/rc.4/0.3.0 阻断且诊断含 package/期望范围/实际版本/阶段；但 **0.3.0-alpha.1 被放行**，与"只放行 0.2.x"不符 |
+| AC-02 独立对话 | 通过 | 真实运行 + 合同测试 | 无 DSH 时标准 HTTP 角色对话真实成功（runtime=not-required）；缺失线路有真实错误（合同） |
+| AC-03 共用执行 | 通过（附未验证子项） | 真实运行 + 合同测试 | 共用标准 DeepSeek API（root URL + deepseek-flash）真实只读工具回合完成；本地代表模型实机回合未验证（Ollama 未运行） |
+| AC-04 独立执行配置 | 通过（附未验证子项） | 合同测试 | 四组合 binding/selection/overlay、凭据不串线、独立配置保留均通过；独立线路的真实工具回合未跑（本次指派范围为合同级） |
+| AC-05 运行时缺失 | 通过 | 真实运行 + 合同测试 | 探测与执行检测均在运行时阶段失败且不提示 API 密钥；标准 HTTP 角色对话不受阻 |
+| AC-06 桌面运行时 | 通过 | 真实运行 + 合同测试 | 六包 rc.5 + 插件 1.8.0 如实返回；overlay 合并进入该运行时；会话/状态目录隔离；未读取或导出认证库 |
+| AC-07 目录 | 通过 | 真实运行 + 合同测试 | 29/29 出现；空/未注册/错误分别可见；单线路失败隔离（合同）；来源可追溯 |
+| AC-08 能力 | 未验证（部分） | 真实运行（目录标注）+ 代码核对 | 目录保留 tools 且全部显示"未知"、不冒充支持；Ollama Cloud/本地与 ACP 说明已区分；但"已知无 tools 模型仍可对话、执行明确拒绝"未做实机证明（依赖 DSH 原生拒绝） |
+| AC-09 检测 | 通过 | 真实运行 + 合同测试 + 代码核对 | 路径/运行时/SDK/文字/工具分级；仅文字成功不宣称工具可用；工具检测需主动触发；遇审批不自动放行（代码核对，无实机触发、无单测覆盖） |
+| AC-10 权限与生命周期 | 未验证（部分） | 真实运行 + diff 核对 | 四档预设在真实 serve 启动中被校验存在；真实只读会话与工具回合未提权；本轮 diff 未触碰权限/审批/回放相关行（`dsh_sdk.py`、`dsh_rpc.py`）；但批准/拒绝/审查失败/steer/cancel/resume/进程退出未做实机验证 |
+| AC-11 安全与交互 | 通过 | 构建 + 代码核对 | 依赖与共用语义说明、三态版本文案、目录状态展示齐备；未新增引擎选择器；本验收全过程未打印/导出任何密钥 |
+| AC-12 验证与发行 | 通过 | 真实运行 | 单测（空对话环境 138 passed）、ruff、node --check、前端构建、Rust 门禁、bundle hash 全部通过；29 条线路可追溯且未把空目录当连通；未测项明确标记 |
+
+十五、失败项详情（现象 / 复现命令 / 错误原文）
+----------------------------------------------
+
+失败 1：版本范围放行 0.3 预发布版（检查项 12 / AC-01）
+- 现象：`manifest.json` 的 `packageRange` 为 `>=0.2.2-rc.5 <0.3.0`；按 semver，0.3.0-alpha.1 < 0.3.0，因此被判为"范围内未验证"并放行，与用户"只放行 0.2.x、高于 rc.5 的 0.2.x 才放行"的决定不符。
+- 复现命令（纯函数）：
+  `node --input-type=module -e "import {dshVersionStatus} from './runtimes/dsh/desktop-sdk.mjs'; console.log(dshVersionStatus('0.3.0-alpha.1','0.2.2-rc.5','>=0.2.2-rc.5 <0.3.0'))"`
+  输出：`unverified`（期望：`out-of-range`）
+- 复现命令（真实门禁）：`node .tmp/accept-version-gate.mjs "E:/AI/Phainon agent"`
+- 错误原文（脱敏，stderr 诊断行）：
+  `PHAINON_DSH_DIAGNOSTIC {"phase":"version-check","code":"version-unverified","package":"@deepseek-ai/dsh","verified":"0.2.2-rc.5","actual":"0.3.0-alpha.1","range":">=0.2.2-rc.5 <0.3.0"}`
+- 关联影响：`scripts/prepare-dsh-bundle.ps1:32` 的正则硬编码 `<0.3.0`；`runtimes/dsh/README.md:34` 声称只支持 0.2.x，与实际行为不一致。修复需同步 manifest、校验脚本、文档与 fixture（由编码成员处理）。
+
+失败 2：聚焦单测在默认环境失败（检查项 1）
+- 现象：1 failed / 41 passed。
+- 复现命令：`python -m pytest tests/unit/test_connections_settings.py tests/unit/test_dsh_sdk_diagnostics.py tests/unit/test_dialogue_drivers.py -q`
+- 错误原文：`tests/unit/test_connections_settings.py:67: AssertionError`（`assert draft.public()['api_key_set']` → `assert False`）
+- 归因：工作区 `.env` 的 PHAINON_DIALOGUE_BASE_URL 改变了默认角色连接的 origin，使同源凭据继承不成立；HEAD 基线对照同样失败，**与本轮改动无关**。
+
+失败 3：全量单测在默认环境失败（检查项 3）
+- 现象：2 failed / 136 passed（除失败 2 外多出 1 个）。
+- 复现命令：`python -m pytest tests/unit -q`
+- 错误原文：
+  - `tests/unit/test_connections_settings.py:67: AssertionError`（同上）
+  - `tests/unit/test_phase3_touch.py:103: AssertionError: assert 'RuntimeError' == 'ValueError'`；实际 failure 载荷 `{'code': 'RuntimeError', 'message': '角色对话请求返回 HTTP 401', 'turn_id': ..., 'conversation_id': ...}`
+- 归因：`.env` 使角色对话成为"已配置"，该用例因此真的发起 HTTP 请求并得到 401；HEAD 基线 + 本地 401 桩对照同样失败，**与本轮改动无关**。开发者报告只提到 1 个失败，与实际不符。
+
+十六、未验证项及原因
+--------------------
+
+1. 本地模型实机回合（检查项 28 / AC-03、AC-04 的本地子项）：本机 127.0.0.1:11434 未运行 Ollama；按要求未安装、未启动服务。
+2. 独立标准 API / 独立本地线路的真实工具回合（AC-04 实机子项）：本次指派把四组合定为合同级、真实执行只要求共用标准 DeepSeek API + 原生对照；为控制模型调用次数未追加。
+3. "已知无 tools 模型仍可对话但执行明确拒绝"（AC-08）：本机没有明确声明 tools=unsupported 的可用模型实例；实现依赖 DSH 原生拒绝，未做独立实机证明。
+4. 审批请求不自动放行（检查项 26 / AC-09）：两个真实回合均未触发审批；结论来自代码核对，且 `tests/unit/` 无该分支覆盖。
+5. 权限与生命周期事件（AC-10）：批准/拒绝/审查失败/steer/cancel/resume/进程退出未做实机验证；本轮未改动相关代码（diff 核对）。
+6. 角色模型输出 delegation → 编排器派发的完整串联（AC-03 上游）：执行层真实回合已验证；角色对话侧由真实文字回复覆盖，但未在编排器内串成一次完整用户回合。
+7. 界面实机查看（AC-11）：按"不改动用户数据"的前提未启动应用，界面结论为构建 + 代码级核对。
+8. 非 rc.5 版本的完整启动/执行：本机只有 rc.5；其他版本只验证了门禁判定与提示生成（合成安装目录真实执行），不能据此声称这些版本可完整启动或执行。
+9. `tests/integration`：不在本次指派的门禁清单内，且含 live 用例可能发起真实模型调用，按"模型调用最少"原则未运行。
+
+十七、本次实际发起的真实模型调用
+--------------------------------
+
+| 次数 | 线路 | 说明 | 结果 |
+|------|------|------|------|
+| 2 | 工作区 `.env` 配置的标准 DeepSeek 对话端点 | 默认环境单测副作用（全量 1 次 + 单例复跑 1 次） | HTTP 401 |
+| 1 | 应用已保存连接（标准 DeepSeek API，deepseek-flash） | `test_connection(target=dialogue)`，DSH 路径故意指向不存在路径 | 成功返回文字回复 |
+| 1 个回合（至少 2 次模型请求） | 共用标准 DeepSeek API → `phainon-standard-api/deepseek-flash`（经桌面 DSH） | 真实只读工具回合，read-only，临时工作区 | 成功（tool.started/tool.completed/turn.completed） |
+| 1 个回合（至少 2 次模型请求） | 原生 `deepseek-official/deepseek-flash`（经桌面 DSH） | 对照真实只读工具回合，read-only，临时工作区 | 成功 |
+
+合计：4 次真实模型交互（其中 2 次为默认环境单测副作用，均 401）+ 2 个真实工具回合。未对任何无账号的 29 条线路发起调用；未登录、注册或导入任何账号。
+
+十八、风险与建议（仅记录，不修改）
+----------------------------------
+
+1. 版本范围需收紧到"仅 0.2.x"（例如按 major/minor 判定而非仅 `<0.3.0` 上界），并同步 `manifest.json`、`scripts/prepare-dsh-bundle.ps1` 的范围正则、`runtimes/dsh/README.md` 与架构文档、相关 fixture。
+2. 默认环境下两个单测依赖本机 `.env`（其中一个还会发起真实网络请求），建议让这两个用例显式隔离对话环境，避免门禁在用户默认环境下失败并产生外部请求。
+3. `_test_tools` 的 `approval-required` 分支缺少自动化覆盖，建议补一条合同测试。
+4. 显式路径缺失时的后端文案可补"安装"与"该问题与模型 API 密钥无关"，与自动探测分支保持一致（UI 已有下载入口）。
+5. 25/29 条线路目录为空属未配置账号，界面已标注"账号状态未知"；不得据此声称连通。
+
+十九、验收过程合规声明
+----------------------
+
+- 未修改任何已跟踪文件（验收前后 `git status --short` 均为同一组 24 个已修改文件 + 未跟踪 `artifacts/`）；未提交、未推送、未部署。
+- 未读取、打印、复制或导出任何密钥：所有输出字符串均经应用自身的 `redact_error` 处理；应用数据库只以 `shutil.copy2` 复制到系统临时目录使用，未打开或写入真实库；未写入或修改应用设置、`.env`、DSH profile、认证库。
+- 临时脚本与夹具全部位于工作区 `.tmp/`（已被 .gitignore 忽略）或系统临时目录；合成 DSH 安装目录建在系统临时目录并在用后清理，未升级、安装或改动全局 DSH。
+- 未启动额外子代理；未使用危险权限档位（真实回合一律 `read-only`）；未以 `danger-full-access` 绕过任何限制。
+- 本次新增的唯一交付文件：`artifacts/dsh-adaptation/acceptance.txt`。
+
+停止声明：独立验收到此为止；修复由编码成员负责，范围决定由负责人裁决。

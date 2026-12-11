@@ -1,5 +1,8 @@
+import os
+import subprocess
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from typing import Any
 from urllib.parse import urlsplit
 
 import yaml
@@ -48,6 +51,20 @@ def _overlay(profile: ConnectionProfile) -> tuple[dict, str]:
     return {'id': 'llm-pi-ai', 'config': {'providers': {_STANDARD_ROUTE: route}}}, key
 
 
+def _executable_path(executable: str) -> Path | None:
+    if not executable:
+        return None
+    try:
+        path = Path(executable).expanduser().resolve(strict=True)
+    except FileNotFoundError:
+        raise FileNotFoundError('未找到 DSH 可执行文件；请选择桌面版 DeepSeek Harness EXE。') from None
+    if path.is_dir():
+        path = path / _EXECUTABLE
+    if path.suffix.lower() != '.exe' or not path.is_file():
+        raise FileNotFoundError('所选路径没有桌面版 DeepSeek Harness EXE')
+    return path
+
+
 class DshLaunch:
     def __init__(self, executable: str, profile: ConnectionProfile | None = None) -> None:
         self._executable = executable
@@ -56,15 +73,10 @@ class DshLaunch:
         self._patch: Path | None = None
         self._key = ''
 
-    def __call__(self, *, list_models: bool = False, dialogue: bool = False
-                 ) -> tuple[list[str], dict[str, str]]:
-        options = {'list_models': list_models, 'dialogue': dialogue}
-        if self._executable:
-            path = Path(self._executable).expanduser().resolve(strict=True)
-            if path.is_dir():
-                path = path / _EXECUTABLE
-            if path.suffix.lower() != '.exe' or not path.is_file():
-                raise FileNotFoundError('所选路径没有桌面版 DeepSeek Harness EXE')
+    def __call__(self, *, list_models: bool = False, dialogue: bool = False,
+                 probe: bool = False) -> tuple[list[str], dict[str, str]]:
+        options = {'list_models': list_models, 'dialogue': dialogue, 'probe': probe}
+        if path := _executable_path(self._executable):
             options['executable'] = path
         argv, env = desktop_sdk_launch(**options)
         if self._profile is not None:
@@ -84,6 +96,16 @@ class DshLaunch:
         if self._temp is not None:
             self._temp.cleanup()
             self._temp, self._patch = None, None
+
+
+def probe_runtime(executable: str, *, timeout: float = 30.0) -> dict[str, Any]:
+    argv, env = DshLaunch(executable)(probe=True)
+    result = subprocess.run(
+        argv, env=env, capture_output=True, text=True, encoding='utf-8', errors='replace',
+        timeout=timeout, creationflags=subprocess.CREATE_NO_WINDOW if os.name == 'nt' else 0,
+    )
+    return {'path': argv[0], 'returncode': result.returncode,
+            'stdout': result.stdout, 'stderr': result.stderr}
 
 
 def execution_launch(executable: str, profile: ConnectionProfile) -> DshLaunch:

@@ -77,7 +77,7 @@ async def dispatch(sidecar: 'Sidecar', method, p, *, guard=None):
     if method == 'settings.connections.test':
         return await sidecar.connections.test_connection(p)
     if method == 'settings.connections.probe':
-        return sidecar.connections.probe_dsh(p)
+        return await sidecar.connections.probe_dsh(p)
     if method == 'settings.connections.open_destination':
         from .connection_destinations import open_connection_destination
 

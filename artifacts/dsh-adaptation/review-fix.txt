@@ -1,0 +1,231 @@
+DSH 0.2.x 适配修复轮 — 独立代码复核
+======================================
+
+复核结论：通过
+--------------
+
+P1/P2/P3 修复和三个可选契约缺口均已处理，默认环境 146 项单测全部通过，
+ruff 无告警，node --check 全部通过，7 个桥接文件 LF SHA256 全部匹配。
+未发现安全风险、禁改文件变动或回归。
+
+
+一、P1 版本上界改为 `<0.3.0-0`
+-------------------------------
+
+结论：通过。
+
+1. manifest.json:14 → `">=0.2.2-rc.5 <0.3.0-0"` ✓
+2. desktop-sdk-version.mjs（81 行）独立承担版本解析/比较/范围判定：
+   - `dshVersionStatus` 第 69 行 `compareDshVersions(current, bounds.upper) >= 0` 返回 out-of-range
+   - 上界 `0.3.0-0` 按 semver 排除所有 0.3 预发布（0 < alpha < beta < rc，数值标识 < 字符标识）
+3. desktop-sdk.mjs 通过相对路径 `import ... from './desktop-sdk-version.mjs'` 引入并 re-export ✓
+4. scripts/prepare-dsh-bundle.ps1:32 正则 `^>=... <0\.3\.0-0$` 接受新范围 ✓
+5. dsh_diagnostics.py:20-23 `_PUBLIC_RANGE` 接受 `<0.3.0-0`（`0` 分支）和 `<0.3.0-alpha.1` 等 ✓
+6. runtimes/dsh/README.md:34 说明 "仅支持 0.2.x，且不低于 0.2.2-rc.5；0.3 预发布也阻断" ✓
+7. docs/architecture/system-architecture.md:41,103 同步 ✓
+8. UI rangeLabel 显示 `0.2.x（不低于 0.2.2-rc.5）`，不只甩 `<0.3.0-0` ✓
+9. 测试断言同步：
+   - test_dsh_sdk_diagnostics.py:140-141 断言 0.3.0-alpha.1/beta.1/rc.1/0.3.0/0.3.1/1.0.0 为 out-of-range ✓
+   - test_connections_probe.py:126 阻断参数包含 0.3.0-alpha.1/beta.1/rc.1 ✓
+   - test_dsh_sdk_diagnostics.py:123-124 正向用例 0.2.3/0.2.9 为 unverified ✓
+
+纯函数独立验证（desktop-sdk-version.mjs）：
+  0.2.2-rc.3  → too-old       ✓
+  0.2.2-rc.4  → too-old       ✓
+  0.2.2-rc.5  → verified      ✓
+  0.2.2-rc.6  → unverified    ✓
+  0.2.2-rc.10 → unverified    ✓
+  0.2.2       → unverified    ✓
+  0.2.3-alpha.4 → unverified  ✓
+  0.2.3       → unverified    ✓
+  0.2.9       → unverified    ✓
+  0.3.0-alpha.1 → out-of-range ✓
+  0.3.0-beta.1  → out-of-range ✓
+  0.3.0-rc.1    → out-of-range ✓
+  0.3.0         → out-of-range ✓
+  0.3.1         → out-of-range ✓
+  1.0.0         → out-of-range ✓
+
+
+二、P2 文件拆分
+----------------
+
+结论：通过。
+
+行数（全部 < 500）：
+  desktop-sdk.mjs          324 行 ✓
+  desktop-sdk-catalog.mjs  168 行 ✓
+  desktop-sdk-version.mjs   81 行 ✓
+  dialogue-bridge.mjs       66 行 ✓
+  test_connections_settings.py  221 行 ✓
+  test_connections_probe.py     230 行 ✓
+  test_connections_overlay.py    87 行 ✓
+  dsh_sdk.py                491 行 ✓
+
+模块拆分：
+  desktop-sdk.mjs 通过相对路径 import 两个新模块 ✓
+  原有导出合同通过 re-export 保留（compareDshVersions, dshRangeLabel,
+  dshVersionStatus, dshVersionWarning, isProviderId, listCatalog,
+  mergeCatalogEntries, mergePiAiConfig, parseDshVersion,
+  readConfigurableProviders, safeError, selectProviderPatches,
+  subscriptionConfig）✓
+  test_dsh_sdk_diagnostics.py 继续通过 desktop-sdk.mjs 入口验证导出合同 ✓
+
+node --check：
+  desktop-sdk.mjs          OK ✓
+  desktop-sdk-catalog.mjs  OK ✓
+  desktop-sdk-version.mjs  OK ✓
+  dialogue-bridge.mjs      OK ✓
+
+manifest.bundledBridgeSha256：
+  7 个文件全部列出 ✓
+  每个 LF SHA256 与实际内容逐一比对全部匹配 ✓
+
+prepare-dsh-bundle.ps1：
+  $files 列表 7 项 ✓
+  数量校验 `$manifest.bundledBridgeSha256.Count -ne $files.Count` ✓
+  范围正则接受 `<0.3.0-0` ✓
+
+pyproject.toml：
+  `"runtimes.dsh" = ["*.mjs", ...]` 通配覆盖新模块 ✓
+
+
+三、P3 catalogError 不再丢失
+------------------------------
+
+结论：通过。
+
+Node 端：
+  desktop-sdk-catalog.mjs:81-89 `readConfigurableProviders(read)` 捕获
+  listConfigurableProviders 抛错或返回非数组，返回
+  `{providers: [], catalogError: "可配置线路目录读取失败：..."}` ✓
+  正常时 catalogError 为 null ✓
+  desktop-sdk.mjs:283-297 models 模式把 catalogError 放入 schema 2 输出 ✓
+
+Python 端：
+  dsh_rpc.py:334-341 `_parse_catalog` 遇到非空 catalogError 追加合成行
+  ProviderModelInfo("catalog-error", "", display_name="可配置线路目录",
+  source="configurable", registered=False, status="error", error=message) ✓
+  error 截断为 300 字符 ✓
+
+前端：
+  connections.tsx:24 catalog-error 专用 routeRisk 文案 ✓
+  connections.tsx:268 分组标题显示"可配置线路目录" ✓
+  connections.tsx:270-273 每行显示来源、状态、工具能力和错误信息 ✓
+  空目录(empty)、未注册(not-registered)、读取失败(error) 可区分 ✓
+
+契约测试：
+  Node：readConfigurableProviders 抛错/非数组/正常三种输入 ✓
+  Python：test_parse_catalog_keeps_configurable_catalog_error_as_synthetic_row ✓
+
+
+四、P3 默认环境单测隔离
+-------------------------
+
+结论：通过。
+
+conftest.py：
+  autouse fixture `_isolated_dialogue_env` 删除全部 PHAINON_DIALOGUE_* 环境变量 ✓
+  把 PHAINON_DIALOGUE_ENV_FILE 指向每个测试独立的空临时文件 ✓
+  未改产品代码或断言语义 ✓
+
+默认环境运行：
+  `python -m pytest tests/unit -q` → 146 passed in 24.42s ✓
+  无外网请求 ✓
+
+
+五、可选 5：approval-required 分支
+------------------------------------
+
+结论：通过。
+
+test_connections_probe.py:195-205 `test_tool_probe_reports_approval_without_auto_approving`：
+  假 Driver 产出 tool.started + approval.requested ✓
+  _test_tools 返回 ok=False, status='approval-required' ✓
+  detail 包含"不会自动放行" ✓
+  未使用真实 launcher、未连接真实 DSH/模型 ✓
+
+
+六、可选 6：serverInfo 失配诊断
+---------------------------------
+
+结论：通过。
+
+dsh_sdk.py:65-78 `_check_server_info`：
+  名称不匹配 → "DSH SDK 初始化 serverInfo 身份不匹配：要求 ...，实际 ..." ✓
+  版本不匹配 → "DSH SDK 初始化 serverInfo 协议版本不匹配：要求 ...，实际 ..." ✓
+  非法值显示"未知" ✓
+  _connect 在 initialize 后调用 ✓
+
+test_dsh_sdk_diagnostics.py:213-220 合同测试覆盖身份、版本、非法版本和正常值 ✓
+
+
+七、可选 7：临时目录清理
+-------------------------
+
+结论：通过。
+
+%TEMP% 下三个 phainon-probe-* 目录已删除 ✓
+产品代码无创建该前缀的逻辑 ✓
+
+
+额外检查
+----------
+
+安全风险：
+  patch 中未发现密钥/凭据泄露 ✓
+  诊断脱敏路径未被改动 ✓
+
+禁改文件：
+  config/characters/phainon/ 未变动 ✓
+  docs/design/phainon-persona-and-lore-spec.md 未变动 ✓
+
+回归：
+  146 项单测全部通过 ✓
+  ruff check 无告警 ✓
+  真实探测和工具回合路径未被改动（_test_tools 新增 approval 分支，
+  原有 turn.completed/failed 路径保留）✓
+
+
+实际运行的命令与结果
+---------------------
+
+1. node --input-type=module -e "import {dshVersionStatus} from './runtimes/dsh/desktop-sdk-version.mjs'; ..."
+   → 15 个版本状态全部符合预期
+
+2. node --check runtimes/dsh/desktop-sdk.mjs / desktop-sdk-catalog.mjs /
+   desktop-sdk-version.mjs / dialogue-bridge.mjs
+   → 全部 OK
+
+3. python -c "hashlib.sha256 ... manifest.bundledBridgeSha256"
+   → 7 个文件 LF SHA256 全部 OK
+
+4. python -m pytest tests/unit -q
+   → 146 passed in 24.42s
+
+5. python -m pytest tests/unit/test_dsh_sdk_diagnostics.py test_connections_probe.py
+   test_connections_overlay.py test_connections_settings.py -q
+   → 36 passed in 3.41s
+
+6. python -m ruff check src tests
+   → All checks passed
+
+7. wc -l 8 个关键文件
+   → 全部 < 500（最大 dsh_sdk.py 491 行）
+
+8. git diff --name-only HEAD -- config/characters/phainon/ docs/design/phainon-persona-and-lore-spec.md
+   → 无输出（未改动）
+
+9. ls -d %TEMP%/phainon-probe-*
+   → No such file or directory（已清理）
+
+
+未完成或有疑问的地方
+---------------------
+
+- 未重跑前端构建（implementation.txt 已说明默认 TMP 环境有 esbuild 权限问题，
+  与本轮代码无关；受限 TMP 构建已通过）
+- 未重跑 cargo test（implementation.txt 已报告 6 passed）
+- 未重跑 prepare-dsh-bundle.ps1（implementation.txt 已报告 exit 0）
+- catalogError 无真实插件目录故障的端到端运行证据（由纯函数/parser 合同覆盖）
+- rc.5 以外版本无实机安装证据（由纯函数/fixture 证明）

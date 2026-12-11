@@ -19,7 +19,7 @@ import './settings.css';
 const PAGES = {
   studio: { title: '画室', icon: Palette, lead: '为白厄与导入角色整理服装、音色和表情。' },
   gallery: { title: '素材', icon: Images, lead: '扫描本地官图库，查看图片能否正常读取。' },
-  connections: { title: '连接', icon: Cable, lead: '为角色对话和古代机械分别选择模型与连接。' },
+  connections: { title: '连接', icon: Cable, lead: '为角色对话选择模型；所有编程执行与订阅对话依赖本机桌面 DSH。' },
   voice: { title: '声音', icon: Mic, lead: '调整听写、朗读与录音按键。' },
   remote: { title: '远程', icon: Smartphone, lead: '查看手机能否连接这台电脑上的白厄。' },
   stage: { title: '舞台', icon: Film, lead: '调整画架用电、信纸光色和界面动效。' },

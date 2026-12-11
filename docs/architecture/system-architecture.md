@@ -38,7 +38,7 @@ flowchart TB
     end
 
     subgraph Runtimes["隔离外部运行时（进程级解耦）"]
-        DesktopDSH["桌面版 DSH 运行时 / 内置锁定 DSH\nELECTRON_RUN_AS_NODE 直启 app.asar · 复用 $DSH_HOME\n(dsh-chatgpt-subscription 15条线路 + 标准 API + auto-review)"]
+        DesktopDSH["桌面版 DSH 运行时 / 复用已安装应用\nELECTRON_RUN_AS_NODE 直启 app.asar · 复用 $DSH_HOME\n(核心里程碑 0.2.2-rc.5 及以上 0.2.x · 订阅插件 1.8.0 基线 29 条线路 + 标准 API + auto-review)"]
         OfficialCLI["外部官方 ACP CLI（未来可选）"]
     end
 
@@ -100,7 +100,7 @@ flowchart TB
    - 通过 `ELECTRON_RUN_AS_NODE=1` 直接运行桌面版 `DeepSeek Harness.exe` 内嵌 `resources/app.asar` 中的 `@deepseek-ai/dsh-base` + `@deepseek-ai/dsh-sdk-app`，不启动桌面版 Electron UI 壳，也不修改用户的 `profiles/desktop/cordis.patch.yml`；
    - 只读透传用户 `desktop` profile 的 Provider 配置（含 `@eddyskywalker/dsh-chatgpt-subscription` 及其完整代理/区域/号池配置），在共享 `$DSH_HOME` 凭据的同时，将本应用的 `phainon-sdk` profile、会话日志与存储完全隔离在 `%LOCALAPPDATA%\PhainonAgent\dsh-sdk`；
    - 在 `phainon-sdk` 中常驻挂载内嵌于 `app.asar` 的 `@deepseek-ai/dsh-experimental-auto-review`（不改动新会话默认的 `workspace-write` 预设，既解锁 `auto [EXP]` 档位，又避免历史 `auto` 会话在 `session/resume` 时因缺少插件而失败）。
-3. **版本契约握手与权限对齐**：启动时对 SDK 核心协议包（`dsh-sdk-protocol` / `dsh-sdk-jsonrpc-server` / `serverInfo`）执行严格校验，对高频热修的第三方订阅插件采用最低兼容版本 + 运行期 Provider 注册校验；权限模型全面对齐 DSH 原生四档（`read-only` / `workspace-write` / `danger-full-access` / `auto`），当前安装缺失或版本不兼容时直接报错。
+3. **版本契约握手与权限对齐**：启动时对 SDK 核心协议包（`dsh-sdk-protocol` / `dsh-sdk-jsonrpc-server` / `serverInfo`）执行支持范围校验（`>=0.2.2-rc.5 <0.3.0-0`，即仅支持 0.2.x 且不低于 0.2.2-rc.5，rc.5 为已验证基线；范围内更高版本放行并给出未验证提示，低于 rc.5 或非 0.2.x 的版本（包括 0.3 预发布）阻断），对高频热修的第三方订阅插件采用最低兼容版本 + 运行期 Provider 注册校验；权限模型全面对齐 DSH 原生四档（`read-only` / `workspace-write` / `danger-full-access` / `auto`），当前安装缺失或版本不兼容时直接报错。
 
 ### 模式 B：`bundled`（尚未实现，保留的完全隔离方案）
 当前安装包不附带 DSH 二进制，`DshSdkDriver` 只复用本机桌面版 DSH；未检测到兼容版本时直接报错，不启动内置运行时。已评估的后续方案为：

@@ -4,7 +4,12 @@ import { errorText } from '../../shared/protocol';
 import './library.css';
 
 export type CardSummary = { card_id: string; name: string; spec: string; has_png: boolean };
-export type DshModel = { provider: string; model: string };
+export type DshModel = {
+  provider: string; model: string;
+  display_name?: string; name?: string; description?: string; badge?: string;
+  input_modalities?: string[]; source?: string; source_version?: string;
+  registered?: boolean; status?: string; tools?: string; error?: string;
+};
 export interface LibraryMethods {
   'library.cards.list': [Record<string, never>, CardSummary[]];
   'library.cards.import': [{ path: string }, CardSummary];
@@ -46,12 +51,13 @@ export function DshModelPicker({ request, value, onChange, locked, onError }: Li
 
   const grouped = new Map<string, DshModel[]>();
   for (const option of models) {
+    if (!option.model) continue;
     const group = grouped.get(option.provider);
     if (group) group.push(option);
     else grouped.set(option.provider, [option]);
   }
   const selected = modelKey(value);
-  const selectedUnavailable = value !== null && !models.some(option => modelKey(option) === selected);
+  const selectedUnavailable = value !== null && !models.some(option => option.model && modelKey(option) === selected);
   const note = locked ? '执行会话已绑定此模型' : error || '模型和订阅线路来自本机 DSH';
   return <div className="ph-model" title={note}>
     <label><span>执行模型</span>

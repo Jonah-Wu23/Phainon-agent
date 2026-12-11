@@ -1,7 +1,11 @@
 import asyncio
+import json
+import re
 from collections.abc import AsyncIterator, Mapping, Sequence
 from contextlib import aclosing
 from dataclasses import dataclass
+from functools import cache
+from importlib.resources import files
 from pathlib import Path
 from typing import Any, Protocol
 from uuid import UUID, uuid4
@@ -27,6 +31,7 @@ from phainon_agent.core.execution import (
 from .dsh_rpc import (
     DshProcessError as DshProcessError,
     DshProtocolError as DshProtocolError,
+    DshRouteError,
     DshRpcError as DshRpcError,
     DshSdkError as DshSdkError,
     JsonObject,
@@ -48,9 +53,35 @@ from .dsh_turn import (
     _Turn,
 )
 
+_VERSION = re.compile(r"\d{1,5}\.\d{1,5}\.\d{1,5}(?:-(?:alpha|beta|rc)\.\d{1,5})?", re.ASCII)
+
+
+@cache
+def _server_info() -> dict[str, str]:
+    manifest = json.loads(files("runtimes.dsh").joinpath("manifest.json").read_text("utf-8"))
+    return {"name": manifest["serverInfo"]["name"], "version": manifest["serverInfo"]["version"]}
+
+
+def _check_server_info(info: JsonObject) -> None:
+    expected = _server_info()
+    name = info.get("name")
+    if name != expected["name"]:
+        shown = name if isinstance(name, str) and re.fullmatch(r"[A-Za-z0-9._:@/-]{1,80}", name) else "未知"
+        raise DshProtocolError(
+            f"DSH SDK 初始化 serverInfo 身份不匹配：要求 {expected['name']}，实际 {shown}"
+        )
+    actual = info.get("version")
+    if actual != expected["version"]:
+        shown = actual if isinstance(actual, str) and _VERSION.fullmatch(actual) else "未知"
+        raise DshProtocolError(
+            f"DSH SDK 初始化 serverInfo 协议版本不匹配：要求 {expected['version']}，实际 {shown}"
+        )
+
 
 class SdkLauncher(Protocol):
-    def __call__(self, *, list_models: bool) -> tuple[Sequence[str], Mapping[str, str]]: ...
+    def __call__(
+        self, *, list_models: bool = False, dialogue: bool = False, probe: bool = False,
+    ) -> tuple[Sequence[str], Mapping[str, str]]: ...
 
 
 @dataclass(frozen=True, slots=True)
@@ -73,7 +104,7 @@ class DshSdkDriver(ExecutionDriver):
     def __init__(
         self,
         *,
-        default_model: ModelSelection = ModelSelection("deepseek-official", "deepseek-official"),
+        default_model: ModelSelection = ModelSelection("deepseek-official", "deepseek-flash"),
         launch: SdkLauncher = desktop_sdk_launch,
         request_timeout: float = 60.0,
         shutdown_timeout: float = 5.0,
@@ -127,7 +158,9 @@ class DshSdkDriver(ExecutionDriver):
         env.pop("PHAINON_DSH_INSTRUCTIONS", None)
         if route.instructions is not None:
             env["PHAINON_DSH_INSTRUCTIONS"] = route.instructions
-        process = await _spawn(argv, env, cwd=route.cwd)
+        env["PHAINON_DSH_REQUIRED_PROVIDER"] = route.model.provider
+        env["PHAINON_DSH_REQUIRED_MODEL"] = route.model.model
+        process = await _spawn(argv, env)
         children: dict[str, str] = {}
         rpc = _Rpc(process, lambda method, params, i: _consume(
             self._sessions, rpc, children, method, params, i,
@@ -138,10 +171,8 @@ class DshSdkDriver(ExecutionDriver):
             params["reasoningEffort"] = route.model.reasoning_effort
         try:
             hello = _object(await rpc.call("initialize", params), "initialize result")
-            if _object(hello.get("serverInfo"), "serverInfo").get("name") != (
-                "deepseek-harness-sdk-runtime"
-            ):
-                raise DshProtocolError("子进程未提供预期的 DSH SDK 身份")
+            info = _object(hello.get("serverInfo"), "serverInfo")
+            _check_server_info(info)
         except BaseException as error:
             # 初始化异常仍为主错误，关闭失败单独附在同一次异常上。
             try:
@@ -149,6 +180,13 @@ class DshSdkDriver(ExecutionDriver):
             except (DshSdkError, TimeoutError) as cleanup:
                 if cleanup is not error:
                     error.add_note(f"DSH SDK 进程清理失败：{cleanup}")
+            route_label = f"执行线路 {route.model.provider}/{route.model.model}"
+            if isinstance(error, DshRpcError):
+                raise DshRouteError(route.model.provider, route.model.model, error) from error
+            if isinstance(error, DshProcessError):
+                raise DshProcessError(
+                    f"{route_label}：{error}", error.returncode, error.stderr,
+                ) from error
             raise
         self._connections[route] = rpc
         return rpc

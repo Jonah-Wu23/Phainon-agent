@@ -1,0 +1,556 @@
+DSH 0.2.x 适配（rc.5 已验证基线）— 实现阶段报告
+================================
+
+阶段：implement（实现 + 开发者自测；不含独立评审/最终验收）
+工作区：E:\AI\Phainon agent
+基线：main @ d5c93e7（未提交、未推送、未部署）
+日期：2026-12-11
+依据：artifacts/dsh-adaptation/diagnosis.txt（来源结果 a6a30ee7-57f8-8d88-8b23-af1a9ad39af7）
+说明：本报告只记录实际实现与实测结果；未执行的账号/线路矩阵明确标为未验证。
+版本策略（本轮增量修订）：六个核心包按范围 `>=0.2.2-rc.5 <0.3.0` 校验，0.2.2-rc.5 为唯一实测基线；
+范围内更高版本放行并产生非阻断“未验证版本”提示；低于基线或 `>=0.3.0` 在 version-check 阶段阻断。
+
+一、本轮实际改动（产品）
+------------------------
+
+1) runtimes/dsh/manifest.json
+- 六个核心包更新为 0.2.2-rc.5（已验证基线）：@deepseek-ai/dsh、dsh-base、dsh-sdk-app、
+  dsh-sdk-jsonrpc-server、dsh-sdk-protocol、dsh-experimental-auto-review。
+- 新增 packageRange：`>=0.2.2-rc.5 <0.3.0`；packages 保留 rc.5 作为已验证基线和探针期望值。
+- minimumPackages 订阅插件基线设为 @eddyskywalker/dsh-chatgpt-subscription 1.8.0。
+- 新增 pluginCatalog：package/version/source + 29 条线路 ID（唯一、格式校验）。
+- 新增 serverInfo：deepseek-harness-sdk-runtime / 0.0.1。
+- 同步 bundledBridgeSha256：desktop-sdk.mjs 本轮按 LF 规范化 SHA256 重算为
+  3f7a00e5...ff668；dialogue-bridge.mjs 及另外三个文件校验值保持有效；
+  prepare-dsh-bundle.ps1 已通过。
+
+2) runtimes/dsh/desktop-sdk.mjs
+- 版本检查由“整组精确等于 rc.5”改为范围匹配：低于 0.2.2-rc.5 或 >=0.3.0 阻断；
+  范围内高于 rc.5 的版本放行并产生 version-unverified 非阻断提示。
+- 新增自写纯函数 parseDshVersion / compareDshVersions / dshVersionStatus / dshVersionWarning
+  （parseDshRange 内部函数），正确处理预发布号：rc.10 > rc.5、0.2.2 正式版 > 0.2.2-rc.5、
+  0.2.3-alpha.4 > 0.2.2-rc.5；不依赖需额外分发的 semver 包。
+- 阻断诊断保留 phase/package/expected(范围)/verified(基线)/actual；warning 以
+  PHAINON_DSH_DIAGNOSTIC 的 version-unverified 行写入 stderr（package/verified/actual/range），
+  不改变退出码、不阻止启动。
+- probe stdout 增加 verified/range/compatibility/warnings；插件读取 engines.dsh 并作为
+  dshRange 展示（仅提示，不替插件拦截）。
+- 新增纯函数：subscriptionConfig、isProviderId、selectProviderPatches、mergePiAiConfig、
+  safeError、mergeCatalogEntries、listCatalog、publicModel。
+- selectProviderPatches 只保留 provider 行与 provider 相关 insert 行；订阅插件按
+  includeSubscription 条件保留，避免整行覆盖桌面 provider 配置。
+- mergePiAiConfig 同时支持普通 config 与 __jsExpr，在内存中合并标准 API provider，
+  不读取/导出认证库，不复制密钥。
+- 插件/线路检查按所选 provider 执行：所选 provider 未注册报告 route-check
+  provider-unregistered；缺插件报告 plugin-unavailable；标准 API 不因无关 Codex 线路失败。
+- 模型目录改为逐 provider try/catch + 8s 超时；单线路失败只标记该 provider status=error，
+  不拖垮全表；保留空目录、未注册、错误项及 name/description/badge/inputModalities/tools/
+  source/sourceVersion/registered/status/error。
+- 新增 probe 模式：只返回 core 六包版本、范围/基线/兼容性、warnings 与插件可用/版本/
+  兼容状态（含 dshRange），不启动运行时、不调用账号。
+- 所有错误/提示写入 PHAINON_DSH_DIAGNOSTIC（安全字段），保持原有权限/control/replay 契约不变。
+
+3) runtimes/dsh/dialogue-bridge.mjs
+- 订阅对话启动前读取已注册 provider；未注册时返回
+  {type:'error', code:'PROVIDER_UNREGISTERED', provider, model, message}，不再只报泛化失败。
+- 其他错误仍保留 code/HTTP status。
+
+4) runtimes/dsh/__init__.py
+- desktop_sdk_launch 新增 probe 参数；list_models/dialogue/probe 互斥。
+- 缺桌面 EXE 的错误补充“该问题与模型 API 密钥无关。”
+- 新增 PHAINON_DSH_BRIDGE_CWD（隔离运行状态目录下的 bridge），原因见“风险点 1”：
+  rc.5 会拒绝调用目录 .env 中的 DSH_HOME 等 bootstrap 变量；桥接进程改在隔离
+  目录启动，工作目录仍通过 initialize/session 参数传给 SDK，不改变会话项目。
+
+5) src/phainon_agent/core/execution.py
+- ProviderModelInfo 扩展 name/description/badge/input_modalities/display_name/source/
+  source_version/registered/status/tools/error，默认值保持向后兼容。
+
+6) src/phainon_agent/drivers/execution/dsh_rpc.py
+- 新增 DshRouteError（DSH_ROUTE_ERROR，details 含 provider/model/method/code/message）。
+- 新增 _optional_text/_catalog_base/_model_fields/_provider_rows/_parse_catalog：
+  兼容 legacy list 与 schema 2；空 models 生成 provider 级空行；保留 29 条线路状态。
+- process_error 将第一条 phase= 结构化诊断附加到消息，同时保留 returncode/stderr。
+- _spawn 默认使用 PHAINON_DSH_BRIDGE_CWD 作为子进程 cwd 并创建目录；显式 cwd 仍优先。
+
+7) src/phainon_agent/drivers/execution/dsh_diagnostics.py
+- 新增 route-check provider-unregistered/plugin-unavailable、dialogue-bridge 诊断码，
+  以及非阻断 version-unverified 码。
+- 结构化诊断保留安全 provider/model/package/expected/verified/actual/range；expected 同时接受
+  版本号或范围（route-check 仍可输出 expected=1.8.0，version-check 输出范围），range 只接受范围；
+  新增公开 ID/范围校验。
+- 新增 primary_diagnostic：优先返回真正的阻断诊断，跳过 version-unverified 提示，
+  避免未验证提示抢占版本/启动错误；仅含提示时返回 None。
+- 插件目录 package 纳入公开包集合。
+- 新增 public_startup_diagnostic / public_stderr，供探测与标签页复用脱敏逻辑。
+
+8) src/phainon_agent/drivers/execution/dsh_sdk.py
+- 从 manifest 读取 serverInfo 并校验 name+version；默认模型
+  deepseek-official/deepseek-flash。
+- launch 支持 list_models/dialogue/probe；initialize 前注入
+  PHAINON_DSH_REQUIRED_PROVIDER/MODEL，按所选线路做 route-check。
+- DshRpcError 包装为 DshRouteError；DshProcessError 保留 returncode/stderr 并附线路上下文。
+- 子进程不再以会话项目 cwd 启动，改由 _spawn 使用隔离 bridge cwd。
+
+9) src/phainon_agent/drivers/dialogue/dsh_bridge.py
+- 用 _StderrRing 收集脱敏诊断；EOF 错误包含退出码与结构化诊断/首条脱敏诊断。
+- 新增 _frame_error：PROVIDER_UNREGISTERED 显示桥返回的中文说明，其他错误保留 code/HTTP status。
+- _connect 复用 dsh_rpc._spawn，获得隔离 cwd 与统一帧限制。
+
+10) src/phainon_agent/backend/connections_dsh.py
+- DshLaunch.__call__ 支持 list_models/dialogue/probe。
+- 新增 _executable_path 与 probe_runtime（Windows CREATE_NO_WINDOW，默认 30s）。
+- execution_launch/selection/_overlay 保持原有标准 API/本地/订阅路由语义；DeepSeek
+  https://api.deepseek.com 与 deepseek-flash 原样保留；本地 loopback 无 key 才用 ollama
+  占位，远端无 key 不加占位；密钥只进环境变量，不进 YAML。
+
+11) src/phainon_agent/backend/connections.py
+- probe_dsh 改为 async；_probe 区分 executable/install/profile/version/runtime/catalog/process，
+  使用 public_stderr + redact_error，不展示原始 stderr，不误报 API key。
+- _probe 成功结果增加 compatibility/verified/range/warnings；warnings 强制 compatibility=unverified，
+  即使探针声称 verified 也不冒充已验证；版本阶段失败标记 compatibility=incompatible。
+- 主诊断改用 primary_diagnostic，跳过非阻断 version-unverified，避免提示掩盖阻断原因。
+- list_models 经 _safe_row 保留全部元数据并逐项脱敏。
+- test_connection 返回 {ok, provider, model, channel, checks:{runtime,sdk,route,text,tools}, error?}：
+  标准 API 角色对话 runtime=not-required；订阅对话 probe→对话桥文字；
+  执行 probe→initialize→只读会话；tools 仅在用户主动请求时执行真实只读回合。
+- _test_tools 观察 tool.started/tool.completed；遇到 approval.requested 返回
+  approval-required 且不自动放行；无工具回合返回 not-observed；超时/失败如实返回。
+- _result 只把已执行的检查计入成功判断；not-tested/not-applicable/not-required 不判失败。
+
+12) src/phainon_agent/backend/connections_http.py / library.py / sidecar_rpc.py
+- list_standard_models 返回带 source=standard-api、registered/status/tools 的行；空列表保留
+  provider 级空行。
+- list_dsh_models 保留顺序、空 provider 行、元数据，仅对完全相同的 (provider, model) 去重。
+- sidecar settings.connections.probe 等待 async probe。
+
+13) desktop/src/shared/protocol.ts、connections.tsx、Settings.tsx、library.tsx
+- 契约新增 DshModelRoute/ConnectionCheck(s)/ConnectionTestResult/DshProbe(Result)，Probe 增加 tools；
+  DshProbeResult 增加 compatibility/verified/range/warnings，DshProbePlugin 增加 dshRange。
+- 连接页保持现有视觉：所有执行连接显示“依赖桌面 DSH，共用只复用模型连接”；新增
+  “编程执行运行时”fieldset（探测/选择目录/选择程序/打开桌面/下载/版本/插件/错误）；
+  检测分级（运行时+SDK / 只读工具），未保存共用开关时禁用；只读工具检测提示真实模型调用
+  与消耗额度；目录显示来源/状态/tools 未知/账号状态未知/error；纠正 Antigravity 为
+  Google 官方 ACP 并保留权限/拒审边界；Ollama Cloud 与本地区分；opencode-zen 免费说明。
+- DSH 状态文案区分三态：已验证版本、范围内未验证版本（已放行，未经验证）、
+  不兼容版本（已阻断）；显示支持范围、各包实际版本、核心包版本不一致提示、warnings
+  明细（package/actual/基线/范围）与插件自身 dshRange（仅提示，不阻断）。
+- 探测成功 notice 对未验证版本明确写“尚未经本项目验证”，不显示成“已验证通过”。
+- 移除订阅区重复 DSH 管理块；模型选择只传 {provider, model}；未新增引擎选择器/认证页。
+
+14) scripts/prepare-dsh-bundle.ps1
+- 增加 packageRange 校验：必须形如 `>=<已验证基线> <0.3.0`，且下界与 packages 的 rc.5 基线一致。
+- 增加 pluginCatalog 校验：package、version、source、29 条唯一 provider、ID 格式；
+  原有六文件 LF SHA256 与 reparse point 检查保留。
+
+15) runtimes/dsh/README.md、docs/architecture/system-architecture.md
+- 版本表述同步为“支持 0.2.2-rc.5 及以上的 0.2.x，rc.5 为已验证基线”；说明范围内更高版本
+  放行并产生未验证提示、范围外阻断、插件自身 DSH 范围仅展示不拦截。
+- 保留 rc.5/1.8.0 基线、schema 2 目录、probe 用法、按所选 provider 检查、标准 API 不要求
+  无关 Codex、缺安装不误报 key、PROVIDER_UNREGISTERED 行为。
+- docs/architecture/ADR-001 与 docs/plans/EXECUTION-PLAN 中的 rc.3 是 Phase 0 历史验收记录，
+  未改写成当前策略，以免篡改历史证据；当前运行时说明以 README/架构文档和 manifest 为准。
+
+二、测试改动
+------------
+
+tests/unit/test_dsh_sdk_diagnostics.py 新增/扩展：
+- manifest packageRange=`>=0.2.2-rc.5 <0.3.0`、rc.5 基线、插件 1.8.0/29 唯一线路/serverInfo/
+  五文件 LF SHA256。
+- Node 版本合同：rc.5 verified；rc.6/rc.10/0.2.2/0.2.3-alpha.4/0.2.4/0.3.0-alpha.1 为
+  unverified 且 dshVersionWarning 生成完整 code/package/verified/actual/range；rc.3/rc.4
+  为 too-old；0.3.0/1.0.0 为 out-of-range；非法版本/范围 invalid；
+  rc.10>rc.5、正式版>同号预发布、0.2.3-alpha.4>0.2.2-rc.5、rc.05 拒绝。
+- version-unverified 诊断脱敏投影、primary_diagnostic 跳过提示并返回阻断诊断。
+- Node 纯函数合同：selectProviderPatches（含 insert 过滤）、subscriptionConfig、
+  mergePiAiConfig、mergeCatalogEntries、listCatalog 单线路失败隔离、publicModel 元数据。
+- _parse_catalog schema 2/legacy/空/未注册/error/非法 schema。
+- route-check 诊断脱敏、public_stderr、_Rpc.process_error 附带 phase。
+- DshRouteError details。
+
+tests/unit/test_connections_settings.py 新增：
+- 共用/独立 × 标准 API/订阅 四组合 binding/selection。
+- 标准执行 overlay 保留 DeepSeek root URL、deepseek-flash、apiKeyEnv；密钥只进 env 不进 YAML。
+- 本地 loopback 无 key 使用 ollama 占位；远端无 key 不加占位。
+- 订阅执行不写 overlay、不复制桌面 provider 配置。
+- probe 缺 EXE（executable）、缺 profile（profile）、范围外版本（0.2.2-rc.3/rc.4/0.3.0
+  参数化：version 阶段阻断、compatibility=incompatible、诊断含 expected 范围与 actual）、
+  ready rc.5（compatibility=verified/range/空 warnings/插件 dshRange）。
+- probe 未验证版本：ready=true、compatibility=unverified、warnings 字段完整透传到 Sidecar 结构，
+  且 diagnostics 保留 version-unverified 安全行。
+- 标准 API 角色对话不依赖 DSH；执行检测缺 DSH 时 runtime/sdk/tools 分级而非文字成功。
+- list_dsh_models 保留空 provider/元数据/去重。
+
+tests/unit/test_dialogue_drivers.py 新增：
+- PROVIDER_UNREGISTERED 中文错误保留、HTTP 细节只用于其他错误。
+- 对话桥 EOF 带退出码与脱敏 phase 诊断。
+
+三、开发者验证命令与结果
+------------------------
+
+1) 聚焦单元测试（空对话环境文件）
+   PHAINON_DIALOGUE_ENV_FILE=<工作区>/.tmp/empty.env python -m pytest
+     tests/unit/test_connections_settings.py tests/unit/test_dsh_sdk_diagnostics.py tests/unit/test_dialogue_drivers.py -q
+   结果：42 passed，exit=0，4.04s。
+   说明：默认工作区 .env 中的 PHAINON_DIALOGUE_BASE_URL 会影响既有凭据继承用例
+   （此前已记录，非本轮产品回归）；本轮未修改 settings.py/.env。评审请使用空对话环境复跑。
+
+2) 全量单元测试（空对话环境文件）
+   PHAINON_DIALOGUE_ENV_FILE=<工作区>/.tmp/empty.env python -m pytest tests/unit -q
+   结果：138 passed，exit=0，21.24s。
+
+3) Ruff
+   python -m ruff check src tests runtimes
+   结果：All checks passed! exit=0。
+
+4) JS 语法
+   node --check runtimes/dsh/desktop-sdk.mjs
+   node --check runtimes/dsh/dialogue-bridge.mjs
+   结果：exit=0（NODE_OK）。
+
+5) 前端构建
+   npm --prefix desktop run build
+   首次因 Windows 临时目录 esbuild 文件 Access is denied 失败（tsc 已通过，属环境 ACL）。
+   使用 TMP/TEMP=<工作区>/.tmp/vite-temp 重跑：
+   tsc --noEmit && vite build && vite build --mode remote 全部成功，exit=0。
+
+6) 打包清单校验
+   pwsh -NoProfile -File scripts/prepare-dsh-bundle.ps1
+   结果：exit=0，输出五个桥接文件 + manifest.json。
+
+7) 真实桌面 DSH 只读探测（非 mock）
+   probe_runtime('')：
+   returncode=0；path=E:\AI\dsh-harness\DeepSeek Harness.exe；
+   core 六包均为 0.2.2-rc.5；verified 同为 rc.5；range=`>=0.2.2-rc.5 <0.3.0`；
+   compatibility=verified；warnings=[]；stderr 为空；
+   plugin.available=true、version=1.8.0、minimum=1.8.0、catalogVersion=1.8.0、
+   dshRange=`>=0.2.1-alpha.5 <0.2.4-0`、compatible=true。
+   说明：本机只有 rc.5，未安装 rc.6/rc.10/0.2.2 等版本，其他版本仅由 fixture 合同验证。
+
+7a) 真实 ConnectionService.probe_dsh（Sidecar 结构，非 mock）
+   ready=true、stage=ready、compatibility=verified、range=`>=0.2.2-rc.5 <0.3.0`、warnings=[]；
+   plugin 含 dshRange=`>=0.2.1-alpha.5 <0.2.4-0`。未验证提示的透传由 fake 探针单测覆盖。
+
+8) 真实模型目录（非 mock；会触发 provider 的模型元数据读取）
+   DshSdkDriver.list_models()：
+   rows=79，providers=72；插件 29 条线路 29/29 均出现；status 统计 4 ok、25 empty、0 error。
+   25 条 empty 表示已注册但当前无可用模型/未配置账号，不是注册失败。
+
+9) 真实执行会话初始化（只读，无模型调用）
+   - 原生线路 deepseek-official/deepseek-flash：open_session 成功（dsh_sdk 会话）。
+   - 共用标准 API 线路：execution_launch + overlay，initialize 通过
+     phainon-standard-api/deepseek-flash，open_session 成功。
+
+10) 真实工具回合（非 mock）
+   - 原生线路 deepseek-official/deepseek-flash，read-only 临时项目：
+     _test_tools 返回 {"ok": true, "status": "observed"}，观察到真实 tool.started/completed。
+   - 共用标准 API 线路（本机 .env 的 DeepSeek key）：
+     返回 {"ok": false, "status": "turn.failed", "detail": "工具回合未完成：AUTH"}。
+     同一 key 直接走标准 HTTP 对话返回 HTTP 401，确认是本机凭据失效/无效，不是 overlay 路由错误；
+     未修改 .env，也未尝试其他用户凭据。
+
+11) 真实订阅对话桥（非 mock）
+    deepseek-official/deepseek-flash 最小请求返回 “OK”。
+    伪造未注册 provider 返回：“所选对话线路未在桌面 DSH 注册；请确认订阅插件已安装并在桌面端启用。”
+
+12) 真实连接检测（service 层，无模型调用）
+    share_dialogue=true + 标准 API 执行：
+    ok=true；runtime ready；sdk ok（只读会话）；route ok（initialize）；text/tools not-tested。
+
+13) 真实缺失 EXE 探测
+    ConnectionService.probe_dsh('C:/does-not-exist/...')：
+    found=false、stage=executable、ready=false，消息为“未找到 DSH 可执行文件…”；
+    未误报 API key。
+
+未运行的验证：cargo/Rust 门禁（本轮无 Rust 改动）、完整 29 条账号线路真实调用、
+独立 DSH_HOME 的 test_connection_executable_live（需要 PHAINON_LIVE_SELECTED_EXE 与
+独立 PHAINON_LIVE_DSH_HOME，未提供）、本地 Ollama 实机回合（127.0.0.1:11434 未运行）。
+
+四、AC-01～AC-12 状态（开发者视角）
+----------------------------------
+
+AC-01 版本策略：已验证（rc.5 实测；其他版本仅合同 fixture）。
+  六核心包接受 >=0.2.2-rc.5 <0.3.0：真实 probe 的 rc.5 通过且无提示；
+  rc.6/rc.10/0.2.2/0.2.3-alpha.4/0.2.4（fixture）通过并产生 version-unverified 提示；
+  rc.3/rc.4 阻断（too-old），0.3.0/1.0.0 阻断（out-of-range），诊断保留
+  package/expected(范围)/verified/actual/phase；提示经安全诊断进入 Sidecar warnings 并有
+  三态 UI。0.3.0-alpha.1 按 semver 小于 0.3.0，作为范围内未验证版本放行。
+  插件 1.8.0 自身 dshRange 仅展示，不替插件拦截。六包版本不一致策略见第六节。
+  本机只有 rc.5，其他版本没有实机安装证据。
+
+AC-02 独立对话：合同已验证，实机文字未验证。
+  单测证明标准 HTTP 角色对话 runtime=not-required、不探测 DSH；缺失线路有真实错误。
+  实机标准 HTTP 调用因本机 key 返回 401（凭据问题），未取得成功文字证据。
+
+AC-03 共用执行：部分验证。
+  四组合合同、DeepSeek root URL + deepseek-flash overlay、真实 initialize/只读会话已验证；
+  原生线路真实工具回合成功。共用标准 API 的真实工具回合被本机 401 阻断，未完成。
+
+AC-04 独立执行配置：合同已验证，实机部分未验证。
+  单测覆盖独立配置保留、共用开关、不串凭据、不覆盖独立值；标准 API 实机 initialize 成功。
+  独立标准 API 真实工具回合同样受 401 阻断；本地代表模型未验证（Ollama 未运行）。
+  真实工具回合已由同一 DSH 执行路径（原生线路）覆盖。
+
+AC-05 运行时缺失：已验证合同 + 实机缺 EXE。
+  单测覆盖 executable/profile/version/process；实机缺 EXE 返回 executable 阶段且不提示 key；
+  标准 HTTP 对话不因缺 DSH 被阻断（合同测试）。
+
+AC-06 桌面运行时：部分验证。
+  overlay/insert/resolver 合同、真实标准 API initialize、隔离状态目录已验证；
+  未读取/导出认证库，未修改桌面 profile/账号池/代理/权限。
+  真实标准 API 回合受 401 限制，未取得完整执行证据。
+
+AC-07 目录：已验证。
+  真实 72 providers/79 行，29/29 插件线路出现；空/未注册/错误状态均保留；
+  Node 合同测试证明单线路失败只影响自身；meta 来源明确（native/configurable/plugin-catalog）。
+
+AC-08 能力：合同与 UI 已验证，强制拒绝未新增。
+  目录保留 tools 并区分 supported/unsupported/unknown；UI 明确显示未知能力、不宣称支持；
+  Ollama Cloud/本地与 ACP 边界说明已区分。已知 tools=unsupported 时，本轮未在 SDK 侧增加
+  自定义预拒绝，仍依赖 DSH 原生拒绝；因此“执行解释拒绝”只做到 UI 标注 + 原生错误透传，
+  未做独立实机证明。
+
+AC-09 检测：已验证。
+  路径存在/运行时/SDK/文字/工具分级；缺 DSH 时返回 runtime 失败而非文字成功；
+  工具检测仅用户主动触发并提示真实模型调用；遇审批返回 approval-required 不自动放行。
+
+AC-10 权限与生命周期：未改，沿用既有测试/契约。
+  四档预设、默认 workspace-write、批准/拒绝/steer/cancel/resume 未在本轮改动；
+  本轮真实 read-only 会话与工具回合未提权，未以 danger-full-access 修复问题。
+
+AC-11 安全与交互：已验证（构建与代码审查）。
+  执行连接显示依赖 DSH 与共用语义；未新增引擎选择器；错误/YAML/报告未写入真实 key；
+  Antigravity/订阅条款说明已更正；未声称传入最高思考参数（reasoning_effort 仅在用户配置时传递）。
+
+AC-12 验证与发行：已验证到开发者门禁。
+  全量单测 138 passed（清空对话环境）；聚焦三文件 42 passed；ruff、node --check、
+  前端 tsc+vite build、bundle packageRange/hash 校验全部通过；
+  29 条线路真实目录可追溯，未把 empty 当连通；缺失账号/401/本地 Ollama 均明确未验证。
+  非 rc.5 版本没有实机证据，只验证了比较函数、诊断与 Sidecar 透传合同。
+
+五、风险点与已知缺口
+--------------------
+
+1) 启动 cwd 变更（重要）：rc.5 的 dsh-app-boot 会拒绝调用目录 .env 中的 DSH_HOME 等
+   bootstrap 变量。此前以项目 cwd 启动会在 .env 含 DSH_HOME（即使为空）时直接 boot-failed。
+   本轮把桥接/SDK 子进程 cwd 改为隔离的 <state>/bridge，会话工作目录仍由 initialize cwd 传入。
+   已验证原生与标准 overlay 会话可初始化；若未来有代码依赖子进程 cwd 加载项目级 DSH 配置，
+   需要改为显式参数。未修改用户 .env/DSH_HOME/profile。
+
+2) 本机 DeepSeek 标准 API key 当前返回 401：共用/独立标准 API 的真实模型回合未完成。
+   这是凭据状态，不是本轮 overlay 合同失败；不能据此声称该线路已连通。
+
+3) 25/29 插件线路目录为空：无对应账号/配置，未发起真实调用；不声称全部线路可用。
+   Antigravity ACP、Ollama Cloud 等仅做目录/说明层面验证。
+
+4) 只读工具检测会产生真实模型费用；UI 已提示，且审批不会自动放行。
+   本轮实机工具回合使用的是 deepseek-official 原生线路。
+
+5) public_startup_diagnostic 目前主要服务于单测/诊断复用，产品路径使用 public_stderr；
+   属于小型辅助 API，未扩大权限或配置面。
+
+6) 既有凭据继承单测依赖本机 .env；在本机默认环境下失败、清空对话环境后通过。
+   本轮未修改 settings.py，也未修改 .env；评审时请用空 PHAINON_DIALOGUE_ENV_FILE 复跑。
+
+7) 版本范围尚未经过多版本实机验证：本机只有 rc.5。rc.6/rc.10/0.2.2/0.2.3-alpha.4 等
+   仅由合同 fixture 证明比较与提示逻辑，不能据此声称这些版本可完整启动/执行。
+   0.3.0-alpha.1 按 semver 小于 0.3.0，因此被归入“范围内未验证”而非阻断；若产品希望
+   阻止所有 0.3 预发布，需要另行收紧范围，本轮未擅自改变用户给定边界。
+
+8) version-unverified 是非阻断提示，不改变进程退出码；若后续错误路径只捕获 stderr 首行，
+   已通过 primary_diagnostic 优先选择阻断诊断，避免提示掩盖真实失败。该行为有单测覆盖，
+   但没有构造真实“高版本 + 运行失败”安装组合。
+
+9) desktop-sdk.mjs 改动后已重算 LF SHA256 并更新 manifest；prepare-dsh-bundle.ps1
+   同时校验 packageRange 下界与 packages 基线一致。若后续修改版本策略，必须同时更新
+   manifest、校验脚本、README/架构说明和 fixture。
+
+六、六包版本不一致策略与选择理由
+--------------------------------
+
+- 处理方式：不做“整组必须一致”的额外阻断。六个核心包逐包按 `>=0.2.2-rc.5 <0.3.0`
+  校验；任一包低于基线或达到 0.3.0 仍按该包诊断阻断。范围内但高于基线的包逐个产生
+  version-unverified 提示；探针汇总 compatibility=unverified，warnings 保留全部包信息。
+- 理由：这些包由同一次 DSH 安装解析，实际混装通常意味着用户环境部分升级或残留旧包；
+  若强制整组精确相等，会把用户已实测可用的更高 0.2.x 组合误判为不可用，违背本轮
+  “范围内放行、未验证提示”的目标。逐包校验仍能阻止旧包/超范围包被静默带上，且不会
+  吞掉不一致：UI 会显示“核心包版本不一致”，后端 warnings 保留每个包的 actual/verified。
+- 已验证证据：本机六个包全部为 rc.5，真实 probe 无 warnings；混装组合没有实机安装，
+  仅通过 Node fixture 证明状态判定和提示生成，不能声称混装组合已运行通过。
+
+七、未跟踪产品文件与启动方式
+---------------------------
+
+未跟踪文件：artifacts/（本轮新增 implementation.txt、implementation.patch；
+diagnosis.txt 为既有输入）。其余改动均为已跟踪文件修改，无新增未跟踪产品代码文件。
+
+启动方式（开发）：
+- 前端/桌面：npm --prefix desktop run tauri -- dev
+- 仅前端构建校验：npm --prefix desktop run build
+- Sidecar/连接服务由桌面壳启动；本轮不新增独立启动入口。
+- 运行时探测（只读）：python -c "from phainon_agent.backend.connections_dsh import probe_runtime; print(probe_runtime(''))"
+
+停止声明：本轮实现与开发者自测到此为止，未提交、未推送、未部署、未做破坏性 Git 操作；
+未修改 AGENTS.md、角色素材或权限配置。独立评审与最终验收由后续环节接手。
+
+
+修复轮（评审/验收意见 1-7）
+===========================
+
+结论：所列 P1/P2/P3 问题和两个可选契约缺口均已处理；默认环境全量单测 146 passed，
+ruff、node --check、bundle 校验、cargo test 和前端构建（使用受限 TMP/TEMP，见自检说明）
+通过。未提交、未推送、未部署、未发布，未发起真实模型调用。
+
+一、版本上界改为 `<0.3.0-0`（P1）
+--------------------------------
+
+- 策略：六个核心包统一使用 `>=0.2.2-rc.5 <0.3.0-0`；rc.5 为 verified，rc.5 以上至
+  0.3.0-0 之前的 0.2.x 为放行 + version-unverified，rc.5 以下及所有 0.3 预发布/正式版
+  在 version-check 阻断。`0.3.0-alpha.1` 按语义化版本小于 `0.3.0-0`，因此现在被阻断。
+- 同步点：
+  - runtimes/dsh/manifest.json：packageRange。
+  - runtimes/dsh/desktop-sdk-version.mjs：parse/compare/status/warning；上界比较使用
+    `<0.3.0-0`，避免把 0.3 预发布误判为范围内。
+  - scripts/prepare-dsh-bundle.ps1：范围正则、基线一致性校验、错误文案。
+  - src/phainon_agent/drivers/execution/dsh_diagnostics.py：_PUBLIC_RANGE 接受
+    `<0.3.0-0`（以及 alpha/beta/rc 形式），并允许 rangeLabel 进入安全诊断。
+  - runtimes/dsh/README.md、docs/architecture/system-architecture.md：用户可见说明为
+    “仅支持 0.2.x，且不低于 0.2.2-rc.5；0.3 预发布也阻断”。
+  - desktop/src/shared/protocol.ts、connections.tsx：探针 rangeLabel/warning rangeLabel
+    和兜底文案；界面显示 `0.2.x（不低于 0.2.2-rc.5）`，同时保留原始范围。
+  - tests/unit/test_dsh_sdk_diagnostics.py、test_connections_probe.py：fixture/断言同步。
+- 验证矩阵（实际执行）：
+  - too-old：0.2.2-rc.3、0.2.2-rc.4；
+  - verified：0.2.2-rc.5（无警告）；
+  - unverified：0.2.2-rc.6、0.2.2-rc.10、0.2.2、0.2.3-alpha.4、0.2.3、0.2.4、0.2.9；
+  - out-of-range：0.3.0-alpha.1、0.3.0-beta.1、0.3.0-rc.1、0.3.0、0.3.1、1.0.0。
+- UI 探针合同：ready 时返回 range/rangeLabel；blocked 时 stderr 诊断带 rangeLabel，
+  error.message 也包含“仅支持 0.2.x（不低于 0.2.2-rc.5）（原始范围）”，不是只显示
+  `<0.3.0-0`。
+
+二、拆分超过 500 行的文件（P2）
+--------------------------------
+
+- runtimes/dsh/desktop-sdk.mjs 拆为：
+  - desktop-sdk.mjs（324 行）：启动、profile、版本检查、模式编排；保留原测试入口和导出。
+  - desktop-sdk-catalog.mjs（168 行）：provider 筛选、目录合并/读取、安全错误。
+  - desktop-sdk-version.mjs（81 行）：版本解析、比较、范围状态/警告。
+- 测试拆分：
+  - test_connections_settings.py 223 行（仅在测试边界内保留设置/凭据/路由用例）。
+  - test_connections_probe.py 230 行（探针、版本阻断、模型目录、工具检测）。
+  - test_connections_overlay.py 87 行（overlay/启动器相关）。
+- 同步：
+  - manifest.json 的 bundledBridgeSha256 增加两个模块，共 7 项；全部按 LF 规范化重算。
+  - prepare-dsh-bundle.ps1 的 `$files` 为 7 项，数量/哈希断言同步。
+  - pyproject.toml 的 `*.mjs` package-data 已覆盖新模块；build-sidecar.ps1 使用 PS1
+    列表，因此新模块会进入 PyInstaller add-data。
+  - test_dsh_sdk_diagnostics.py 继续通过 desktop-sdk.mjs 入口导入并验证导出合同。
+- 行数：本轮所有改动/新增文件均 < 500 行；最大为 dsh_sdk.py 491 行。
+
+三、catalogError 不再丢失（P3）
+--------------------------------
+
+- 采用较小的合成错误行方案，不新增协议顶层字段：
+  - desktop-sdk-catalog.mjs 新增 readConfigurableProviders(read)，捕获
+    `listConfigurableProviders` 抛错或返回非数组，返回
+    `{providers: [], catalogError: "可配置线路目录读取失败：..."};` 正常时
+    catalogError 为 null。
+  - desktop-sdk.mjs 的 models 模式把 catalogError 放入 schema 2 输出（仅失败时出现）。
+  - dsh_rpc.py `_parse_catalog` 遇到非空 catalogError 时追加合成
+    `ProviderModelInfo("catalog-error", "", display_name="可配置线路目录",
+    source="configurable", registered=False, status="error", error=message)`；
+    error 经现有 redact_error/安全诊断路径处理，截断为 300 字符。
+  - connections.tsx 对 catalog-error 显示“可配置线路目录读取失败”、分组标题
+    “可配置线路目录”，并在目录行显示错误；因此空目录、未注册、读取失败可区分。
+  - protocol.ts 不需要新增 catalogError 字段：合成行复用既有 DshModel 字段；
+    range/rangeLabel 类型已在上一轮补充。
+- 契约测试：
+  - Node：readConfigurableProviders 的抛错、非数组、正常数组三种输入，断言
+    catalogError 内容或 null。
+  - Python：构造含 catalogError 的 schema 2 payload，断言合成行保留 error 和状态。
+- 未做：真实 DSH 插件目录读取失败场景未在本机复现（没有真实模型调用）；由上述纯函数/
+  parser 合同覆盖。
+
+四、默认环境单测隔离（P3）
+--------------------------
+
+- tests/unit/conftest.py 新增 autouse fixture：删除全部 `PHAINON_DIALOGUE_*` 调用方环境，
+  并把 `PHAINON_DIALOGUE_ENV_FILE` 指向每个测试独立的空临时文件。
+- 未改产品代码、未改断言语义；需要自定义环境的测试仍可在 fixture 之后 monkeypatch 覆盖。
+- 结果：默认环境 `python -m pytest tests/unit -q` → 146 passed，22s 以内；先前失败的
+  test_connections_settings.py 凭据继承用例和 test_phase3_touch.py 用例均通过。
+- 测试只使用已有本地 fake/stub，未观察到外网请求；本轮未发起真实模型调用。
+
+五、可选 5：approval-required 分支
+----------------------------------
+
+- test_connections_probe.py 新增 test_tool_probe_reports_approval_without_auto_approving：
+  假 Driver 先产出 tool.started，再产出 approval.requested；断言 _test_tools 返回
+  ok=False/status=approval-required，并包含“不会自动放行”。
+- 未使用真实 launcher、未连接真实 DSH/模型。
+
+六、可选 6：serverInfo 失配诊断
+--------------------------------
+
+- dsh_sdk.py 新增 _check_server_info；_connect 在 initialize 后校验名称和协议版本。
+- 失配消息：
+  - `DSH SDK 初始化 serverInfo 身份不匹配：要求 deepseek-harness-sdk-runtime，实际 ...`
+  - `DSH SDK 初始化 serverInfo 协议版本不匹配：要求 0.0.1，实际 ...`
+  不匹配的名称/版本会显示实际值（非法值显示“未知”），不再落到笼统的进程 EOF/退出。
+- 未放宽精确校验；不匹配的 serverInfo 仍被拒绝。
+- test_dsh_sdk_diagnostics.py 新增直接合同测试，覆盖身份、协议版本、非法版本和正常值。
+
+七、可选 7：临时目录来源
+------------------------
+
+- 发现 %TEMP% 下三个 `phainon-probe-*` 目录（P16lBY、XwZJi7、cgFoH6），内容均为
+  DSH desktop profile 骨架（package.json、cordis.patch.yml、pnpm-workspace.yaml），
+  时间戳为 2026-12-11 00:07，和上一轮真实探针时间吻合。
+- 在仓库 src/scripts/tests/runtimes/desktop 搜索 `phainon-probe` 无产品代码匹配；
+  本轮复核也未在 `.tmp` 的验收脚本中找到创建该前缀的代码。判断为上一轮手工/验收
+  临时 fixture，不属于产品清理路径。
+- 已精确删除这三个目录；未触碰 `phainon-accept-*`、`.tmp` 其他内容或系统其他临时文件。
+  产品代码未新增临时 profile 创建逻辑，因此不需要产品侧清理改动。
+
+八、自检记录
+------------
+
+命令 / 结果：
+1. `python -m pytest tests/unit -q`：146 passed，exit 0（默认环境，无额外变量）。
+2. `python -m ruff check src tests`：All checks passed，exit 0。
+3. `node --check`：desktop-sdk.mjs、desktop-sdk-catalog.mjs、desktop-sdk-version.mjs、
+   dialogue-bridge.mjs 全部通过。
+4. `pwsh -NoProfile -File scripts/prepare-dsh-bundle.ps1`：exit 0，列出 7 个桥接文件和
+   manifest；7 个 manifest LF SHA256 重新逐个校验均 OK。
+5. `cargo test --manifest-path desktop/src-tauri/Cargo.toml --locked`：6 passed，exit 0。
+6. 版本矩阵：见第一节；全部状态符合预期。
+7. 行数：见第二节；全部 < 500。
+
+前端构建说明（未掩盖失败）：
+- 默认环境执行 `npm --prefix desktop run build` 连续失败，错误均为
+  `[vite:worker-import-meta-url] remove C:\...\Temp\esbuild-...: Access is denied`，
+  指向未改动的 desktop/src/windows/stage-3d/scene/StageScene.tsx，属于本机 Windows
+  esbuild 临时文件删除权限/占用问题，与本轮代码无关。
+- 使用仓库内受限临时目录重跑同一 build：
+  `TMP=<repo>/.tmp/esbuild-tmp TEMP=<repo>/.tmp/esbuild-tmp npm --prefix desktop run build`
+  → exit 0（tsc + 两个 vite build 均成功）；随后删除了该临时目录。
+- 因此前端代码通过类型检查与构建，但“默认 TMP 环境下的同一条命令”在本机仍不能稳定
+  退出 0；评审/验收如需复现，请使用上述受限 TMP/TEMP 或清理系统 Temp 占用。
+
+九、剩余缺口/未做
+-----------------
+
+- 没有真实模型调用；rc.5 以外版本没有实机安装证据，仅由纯函数/fixture 证明。
+- catalogError 的 Node 合同 + Python parser 合同已覆盖，但没有真实插件目录故障的
+  端到端运行证据。
+- 前端默认 TMP 构建的环境问题未在产品代码中处理（不在本轮范围，且 StageScene 未改）。
+- 未提交、未推送、未部署、未发布；未修改 .env、应用数据库、认证库、DSH profile 或
+  权限配置；未修改角色素材与人格规范。
+
+十、本轮产物
+------------
+
+- implementation.patch 已按当前工作区相对 HEAD 重新生成，包含 5 个新增产品/测试文件
+  （desktop-sdk-catalog.mjs、desktop-sdk-version.mjs、tests/unit/conftest.py、
+  test_connections_overlay.py、test_connections_probe.py）和全部既有修改；
+  不包含 artifacts/ 目录本身。

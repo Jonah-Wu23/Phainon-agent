@@ -1,5 +1,13 @@
 # 变更记录
 
+## [0.1.3]
+
+- DSH 版本策略从 rc.3 精确锁升级到 rc.5 及以上 0.2.x，范围上界 `<0.3.0-0` 精确排除 0.3 预发布版；0.3 预发布版在 version-check 阶段阻断并给具体诊断。
+- 共用标准 API 经桌面 DSH 完成真实只读工具回合；修复 rc.3 精确锁与 bridge 启动目录污染导致的 DshProcessError。
+- 兼容 `@eddyskywalker/dsh-chatgpt-subscription` v1.8.0 的 29 条订阅线路接入；目录区分空目录、未注册、读取失败。
+- 桥接模块按职责拆分（`desktop-sdk.mjs` 拆为 3 模块）；默认环境单元测试隔离 `PHAINON_DIALOGUE_*`。
+
+
 ## [0.1.2]
 
 - 「设置 → 声音」可保存百炼 API Key 和工作空间接口地址，并检测连通。保存后无需重启，Windows 在本机加密保存 API Key。

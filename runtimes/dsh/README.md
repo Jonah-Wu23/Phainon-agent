@@ -17,15 +17,21 @@ argv, env = desktop_sdk_launch()
 process = subprocess.Popen(argv, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
 ```
 
-`initialize` 传入 `cwd`、`provider`、`model` 和 `approvalRequests`。关闭时发送 `shutdown` 并等待子进程退出。`desktop_sdk_launch(list_models=True)` 使用同一组 Provider 启动一次性清单进程，stdout 返回 `[{"provider": "…", "models": ["…"]}]`，仅包含协议 ID。`patch_files` 可附加调用方的有序叠加配置。
+`initialize` 传入 `cwd`、`provider`、`model` 和 `approvalRequests`。关闭时发送 `shutdown` 并等待子进程退出。`desktop_sdk_launch(list_models=True)` 使用同一组 Provider 启动一次性清单进程，stdout 返回一行 schema 2 JSON：`{"schema":2,"providers":[{"provider":"…","displayName":"…","source":"native|configurable|plugin-catalog","sourceVersion":"…","registered":true,"status":"ok|empty|error|not-registered","error":null,"models":[{"id":"…","tools":"unknown","name":"…","description":"…","badge":"…","inputModalities":["…"]}]}],"plugin":{…}}`。每个 Provider 单独隔离超时和失败；空目录、未注册与读取失败项仍保留。`pluginCatalog` 只补足公开预期项并标明来源，不表示已注册成功。`patch_files` 可附加调用方的有序叠加配置。
+
+只用版本、profile 与插件状态做探针（不启动运行时、不加载账号）：
+
+```powershell
+python -c 'import json, subprocess; from runtimes.dsh import desktop_sdk_launch; argv, env = desktop_sdk_launch(probe=True); result = subprocess.run(argv, env=env, capture_output=True); print(json.loads(result.stdout))'
+```
 
 在仓库根目录查询模型数量，无需提交模型任务：
 
 ```powershell
-python -c 'import json, subprocess; from runtimes.dsh import desktop_sdk_launch; argv, env = desktop_sdk_launch(list_models=True); result = subprocess.run(argv, env=env, capture_output=True, check=True); print({row["provider"]: len(row["models"]) for row in json.loads(result.stdout)})'
+python -c 'import json, subprocess; from runtimes.dsh import desktop_sdk_launch; argv, env = desktop_sdk_launch(list_models=True); result = subprocess.run(argv, env=env, capture_output=True, check=True); payload = json.loads(result.stdout); print({row["provider"]: len(row["models"]) for row in payload["providers"]})'
 ```
 
-启动器按 [manifest.json](manifest.json) 校验 DSH 核心精确版本和订阅插件最低版本，启动后确认 Codex 路由与 Auto 权限已注册。Python 客户端核对 `initialize` 返回的 `serverInfo`。
+启动器按 [manifest.json](manifest.json) 校验 DSH 六个核心包的支持范围（`>=0.2.2-rc.5 <0.3.0-0`；即仅支持 0.2.x，且不低于 0.2.2-rc.5，rc.5 为已验证基线）和订阅插件最低版本（当前 `1.8.0` 覆盖基线）。高于基线但仍在范围内的版本会放行，并通过 `version-unverified` 安全诊断与探针 `warnings` 给出 package/verified/actual/range 提示，不会被标记为已验证；低于 rc.5 或不是 0.2.x（包括 0.3 预发布）在 version-check 阶段阻断。订阅插件自身声明的 DSH 范围只作展示，不替它拦截。启动后确认所选 provider 已注册与四档原生权限可用；选择标准 API 时不要求无关订阅线路或 Codex 已注册。缺少桌面 EXE、ASAR 或 `DSH_HOME` profile 时分别报告安装阶段，不会误报为模型 API 密钥问题。Python 客户端核对 `initialize` 返回的 `serverInfo` 名称和版本。
 
 - 便携安装可在仓库根 `.env` 中保存 `PHAINON_DSH_EXE=E:\AI\dsh-harness\DeepSeek Harness.exe`，也可通过进程环境覆盖。`dotenv_path` 可指定应用自己的持久化文件。留空时探测 `DSH_NODE_EXECUTABLE`、PATH 和 Windows 安装目录；启动器根据可执行文件定位 ASAR，并设置 `ELECTRON_RUN_AS_NODE=1`。
 - 同一设置文件可提供 `DSH_HOME`、`PHAINON_DSH_STATE_DIR` 和 `PHAINON_DEFAULT_PERMISSION_PRESET`。有值的进程环境优先。`DSH_HOME` 默认 `%USERPROFILE%\.dsh`，应用状态目录与它分开。
@@ -40,7 +46,7 @@ python -c 'import json, subprocess; from runtimes.dsh import desktop_sdk_launch;
 
 Sidecar 选择 `PHAINON_DIALOGUE_BACKEND=dsh_subscription` 时使用 `DshBridgeDialogueModel`。设置 `PHAINON_DIALOGUE_DSH_PROVIDER` 和 `PHAINON_DIALOGUE_DSH_MODEL` 指定路由，可选 `PHAINON_DIALOGUE_DSH_REASONING_EFFORT`；标准 API 对话仍是默认线路。进程环境优先，默认读取工作目录的 `.env`，也可用 `PHAINON_DIALOGUE_ENV_FILE` 指定对话配置文件。
 
-Python 驱动通过 [desktop_sdk_launch](__init__.py) 的 `dialogue=True` 模式调用 [desktop-sdk.mjs](desktop-sdk.mjs)，启动同一桌面运行时，使用单独的 `profiles/phainon-dialogue` 状态目录。此模式停用 SDK JSON-RPC 服务，由 [dialogue-bridge.mjs](dialogue-bridge.mjs) 经 stdio JSONL 接收 `provider`、`model`、`messages` 和可选的 `reasoningEffort`，调用 `ctx.llm.stream` 时固定传入空工具列表。桥接进程发出 `ready`、`delta`、`finish` 或 `error`；不打开执行会话，也不监听对话 HTTP 端口。DSH 订阅插件自身使用的回环 HTTP 服务仍属于运行时内部。
+Python 驱动通过 [desktop_sdk_launch](__init__.py) 的 `dialogue=True` 模式调用 [desktop-sdk.mjs](desktop-sdk.mjs)，启动同一桌面运行时，使用单独的 `profiles/phainon-dialogue` 状态目录。此模式停用 SDK JSON-RPC 服务，由 [dialogue-bridge.mjs](dialogue-bridge.mjs) 经 stdio JSONL 接收 `provider`、`model`、`messages` 和可选的 `reasoningEffort`，调用 `ctx.llm.stream` 时固定传入空工具列表。桥接进程发出 `ready`、`delta`、`finish` 或 `error`；所选线路未注册时返回 `PROVIDER_UNREGISTERED` 和中文提示，认证、网络、限流与工具边界仍使用 DSH 原生错误码和 HTTP 状态。桥接不打开执行会话，也不监听对话 HTTP 端口。DSH 订阅插件自身使用的回环 HTTP 服务仍属于运行时内部。
 
 ## Windows `workspace-write` PowerShell 启动对照
 
@@ -56,7 +62,7 @@ Python 驱动通过 [desktop_sdk_launch](__init__.py) 的 `dialogue=True` 模式
 
 ## 运行时文件与目录
 
-- [manifest.json](manifest.json)：锁定 DSH 版本、SDK 协议能力与兼容区间。
+- [manifest.json](manifest.json)：声明 DSH 核心包支持范围、已验证基线与 SDK 协议能力。
 - [profiles](profiles/)：派生的 `phainon-sdk` 配置和 `--patch` 叠加配置。
 - [执行控制插件](plugins/phainon-sdk-control/)：在 SDK 执行模式提供原生会话的权限与回合控制入口。
 - [dialogue-bridge.mjs](dialogue-bridge.mjs)：订阅对话模式的无工具流式转发入口。

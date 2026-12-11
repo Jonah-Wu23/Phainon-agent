@@ -41,7 +41,7 @@ export interface ConnectionProfile extends ModelRoute { channel: ConnectionChann
 export interface ConnectionSettings { dsh_exe: string; share_dialogue: boolean; dialogue: ConnectionProfile; execution: ConnectionProfile }
 export type ProfilePatch = Partial<Omit<ConnectionProfile, 'api_key_set'>> & { api_key?: string };
 export type ConnectionTarget = 'dialogue' | 'execution';
-type Probe = { target?: ConnectionTarget; channel?: ConnectionChannel; dsh_exe?: string; profile?: ProfilePatch };
+type Probe = { target?: ConnectionTarget; channel?: ConnectionChannel; dsh_exe?: string; profile?: ProfilePatch; tools?: boolean };
 export type LightPreference = 'timeline' | PhainonTimeline;
 export interface DesktopPreferences {
   gallery_dir: string; backdrops: Partial<Record<PhainonTimeline, string>>;
@@ -80,6 +80,38 @@ export interface StageAssets extends StageRequest {
 }
 export interface ConversationRef { conversation_id: string; project_path: string; timeline_id: TimelineId; character_id?: string; character_name?: string }
 export interface ModelRoute { provider: string; model: string }
+export interface DshModelRoute extends ModelRoute {
+  display_name?: string; name?: string; description?: string; badge?: string;
+  input_modalities?: string[];
+  source?: string; source_version?: string;
+  registered?: boolean; status?: string;
+  tools?: string; error?: string;
+}
+export interface ConnectionCheck { ok: boolean | null; status: string; detail?: string }
+export interface ConnectionChecks {
+  runtime: ConnectionCheck; sdk: ConnectionCheck; route: ConnectionCheck;
+  text: ConnectionCheck; tools: ConnectionCheck;
+}
+export interface ConnectionTestResult extends ModelRoute {
+  ok: boolean; channel?: ConnectionChannel; checks: ConnectionChecks; error?: RpcError;
+}
+export interface DshProbePlugin {
+  available: boolean; version: string | null; minimum: string | null;
+  catalogVersion?: string | null; dshRange?: string | null;
+  compatible: boolean; error: string | null;
+}
+export interface DshProbeWarning {
+  code: 'version-unverified'; package?: string; verified?: string; actual?: string;
+  range?: string; rangeLabel?: string;
+}
+export interface DshProbeResult {
+  found: boolean; path: string; stage: string; ready: boolean;
+  compatibility?: 'verified' | 'unverified' | 'incompatible' | 'unknown';
+  version?: Record<string, string>; verified?: Record<string, string> | null;
+  range?: string | null; rangeLabel?: string | null; warnings?: DshProbeWarning[];
+  plugin?: DshProbePlugin | null;
+  diagnostics?: string[]; error?: RpcError;
+}
 export interface OpenConversation extends ConversationRef {
   event_stream_id: string;
   permission_preset: PermissionPreset;
@@ -176,9 +208,9 @@ interface Methods extends LibraryMethods {
   'settings.voice.enroll': [VoiceEnrollmentRequest, { preferences: DesktopPreferences; voice_id: string }];
   'settings.connections.get': [Record<string, never>, ConnectionSettings];
   'settings.connections.save': [{ dsh_exe?: string; share_dialogue?: boolean; dialogue?: ProfilePatch; execution?: ProfilePatch }, ConnectionSettings & { effective_after_active_turn: boolean }];
-  'settings.connections.models': [Probe, ModelRoute[]];
-  'settings.connections.test': [Probe, ModelRoute & { ok: true }];
-  'settings.connections.probe': [{ dsh_exe?: string }, { found: boolean; path: string; error?: RpcError }];
+  'settings.connections.models': [Probe, DshModelRoute[]];
+  'settings.connections.test': [Probe, ConnectionTestResult];
+  'settings.connections.probe': [{ dsh_exe?: string }, DshProbeResult];
   'settings.connections.open_destination': [{ destination: 'download' | 'desktop'; dsh_exe?: string }, { opened: true }];
   'library.stage.assets': [StageRequest, StageAssets];
   'library.theme.set': [{ character_id: string; theme: Record<string, string> | null }, StageAssets];

@@ -1,0 +1,202 @@
+DSH 0.2.x 适配 — 修复轮复测记录（acceptance-fix 阶段）
+======================================================
+
+阶段：acceptance-fix（针对修复轮 9 项复测；不修改产品代码/测试/配置/凭据/权限；不提交、不推送）
+工作区：E:\AI\Phainon agent（Windows / Git Bash）
+被测对象：工作区未提交改动（修复轮；git status --short 可见已修改文件 + 新增文件）
+基线：main @ d5c93e7
+日期：2026-12-11
+输入材料：artifacts/dsh-adaptation/acceptance.txt（上一轮验收，29 项检查清单、3 项失败、1 项未验证）；artifacts/dsh-adaptation/implementation.txt 末尾"修复轮"章节；artifacts/dsh-adaptation/implementation.patch（当前 diff）
+说明：本轮只复测修复项和上一轮未验证项，不重测未改动的部分。全部结论来自独立重跑与实测。
+环境：Python 3.11.4、Node v24.14.0（Git Bash）、cargo 1.88.0 / rustc 1.88.0；桌面 DSH E:\AI\dsh-harness\DeepSeek Harness.exe 正在运行。
+
+一、复测结论
+------------
+
+结论：通过。上一轮 3 项失败 + 1 项未验证中，可修复项全部通过复测。
+
+- AC-01 版本范围失败已修复：packageRange 改为 `>=0.2.2-rc.5 <0.3.0-0`，0.3.0-alpha.1 及所有 0.3 预发布版/正式版均被阻断，纯函数矩阵 16 个版本全部符合预期，真实门禁夹具复跑确认 0.3.0-alpha.1 blocked。
+- 默认环境单测失败已修复：conftest.py autouse fixture 隔离 PHAINON_DIALOGUE_* 环境变量，默认环境 `pytest tests/unit -q` 146 passed / 0 failed（上一轮 2 failed / 136 passed）。
+- 文件拆分、catalogError 透传、approval 合同测试、serverInfo 诊断、29 条线路、真实探针、真实工具回合、全部门禁均通过。
+- 本地模型实机回合仍为未验证（Ollama 未运行，与上一轮一致，非本轮修复范围）。
+
+复测项统计：共 9 项；通过 9 项；失败 0 项；未验证 0 项（Ollama 实机回合属持续未验证，非本轮修复项）。
+
+二、逐项复测结果
+----------------
+
+### 复测 1：版本策略（packageRange `>=0.2.2-rc.5 <0.3.0-0`）
+
+修复声明：manifest.json、desktop-sdk-version.mjs、prepare-dsh-bundle.ps1、README、架构文档、UI 文案、fixture 全部同步为 `<0.3.0-0`。
+
+独立验证：
+- manifest.json packageRange：`>=0.2.2-rc.5 <0.3.0-0` ✓
+- 纯函数矩阵（`dshVersionStatus(version, '0.2.2-rc.5', '>=0.2.2-rc.5 <0.3.0-0')`）：
+
+| 版本 | 结果 | 预期 | 符合 |
+|------|------|------|------|
+| 0.2.2-rc.3 | too-old | too-old | ✓ |
+| 0.2.2-rc.4 | too-old | too-old | ✓ |
+| 0.2.2-rc.5 | verified | verified | ✓ |
+| 0.2.2-rc.6 | unverified | unverified | ✓ |
+| 0.2.2-rc.10 | unverified | unverified | ✓ |
+| 0.2.2 | unverified | unverified | ✓ |
+| 0.2.3-alpha.4 | unverified | unverified | ✓ |
+| 0.2.3 | unverified | unverified | ✓ |
+| 0.2.4 | unverified | unverified | ✓ |
+| 0.2.9 | unverified | unverified | ✓ |
+| **0.3.0-alpha.1** | **out-of-range** | **out-of-range** | **✓** |
+| 0.3.0-beta.1 | out-of-range | out-of-range | ✓ |
+| 0.3.0-rc.1 | out-of-range | out-of-range | ✓ |
+| 0.3.0 | out-of-range | out-of-range | ✓ |
+| 0.3.1 | out-of-range | out-of-range | ✓ |
+| 1.0.0 | out-of-range | out-of-range | ✓ |
+
+- 真实门禁夹具（`node .tmp/accept-version-gate.mjs`）：0.3.0-alpha.1 → blocked=true，blocking.code=version-mismatch，blocking.expected=`>=0.2.2-rc.5 <0.3.0-0`，blocking.rangeLabel=`0.2.x（不低于 0.2.2-rc.5）` ✓
+- 真实探针：range=`>=0.2.2-rc.5 <0.3.0-0`，rangeLabel=`0.2.x（不低于 0.2.2-rc.5）`，compatibility=verified ✓
+- prepare-dsh-bundle.ps1 范围正则：`0.3.0-0` ✓
+- README:34 与架构文档:103 均注明"0.3 预发布也阻断" ✓
+- UI connections.tsx:242 显示 `probe.rangeLabel ?? '0.2.x（不低于 0.2.2-rc.5）'` ✓
+
+结论：通过（修复上一轮 AC-01 / 检查项 12 失败）。
+
+### 复测 2：文件拆分（<500 行，7 桥接文件）
+
+修复声明：desktop-sdk.mjs 拆为 3 个模块；测试拆为 3 个文件；manifest 和打包脚本同步为 7 项。
+
+独立验证：
+- 行数：
+
+| 文件 | 行数 | 限制 | 符合 |
+|------|------|------|------|
+| desktop-sdk.mjs | 324 | <500 | ✓ |
+| desktop-sdk-catalog.mjs | 168 | <500 | ✓ |
+| desktop-sdk-version.mjs | 81 | <500 | ✓ |
+| dialogue-bridge.mjs | 66 | <500 | ✓ |
+| test_connections_settings.py | 221 | <500 | ✓ |
+| test_connections_probe.py | 230 | <500 | ✓ |
+| test_connections_overlay.py | 87 | <500 | ✓ |
+| dsh_sdk.py | 491 | <500 | ✓ |
+
+- manifest bundledBridgeSha256：7 项（desktop-sdk.mjs / desktop-sdk-catalog.mjs / desktop-sdk-version.mjs / dialogue-bridge.mjs / cordis.patch.yml / index.mjs / tool-replay.mjs） ✓
+- prepare-dsh-bundle.ps1 $files：7 项 ✓
+- node --check 4 个 mjs 文件：全部 OK ✓
+
+结论：通过。
+
+### 复测 3：catalogError 透传
+
+修复声明：desktop-sdk-catalog.mjs 新增 readConfigurableProviders 捕获错误；dsh_rpc.py _parse_catalog 合成 catalog-error 行；connections.tsx 显示错误。
+
+独立验证：
+- `test_parse_catalog_keeps_configurable_catalog_error_as_synthetic_row`：PASSED ✓
+- `test_desktop_sdk_pure_contract_keeps_provider_rows_and_isolates_catalog`：PASSED ✓
+
+结论：通过。
+
+### 复测 4：默认环境单测隔离
+
+修复声明：conftest.py autouse fixture 清除 PHAINON_DIALOGUE_* 并指向空临时文件。
+
+独立验证：
+- conftest.py：autouse=True，清除 8 个环境变量，设置空 PHAINON_DIALOGUE_ENV_FILE ✓
+- `python -m pytest tests/unit -q -p no:cacheprovider`（默认环境，无额外变量）：146 passed in 13.02s，exit 0 ✓
+  - 上一轮失败的 `test_connection_credential_is_inherited_only_on_the_same_provider_and_origin`：通过 ✓
+  - 上一轮失败的 `test_unconfigured_touch_is_accepted_and_failure_identifies_record`：通过 ✓
+
+结论：通过（修复上一轮检查项 1 / 检查项 3 失败）。
+
+### 复测 5：真实探针
+
+修复声明：无产品代码变更（上一轮已通过），复测确认新 range 下探针正常。
+
+独立验证（`python .tmp/accept_a_runtime.py`）：
+- probe_real：found=true，stage=ready，ready=true，compatibility=verified ✓
+- 六核心包全部 0.2.2-rc.5 ✓
+- range=`>=0.2.2-rc.5 <0.3.0-0`，rangeLabel=`0.2.x（不低于 0.2.2-rc.5）` ✓
+- warnings=[]，diagnostics=[] ✓
+- plugin：available=true，version=1.8.0，compatible=true ✓
+- probe_missing：found=false，stage=executable，ready=false，error.code=FileNotFoundError ✓
+
+结论：通过。
+
+### 复测 6：真实工具回合 + 临时目录清理
+
+修复声明：无产品代码变更（上一轮已通过），复测确认新 range 下真实回合正常。
+
+独立验证（`python .tmp/accept_d_real_turn.py`）：
+- 共用标准 API 回合：
+  - session_model：phainon-standard-api/deepseek-flash ✓
+  - session_cwd = 系统临时目录（非 bridge 目录） ✓
+  - tool.started：tool_name=pwsh ✓
+  - tool.completed：ok=true，result 含 ACCEPTANCE_MARKER_SHARED.txt ✓
+  - turn.completed：changed_files=[] ✓
+  - timeout=false ✓
+- 原生线路对照回合：
+  - session_cwd = 系统临时目录 ✓
+  - tool.completed：ok=true，result 含 ACCEPTANCE_MARKER_NATIVE.txt ✓
+  - turn.completed：changed_files=[] ✓
+  - timeout=false ✓
+- 临时目录清理：phainon-accept-db-* / phainon-accept-turn-* / phainon-accept-state-* 全部已删除（清理后 0 个残留） ✓
+
+结论：通过。
+
+### 复测 7：29 条线路目录
+
+修复声明：无产品代码变更（上一轮已通过），复测确认新 range 下目录完整。
+
+独立验证（`python .tmp/accept_a_runtime.py`）：
+- catalog_total_rows：79，catalog_providers：72 ✓
+- 29/29 全部 registered=true ✓
+- 状态分布：ok=13，empty=26，not-registered=40 ✓
+- 有模型线路：codex-chatgpt(5)、minimax-code(1)、relayone(2)；其余 26 条 empty ✓
+- 全部 tools=unknown ✓
+
+结论：通过。
+
+### 复测 8：全部门禁重跑
+
+| 门禁 | 命令 | 退出码 | 结果 |
+|------|------|--------|------|
+| 全量单测（默认环境） | `python -m pytest tests/unit -q -p no:cacheprovider` | 0 | 146 passed（13.02s） |
+| Ruff | `python -m ruff check src tests` | 0 | All checks passed! |
+| JS 语法 | `node --check runtimes/dsh/desktop-sdk.mjs` | 0 | 通过 |
+| JS 语法 | `node --check runtimes/dsh/desktop-sdk-catalog.mjs` | 0 | 通过 |
+| JS 语法 | `node --check runtimes/dsh/desktop-sdk-version.mjs` | 0 | 通过 |
+| JS 语法 | `node --check runtimes/dsh/dialogue-bridge.mjs` | 0 | 通过 |
+| 前端构建 | `TMP/TEMP=<repo>/.tmp/esbuild-tmp npm --prefix desktop run build` | 0 | tsc + 两个 vite build 成功 |
+| 打包清单 | `pwsh -NoProfile -File scripts/prepare-dsh-bundle.ps1` | 0 | 7 文件 + manifest，哈希校验通过 |
+| Rust 门禁 | `cargo test --manifest-path desktop/src-tauri/Cargo.toml --locked` | 0 | 6 passed; 0 failed |
+
+前端构建说明：与上一轮一致，默认 TMP 环境在本机仍可能因 esbuild 临时文件权限失败；使用受限 TMP/TEMP 后 exit 0。此为环境问题，非代码问题。
+
+结论：通过。
+
+### 复测 9：上一轮未验证项
+
+- approval-required 分支：新增 `test_tool_probe_reports_approval_without_auto_approving`，PASSED ✓（上一轮仅代码核对，现有合同测试覆盖）
+- serverInfo 失配诊断：新增 `test_server_info_mismatch_reports_expected_and_actual_without_process_eof`，PASSED ✓（上一轮未覆盖，现有合同测试）
+- 本地模型实机回合：Ollama 仍未运行，保持未验证（非本轮修复范围） ✓
+
+结论：通过（新增合同覆盖；Ollama 保持未验证）。
+
+三、本轮实际发起的真实模型调用
+--------------------------------
+
+| 次数 | 线路 | 说明 | 结果 |
+|------|------|------|------|
+| 1 个回合 | 共用标准 DeepSeek API → phainon-standard-api/deepseek-flash（经桌面 DSH） | 真实只读工具回合，read-only，临时工作区 | 成功 |
+| 1 个回合 | 原生 deepseek-official/deepseek-flash（经桌面 DSH） | 对照真实只读工具回合，read-only，临时工作区 | 成功 |
+
+合计：2 个真实工具回合。未对任何无账号的 29 条线路发起调用；未登录、注册或导入任何账号。默认环境单测无副作用（conftest.py 隔离后不再发起真实请求）。
+
+四、验收过程合规声明
+--------------------
+
+- 未修改任何已跟踪文件；未提交、未推送、未部署。
+- 未读取、打印、复制或导出任何密钥；应用数据库只以 shutil.copy2 复制到系统临时目录使用。
+- 临时脚本位于 .tmp/；合成 DSH 安装目录建在系统临时目录。
+- 已清理全部 phainon-accept-* 临时目录（13 个）。
+- 本次新增的唯一交付文件：artifacts/dsh-adaptation/acceptance-fix.txt。
+
+停止声明：修复轮复测到此为止；范围决定由负责人裁决。

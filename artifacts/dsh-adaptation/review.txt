@@ -1,0 +1,201 @@
+DSH 0.2.x 适配本轮独立代码评审
+
+评审日期：2026-12-11
+评审范围：当前工作区未提交改动，基线 main@d5c93e7；跟踪文件改动 24 个（约 +1834 / -276）。
+审查方式：只读代码审查、只读脚本与不产生副作用的单元测试；未发起真实模型调用，未读取真实 .env、认证库或输出真实密钥。
+说明：diagnosis.txt、implementation.txt、implementation.patch、acceptance.txt 只作为线索，不作为事实依据；本次结论以代码、可重复的只读检查与测试结果为准。
+
+一、总体结论
+
+需修复后合入。
+
+阻塞项有两处：一是 0.3.x 预发布版本会以“范围内未验证”放行，违反“只允许 0.2.x”的已确认版本策略；二是两个被本改动推到 500 行上限之上的文件，违反 AGENTS.md / REVIEW.md 的硬性规范。其余核心行为（会话项目 cwd、凭据只进环境变量、路由检查、原生权限、前端契约）未发现需要阻断合入的缺陷；另有目录错误被丢弃和既有测试隔离性两个建议修复项。
+
+二、分级问题清单
+
+【P1，阻断】0.3.x 预发布版本被当作“范围内未验证”放行
+位置：
+- runtimes/dsh/manifest.json:14
+- runtimes/dsh/desktop-sdk.mjs:214-231（parseDshRange / dshVersionStatus，关键在 228 的上界判断和 231 的 unverified 返回）
+- tests/unit/test_dsh_sdk_diagnostics.py:109（明确把 0.3.0-alpha.1 断言为 unverified）
+- tests/unit/test_connections_settings.py:417（阻断参数只有 0.2.2-rc.3、0.2.2-rc.4、0.3.0，没有 0.3 预发布）
+- scripts/prepare-dsh-bundle.ps1:32-34（上界硬编码 <0.3.0）
+- src/phainon_agent/drivers/execution/dsh_diagnostics.py:20-23（_PUBLIC_RANGE 目前只接受 alpha/beta/rc 数字预发布，不接受 -0）
+- 文档：runtimes/dsh/README.md:34、docs/architecture/system-architecture.md:41、103
+
+问题与触发：
+manifest 的 packageRange 是 ">=0.2.2-rc.5 <0.3.0"，而 dshVersionStatus 只做“先上界、再下界、等于基线 verified、其余 unverified”。按语义化版本，0.3.0-alpha.1、0.3.0-beta.1、0.3.0-rc.1 都小于 0.3.0，因此落在范围之内；0.3.0 正式版本身才会 out-of-range。用户已确认的策略是“允许 0.2.2-rc.5 及更高的 0.2.x；低于 rc.5 或不在 0.2.x 阻断”，0.3 的任何预发布都不属于 0.2.x，必须阻断。
+
+实际证据：
+- 纯 Node 调用 dshVersionStatus 的结果：
+  0.2.2-rc.4 -> too-old；0.2.2-rc.5 -> verified；0.2.2-rc.6 -> unverified；0.2.2-rc.10 -> unverified；0.2.2 -> unverified；0.2.3-alpha.4 -> unverified；0.2.9 -> unverified；0.3.0-alpha.1 -> unverified；0.3.0-beta.1 -> unverified；0.3.0 -> out-of-range；0.3.1 -> out-of-range；1.0.0 -> out-of-range。
+- 现有测试也把 0.3.0-alpha.1 写成 unverified（test_dsh_sdk_diagnostics.py:109），说明不是偶发实现偏差，而是测试契约也沿用了错误语义。
+- 前端会把这类结果显示为“范围内未验证版本（已放行，尚未经本项目验证）”（desktop/src/windows/main/connections.tsx:52、146、241），并允许继续启动执行；用户会看到与“0.3 阻断”相反的结论。
+- 文档同时声称“支持 0.2.2-rc.5 及以上的 0.2.x”“>=0.3.0 阻断”，与实际允许 0.3 预发布矛盾。
+
+影响：
+安装 0.3.0-alpha/beta/rc 的用户不会被版本检查拦住，会以未验证状态进入执行；这些版本可能已经改变插件协议、权限或 SDK 行为，后续失败会被错误归因到线路/密钥，且直接违反已确认的版本策略。
+
+建议最小改法（二选一，需全量同步）：
+A. 把范围改成 ">=0.2.2-rc.5 <0.3.0-0"（推荐的精确语义），并同步：
+   - manifest.json:14；
+   - prepare-dsh-bundle.ps1 的 range 正则（当前硬编码 <0.3.0）；
+   - dsh_diagnostics.py 的 _PUBLIC_RANGE（需要接受数字预发布 0，否则诊断字段会被丢弃）；
+   - 文档中的范围表述；
+   - 所有测试 fixture/断言中的范围字符串。
+   现有 compareDshVersions 能正确处理 0.3.0-alpha.1 与 0.3.0-0 的比较，且上界相等会 out-of-range，0.3 预发布会被阻断。
+B. 保留 range 字符串，但在 dshVersionStatus 中增加显式 0.2 主次版本判断：current.major !== 0 || current.minor !== 2 时直接返回 out-of-range。这个改法改动小，但 range 文本仍是 <0.3.0，会继续让用户误以为 0.3 预发布合法，必须同时改文档/提示文案，长期不如 A。
+
+测试补充：
+- test_dsh_sdk_diagnostics.py:109 删除 0.3.0-alpha.1 的 unverified 断言，改为 out-of-range；
+- 增加 0.3.0-alpha.1、0.3.0-beta.1、0.3.0-rc.1 的 blocked/out-of-range 用例；
+- test_connections_settings.py:417 增加至少一个 0.3 预发布；
+- 增加 0.2.3、0.2.4、0.2.9 仍 allowed/unverified 的正向用例，避免修复把 0.2.x 误杀。
+
+补充说明：0.2.2+build 当前 parseDshVersion 判为 invalid（构建元数据未支持）。本轮需求没有要求支持 build metadata，暂列为疑点，不作为 P1 结论。
+
+【P2，阻断，规范】两个文件超过 500 行硬上限
+位置：
+- runtimes/dsh/desktop-sdk.mjs:1-539（当前 539 行；基线为 154 行）
+- tests/unit/test_connections_settings.py:1-505（当前 505 行；基线为 199 行）
+依据：
+- AGENTS.md:59：文件上限 500；
+- REVIEW.md:24：超限时按职责拆分并保留可读排版，禁止合并语句、挤压格式或删除必要说明绕过上限。
+
+问题：
+本轮把 desktop-sdk.mjs 从 154 行扩展到 539 行，把 test_connections_settings.py 从 199 行扩展到 505 行，均直接越过硬上限。这不是风格偏好，而是仓库的明确验收规则。
+
+建议改法：
+- desktop-sdk.mjs 按职责拆分（例如版本/范围解析、目录与 provider patch、进程启动/诊断输出分别成模块），保留现有导出与测试入口；拆分后必须同步：
+  - manifest.bundledBridgeSha256 中 desktop-sdk.mjs 及新增文件的 LF SHA256；
+  - scripts/prepare-dsh-bundle.ps1 的 files 列表/数量校验；
+  - tests/unit/test_dsh_sdk_diagnostics.py 的哈希与入口断言。
+- test_connections_settings.py 把新增的 probe/test/overlay 测试按职责拆到独立测试文件（例如 test_connections_probe.py、test_connections_overlay.py），保留原凭据测试所在文件在 500 行内。
+
+【P3，建议修复】desktop-sdk 产生的 catalogError 被 Python 客户端丢弃
+位置：
+- runtimes/dsh/desktop-sdk.mjs:495-513（listConfigurableProviders 失败时生成 catalogError，并写入 models 输出）
+- src/phainon_agent/drivers/execution/dsh_rpc.py:324-333（_parse_catalog 只读 schema/providers）
+- src/phainon_agent/drivers/execution/dsh_rpc.py:362-366（_list_models 解析后直接 _parse_catalog）
+- desktop/src/windows/main/connections.tsx:266-275（订阅目录展示没有 catalogError 字段）
+- tests/unit/test_dsh_sdk_diagnostics.py:145-176（没有 catalogError 用例）
+
+问题与触发：
+当 ctx.llm.listConfigurableProviders() 抛错或返回非数组时，desktop-sdk 仍返回 native + expected 的目录，同时额外带 catalogError。Python 的 _list_models/_parse_catalog 只消费 providers，完全忽略 catalogError；前端也没有对应字段。于是“可配置线路目录读取失败”会退化成“目录里少了一些线路”，用户无法区分空目录、未安装和读取失败。
+
+影响：
+目录信息不完整且没有错误提示，属于本轮明确要求的目录状态真实性和诊断诚实性缺口；不会直接导致错误执行，但会让用户误判线路缺失原因。
+
+建议最小改法：
+- 在 _list_models 中读取 payload.get('catalogError')，以明确方式传递：可以生成一个 status='error' 的合成目录行（provider 使用稳定标识、error 为脱敏后的 catalogError），或者让接口返回带 catalogError 的结构并在前端显示；
+- 同步扩展 DshModelRoute / 后端返回类型，增加 catalogError 展示；
+- 增加一个 Node/Python 契约测试，覆盖 listConfigurableProviders 抛错时 catalogError 不会丢失。
+
+【P3，测试质量/既有问题】凭据继承测试依赖进程环境，工作区有 .env 时失败
+位置：
+- tests/unit/test_connections_settings.py:56-67
+- 相关读取环境逻辑：src/phainon_agent/backend/settings.py:147-163；src/phainon_agent/drivers/dialogue/dsh_bridge.py:18-23；src/phainon_agent/drivers/dialogue/openai_compatible.py:27-40
+
+问题与触发：
+该测试用 ConnectionService(SQLiteStore(Path(':memory:')))，初始设置会通过 dialogue_settings() / OpenAICompatibleDialogueModel._load_settings(None) 读取进程环境或仓库 .env。测试第一次 save_settings 只给 openai provider/model/key，没有给 base_url；如果 .env 里存在 PHAINON_DIALOGUE_BASE_URL（例如 DeepSeek 的地址），合并后会保留该地址，密钥就绑定在旧的 origin 上，随后的 same={'base_url': 'https://API.OPENAI.COM:443/v1/'} 断言 api_key_set 会失败。
+
+实际证据：
+- 把 PHAINON_DIALOGUE_ENV_FILE 指向包含标准 API 配置的合成临时文件（未读取真实 .env）后运行该文件：1 failed, 17 passed，失败点正是 test_connections_settings.py:67 的 api_key_set 断言。
+- 把 PHAINON_DIALOGUE_ENV_FILE 指向空文件时，全部通过（见下）。
+- 该测试是既有测试，不是本轮产品代码新增；但本文件本轮被修改并被测试验收覆盖，且“空环境才全绿”会降低验收可信度。
+
+建议改法：
+- 在该测试文件加一个自动 fixture，把 PHAINON_DIALOGUE_ENV_FILE 指向空临时文件（并恢复），或在该测试第一次 save_settings 明确传入 base_url，消除对初始 base_url 的隐含依赖；
+- 若本轮新增测试依赖初始设置，同样纳入该 fixture。
+
+三、9 项重点结论
+
+1. 版本策略正确性与可见性：不通过。
+   0.3.x 预发布被放行是 P1；除此之外，范围解析、rc.10 大于 rc.5、低版本阻断、警告写入 version-unverified、探针 warnings 与前端三态展示均已实现。修复后需同步测试与文档。
+
+2. 启动 cwd 改为 <state>/bridge 后，项目 cwd/沙箱/工具 IO 是否仍正确：通过（有残余风险）。
+   代码证据：
+   - runtimes/dsh/__init__.py:108-110 仅把桥接进程 cwd 放到 state/bridge；
+   - DshSdkDriver 仍通过 initialize 发送 {"cwd": str(route.cwd)}（dsh_sdk.py:152-153）；
+   - 只读检查的 DSH ASAR 中，session 以 initialize 的 cwd 作为 header.cwd，sandbox/working-directory/fs/bash/pwsh 工具使用该会话目录；probe 在 loadLayeredEnv 之前提前返回，因此不受仓库 .env 启动变量影响。
+   残余风险：没有对每个工具做压力验证；dsh-fs-local / dsh-subprocess-local 仍有 process.cwd() 默认值，但现有 bash/pwsh/fs 调用会传入会话 cwd。多个会话共享同一个 bridge 目录时只作为进程 cwd，未发现会话项目串用证据，但不能据此断言所有并发路径已覆盖。
+
+3. 凭据与隔离：通过（未发现本轮引入的泄露）。
+   overlay 只写 displayName/api/baseURL/models/apiKeyEnv，密钥只写入 PHAINON_STANDARD_API_KEY 环境变量；YAML 无密钥（测试也验证）；stderr 只保留脱敏结构化诊断；safeError 会按环境变量名/Bearer/sk- 脱敏；没有复制认证库。未读取真实密钥或 .env。残余风险：DSH 工具子进程继承 PHAINON_STANDARD_API_KEY 是既有架构特性，本轮新增的真实工具检测会实际触发它；本轮改动没有改变这一继承方式，但如果要求“工具不可见模型密钥”，需要单独的 DSH 侧隔离方案。
+
+4. 路由检查与目录：基本通过。
+   route-check 会在 serve 模式下对非 deepseek-official 的 requiredProvider 检查注册/插件状态，诊断区分 plugin-unavailable 与 provider-unregistered；目录会保留 empty/not-registered/error 行并带 source/metadata；29 条插件目录记录与 manifest 一致；目录读取按 provider 隔离超时和错误。P3 的 catalogError 丢失是唯一明确缺口。
+
+5. 执行/诊断诚实：在实现声明范围内通过。
+   版本、profile、插件、路由、运行时失败使用不同诊断码/阶段；EOF/退出码/脱敏 stderr 被保留；只读工具检测遇到 approval.requested 返回 approval-required，不自动放行；未观察工具回合不会报告成功；标准 HTTP 对话明确不依赖 DSH。
+   需要明确的边界：执行检测“运行时 + SDK”只打开只读会话并检查 initialize，不发起文字/模型调用，因此不能验证 API key、模型额度或模型文本可用性；它把 text 标为 not-tested，UI 文案也按此标注，未伪装成完整成功。若产品要求“连接检测必须验证 key”，这是需求层面的缺口，不是当前实现的虚假成功，故列为疑点而非 P1/P2。
+
+6. 权限边界：通过。
+   测试使用 read-only 临时项目；未提高默认权限；四档原生权限预设仍被校验；没有新增重复审批层；工具检测不自动批准。未发现权限放大。
+
+7. 前端/接口契约：基本通过（受 P1 版本标签影响）。
+   protocol.ts 的 ConnectionTestResult/DshProbeResult/DshModelRoute 与后端返回字段一致；前端有已验证/未验证/不兼容三态、混合包版本提示、共享开关未保存时禁用执行检测、标准对话与执行检测分离；原 DSH 管理块的功能已迁移到运行时块，未发现功能丢失。P1 导致 0.3 预发布在 UI 显示为“范围内未验证”而不是阻断，修复版本策略后文案会随之正确。未运行前端构建/Tauri UI 运行时。
+
+8. 回归与规范：不通过（仅 500 行上限）。
+   bundledBridgeSha256 五个文件的 LF SHA256 与当前内容一致；git diff --check 退出 0；未发现整文件换行符转换；现有调用方契约（包括 sidecar 的 await probe、模型目录返回、DshLaunch 的 probe 参数）已同步。desktop-sdk.mjs 539 行和 test_connections_settings.py 505 行超限是明确规范问题。
+
+9. 测试质量：基本通过，但有 P3 问题。
+   空环境聚焦测试 42 passed、全量 unit 138 passed；新增 probe/overlay/路由/工具/目录测试多为行为测试，使用 fake launcher 或 monkeypatch，没有把 mock 成功当真实成功；工具检测明确不自动审批。问题是版本测试本身编码了错误的 0.3 预发布语义，catalogError 没有契约测试，既有凭据继承测试依赖 ambient .env。见 P1/P3。
+
+四、实际执行过的命令与结果
+
+以下均为只读或使用临时空环境的命令，未修改跟踪文件。
+
+1. git status --short；git diff --stat
+   结果：24 个跟踪文件修改，另有一个未跟踪的 artifacts/ 目录；未对本轮文件做写入。
+
+2. git log -1 --oneline
+   结果：d5c93e7 fix(site): 优化官网移动端显示与横屏布局（基线）。
+
+3. node --check runtimes/dsh/desktop-sdk.mjs；node --check runtimes/dsh/dialogue-bridge.mjs；node --check runtimes/dsh/plugins/phainon-sdk-control/index.mjs；node --check runtimes/dsh/plugins/phainon-sdk-control/tool-replay.mjs
+   结果：全部 NODE_OK（退出 0）。
+
+4. Python 按 LF 计算 manifest.bundledBridgeSha256 五个文件的 SHA256
+   结果：5/5 与 manifest 一致（desktop-sdk.mjs、dialogue-bridge.mjs、profiles/phainon-sdk/cordis.patch.yml、plugins/phainon-sdk-control/index.mjs、plugins/phainon-sdk-control/tool-replay.mjs）。
+
+5. git diff --check
+   结果：退出 0，无空白错误；仅有工作区换行规范提示，不构成 diff 中的空白问题。
+
+6. 纯 Node 版本状态演示
+   结果：0.2.2-rc.4 too-old；0.2.2-rc.5 verified；0.2.2-rc.6/0.2.2-rc.10/0.2.2/0.2.3-alpha.4/0.2.9 unverified；0.3.0-alpha.1/0.3.0-beta.1 unverified；0.3.0/0.3.1/1.0.0 out-of-range；0.2.2+build invalid。
+
+7. 空环境聚焦测试
+   PHAINON_DIALOGUE_ENV_FILE 指向空临时文件后：
+   python -B -m pytest tests/unit/test_connections_settings.py tests/unit/test_dsh_sdk_diagnostics.py tests/unit/test_dialogue_drivers.py -q -p no:cacheprovider
+   结果：42 passed in 5.80s。
+
+8. 空环境全量 unit
+   PHAINON_DIALOGUE_ENV_FILE 指向空临时文件后：
+   python -B -m pytest tests/unit -q -p no:cacheprovider
+   结果：138 passed in 21.84s。
+
+9. ruff
+   python -m ruff check src tests
+   结果：All checks passed!
+
+10. 测试隔离复现（合成环境，不读取真实 .env）
+    PHAINON_DIALOGUE_ENV_FILE 指向只含标准 API 配置的合成临时文件后运行 tests/unit/test_connections_settings.py：
+    结果：1 failed, 17 passed；失败在 test_connections_settings.py:67，api_key_set 断言为 False。
+    将同一文件设为空临时文件后：全部通过。
+
+11. 只读检查
+    读取了 AGENTS.md、REVIEW.md、当前 diff、相关调用方、tests、runtimes/dsh 脚本、manifest 与 ASAR 关键实现（initialize/cwd、sandbox、working-directory、fs/bash/pwsh、profile/env 启动顺序）。未读取真实 .env、认证库，未发起真实模型调用。
+
+五、未审到或无法独立判断的部分
+
+- 真实模型端到端：按任务约束未发起真实模型调用，因此没有独立复现 rc.5 + 订阅插件 1.8.0 的真实文字/工具回合；acceptance.txt 与 implementation.txt 中的实机结果只作为线索，不代表本次独立结论。工具检测的实际网络/账号行为无法在当前只读条件下确认。
+- 前端构建与运行时：未运行 TypeScript/Vite 构建、Tauri 桌面 UI 或 WebView2 端到端；前端结论来自类型契约与源码静态审查。
+- 真实凭据与环境：未读取真实 .env、DPAPI 认证库或账号文件；测试隔离结论来自合成环境。
+- 版本边界：0.2.2+build 这类合法 semver 构建元数据当前被判 invalid；本轮需求未明确是否必须支持，列为疑点。
+- 启动 cwd 的残余路径：dsh-fs-local / dsh-subprocess-local 的 process.cwd() 默认值、多会话共享 bridge cwd、以及未经逐个工具验证的路径仍属于残余风险；目前没有发现项目 cwd 被替换的证据，但也不是全量证明。
+- 插件自身 dshRange 只展示不阻断是已确认的产品选择；本次未把它当缺陷。
+- catalogError 是否为有意忽略无法从代码判断；从 desktop-sdk 主动生成该字段看更像遗漏，故列 P3 并请实现成员确认。
+- 新增 serverInfo 版本精确校验没有独立的单元测试（现有测试仅验证 manifest 值）；如果 DSH 后续在允许的 0.2.x 内调整 protocol serverInfo 版本，精确比较可能产生与版本策略不一致的阻断，需实现成员结合协议契约确认。
+- DSH 工具子进程会继承 PHAINON_STANDARD_API_KEY 的既有风险未做动态验证；若产品要求工具不可读取模型密钥，需要额外的进程环境隔离设计，不能只靠当前 YAML 不写密钥来保证。
+
+（本文件是本次评审唯一新增文件；未修改产品代码、测试、配置、凭据或权限，未提交、未推送。）

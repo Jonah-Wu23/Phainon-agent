@@ -10,9 +10,9 @@ from dotenv import dotenv_values
 from phainon_agent.core.dialogue import DialogueMessage, SystemTail
 from phainon_agent.core.execution import ModelSelection
 from phainon_agent.drivers.dialogue.deepseek_messages import project_deepseek_messages
+from phainon_agent.drivers.execution.dsh_diagnostics import _StderrRing, primary_diagnostic
+from phainon_agent.drivers.execution.dsh_rpc import _spawn
 from runtimes.dsh import desktop_sdk_launch
-
-_BOOT_DIAGNOSTIC = b'PHAINON_DSH_DIAGNOSTIC '
 
 
 def dialogue_settings() -> dict[str, str]:
@@ -42,13 +42,22 @@ def subscription_messages(
     return [{'role': role, 'content': text} for role, text in messages]
 
 
+def _frame_error(frame: dict[str, Any]) -> RuntimeError:
+    code = frame.get('code') or frame.get('reason')
+    if code == 'PROVIDER_UNREGISTERED':
+        return RuntimeError(frame.get('message') or '所选订阅线路未在桌面 DSH 注册')
+    status = frame.get('status')
+    detail = f'{code}（HTTP {status}）' if status is not None else code
+    return RuntimeError(f'DSH 订阅对话失败：{detail}')
+
+
 class DshBridgeDialogueModel:
     def __init__(self, selection: ModelSelection | None = None, *, launch=desktop_sdk_launch) -> None:
         self._launch = launch
         self._selection = selection
         self._process: asyncio.subprocess.Process | None = None
         self._stderr: asyncio.Task[None] | None = None
-        self._boot_code: str | None = None
+        self._ring: _StderrRing | None = None
         self._wire_lock = asyncio.Lock()
         self._closed = False
 
@@ -57,10 +66,9 @@ class DshBridgeDialogueModel:
         return cls()
 
     async def _drain_stderr(self, stream: asyncio.StreamReader) -> None:
-        # 桌面 Provider 的自由文本可能带账号信息；只取启动器结构化诊断码。
-        async for line in stream:
-            if line.startswith(_BOOT_DIAGNOSTIC):
-                self._boot_code = json.loads(line[len(_BOOT_DIAGNOSTIC):])['code']
+        # 只保留经过脱敏的结构化启动诊断，不读取或导出任何账号内容。
+        if self._ring is not None:
+            await self._ring.drain(stream)
 
     async def _frame(self, process: asyncio.subprocess.Process) -> dict[str, Any]:
         assert process.stdout is not None
@@ -72,17 +80,17 @@ class DshBridgeDialogueModel:
         await process.wait()
         if self._stderr is not None:
             await self._stderr
-        raise RuntimeError(f'DSH 对话桥退出：{process.returncode}，诊断：{self._boot_code}')
+        diagnostics = self._ring.snapshot() if self._ring is not None else ()
+        structured = primary_diagnostic(diagnostics)
+        detail = structured or (diagnostics[0] if diagnostics else '没有可公开的启动诊断')
+        raise RuntimeError(f'DSH 对话桥退出：{process.returncode}，诊断：{detail}')
 
     async def _connect(self) -> asyncio.subprocess.Process:
         if self._process is not None:
             return self._process
         argv, env = self._launch(dialogue=True)
-        self._boot_code = None
-        process = self._process = await asyncio.create_subprocess_exec(
-            *argv, env=env, stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE,
-            stderr=asyncio.subprocess.PIPE, limit=1024 * 1024,
-        )
+        self._ring = _StderrRing(env)
+        process = self._process = await _spawn(argv, env)
         assert process.stderr is not None
         self._stderr = asyncio.create_task(self._drain_stderr(process.stderr))
         if await self._frame(process) != {'type': 'ready'}:
@@ -139,10 +147,7 @@ class DshBridgeDialogueModel:
                         raise ValueError('DSH 对话桥返回了未知事件类型')
                     received_terminal = True
                     if frame['type'] == 'error' or frame.get('reason') != 'stop':
-                        code = frame.get('code') or frame.get('reason')
-                        status = frame.get('status')
-                        detail = f'{code}（HTTP {status}）' if status is not None else code
-                        raise RuntimeError(f'DSH 订阅对话失败：{detail}')
+                        raise _frame_error(frame)
                     return
             finally:
                 if not received_terminal:

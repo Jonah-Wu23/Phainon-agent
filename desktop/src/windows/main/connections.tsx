@@ -3,25 +3,62 @@ import { ExternalLink, FolderOpen, RefreshCw } from 'lucide-react';
 import { useEffect, useId, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { errorText, request } from '../../shared/protocol';
-import type { ConnectionChannel, ConnectionProfile, ConnectionSettings, ConnectionTarget, ModelRoute, ProfilePatch } from '../../shared/protocol';
+import type {
+  ConnectionChannel, ConnectionProfile, ConnectionSettings, ConnectionTarget,
+  ConnectionTestResult, DshModelRoute, DshProbeResult, ProfilePatch,
+} from '../../shared/protocol';
 
 const CHANNELS: Record<ConnectionChannel, string> = { standard_api: '标准 API / 本地模型', dsh_subscription: '第三方订阅适配（DSH）' };
 const TARGETS: Record<ConnectionTarget, string> = { dialogue: '角色对话', execution: '编程执行' };
 const PROVIDERS = { deepseek: 'DeepSeek', openai: 'OpenAI', anthropic: 'Anthropic', gemini: 'Gemini', openrouter: 'OpenRouter', ollama: 'Ollama（本地）' };
 const targets = ['dialogue', 'execution'] as const;
 type Keys = Partial<Record<ConnectionTarget, string>>;
-type Models = Partial<Record<ConnectionTarget, ModelRoute[]>>;
+type Models = Partial<Record<ConnectionTarget, DshModelRoute[]>>;
 type Notice = { text: string; error?: boolean };
 
 // 分类取自订阅插件的供应线路指南，未知线路仅显示本机目录提供的标识。
-const NONPUBLIC_ROUTES = new Set(['claude-subscription', 'antigravity-acp', 'aws-quick', 'workbuddy-subscription', 'qoder']);
+const NONPUBLIC_ROUTES = new Set(['claude-subscription', 'aws-quick', 'workbuddy-subscription', 'qoder']);
 const SUBSCRIPTION_ROUTES = new Set(['codex-chatgpt', 'kimi-code', 'minimax-code', 'glm-coding-plan',
   'step-code', 'command-code', 'cline-pass', 'opendesign', 'qianwen-token-plan']);
 function routeRisk(provider: string) {
+  if (provider === 'catalog-error') return '可配置线路目录读取失败 · 实际可用线路可能少于公开目录';
+  if (provider === 'antigravity-acp') return 'Google 官方 ACP · 需本机 agy 登录 · 保留原生权限与拒审边界';
+  if (provider === 'ollama') return 'Ollama Cloud 线路；不等同于本机 Ollama，密钥要求以线路为准';
+  if (provider === 'opencode-zen') return '含免费免密钥模型；额度与授权以线路条款为准';
   if (NONPUBLIC_ROUTES.has(provider)) return '非公开协议 · 服务条款、风控与中断风险';
   if (SUBSCRIPTION_ROUTES.has(provider)) return '第三方订阅适配 · 需核对服务条款和授权范围';
   if (provider === 'claude-api') return '标准 Anthropic API 协议 · 服务端以本机配置为准';
   return '授权类别与风险等级未核验，请在 DSH 中确认';
+}
+const SOURCE_LABELS: Record<string, string> = {
+  native: '原生已注册', configurable: '原生可配置目录', 'plugin-catalog': '插件公开目录',
+  'standard-api': '标准 API',
+};
+const STATUS_LABELS: Record<string, string> = {
+  ok: '目录正常', empty: '目录为空', error: '目录读取失败', 'not-registered': '未注册',
+};
+function checkSummary(result: ConnectionTestResult) {
+  const checks = Object.entries(result.checks)
+    .filter(([, check]) => check.ok !== null)
+    .map(([name, check]) => `${name}: ${check.status}${check.ok === false ? '（未通过）' : ''}`);
+  if (result.error) return `${result.error.message}；${checks.join(' · ')}`;
+  return `${result.provider} / ${result.model} · ${checks.join(' · ')}`;
+}
+function probeStatus(probe: DshProbeResult) {
+  if (!probe.ready) {
+    return probe.compatibility === 'incompatible'
+      ? '状态：不兼容版本（已在版本检查阶段阻断）'
+      : '状态：' + probe.stage + ' 阶段未就绪';
+  }
+  if (probe.compatibility === 'unverified') return '状态：范围内未验证版本（已放行，尚未经本项目验证）';
+  if (probe.compatibility === 'incompatible') return '状态：不兼容版本（已阻断）';
+  if (probe.compatibility === 'unknown') return '状态：版本兼容性未确认';
+  return '状态：已验证版本';
+}
+function versionList(version: Record<string, string>) {
+  return Object.entries(version)
+    .map(([name, value]) => name.replace('@deepseek-ai/', '') + ' ' + value)
+    .join(' · ');
 }
 
 export function ConnectionSettingsPanel({ onSaved, footer }: { onSaved: () => void; footer: HTMLDivElement | null }) {
@@ -30,8 +67,8 @@ export function ConnectionSettingsPanel({ onSaved, footer }: { onSaved: () => vo
   const [draft, setDraft] = useState<ConnectionSettings>();
   const [keys, setKeys] = useState<Keys>({});
   const [models, setModels] = useState<Models>({});
-  const [directory, setDirectory] = useState<ModelRoute[]>();
-  const [detected, setDetected] = useState<string>();
+  const [directory, setDirectory] = useState<DshModelRoute[]>();
+  const [probe, setProbe] = useState<DshProbeResult>();
   const [pending, setPending] = useState('');
   const busy = !!pending;
   const [notice, setNotice] = useState<Notice>();
@@ -67,7 +104,7 @@ export function ConnectionSettingsPanel({ onSaved, footer }: { onSaved: () => vo
     if (old?.channel === channel) setDraft({ ...settings, [target]: old });
     else setDraft({ ...settings, [target]: { channel, provider: '', model: '', base_url: '', api_key_set: false, reasoning_effort: null } });
   }
-  function setDshPath(path: string) { setDraft({ ...settings, dsh_exe: path }); setDetected(undefined); setDirectory(undefined); }
+  function setDshPath(path: string) { setDraft({ ...settings, dsh_exe: path }); setProbe(undefined); setDirectory(undefined); }
   function profile(target: ConnectionTarget): ProfilePatch {
     const { api_key_set: _storedKey, ...fields } = settings[target];
     return keys[target] === undefined ? fields : { ...fields, api_key: keys[target] };
@@ -84,20 +121,43 @@ export function ConnectionSettingsPanel({ onSaved, footer }: { onSaved: () => vo
     return perform('正在读取' + TARGETS[target] + '的模型…', async () => {
       const rows = await request('settings.connections.models', { target, dsh_exe: settings.dsh_exe, profile: profile(target) });
       setModels(previous => ({ ...previous, [target]: rows }));
-      setNotice({ text: TARGETS[target] + '：读取到 ' + rows.length + ' 个模型。' });
+      const count = rows.filter(row => row.model).length;
+      setNotice({ text: TARGETS[target] + '：读取到 ' + rows.length + ' 条线路记录、' + count + ' 个模型。' });
     });
   }
-  function test(target: ConnectionTarget) {
-    return perform('正在检测' + TARGETS[target] + '连接…', async () => {
-      const params = { target, dsh_exe: settings.dsh_exe, profile: profile(settings.share_dialogue ? 'dialogue' : target) };
+  function test(target: ConnectionTarget, tools = false) {
+    const label = tools ? '只读工具检测' : '连接检测';
+    return perform('正在执行' + TARGETS[target] + label + '…', async () => {
+      const params = {
+        target, dsh_exe: settings.dsh_exe, tools,
+        profile: profile(settings.share_dialogue ? 'dialogue' : target),
+      };
       const result = await request('settings.connections.test', params);
-      setNotice({ text: TARGETS[target] + '连接通过：' + result.provider + ' / ' + result.model });
+      setNotice({ text: TARGETS[target] + label + (result.ok ? '通过：' : '未通过：') + checkSummary(result),
+        error: !result.ok });
     });
+  }
+  function probeRuntime() {
+    return perform('正在探测本机 DSH…', async () => {
+      const result = await request('settings.connections.probe', { dsh_exe: settings.dsh_exe });
+      setProbe(result);
+      if (!result.ready) throw result.error ?? new Error('桌面 DSH 尚未就绪。');
+      setNotice({
+        text: result.compatibility === 'unverified'
+          ? '桌面 DSH 已就绪，但核心版本高于已验证基线，尚未经本项目验证；功能已放行，请留意下方版本提示。'
+          : result.compatibility === 'unknown'
+            ? '桌面 DSH 已就绪，但版本兼容性未确认；请查看下方状态。'
+            : '桌面 DSH 已就绪，核心版本已验证，订阅插件状态已读取。',
+      });
+    });
+  }
+  function executionRouteReady() {
+    return settings.share_dialogue ? settings.dialogue.model : settings.execution.model;
   }
   function binding(target: ConnectionTarget) {
     const row = settings[target];
     const standard = row.channel === 'standard_api';
-    const list = models[target];
+    const list = models[target]?.filter(item => item.model);
     return <fieldset key={target} disabled={busy}>
       <legend>{TARGETS[target]}</legend>
       {standard ? <>
@@ -121,16 +181,23 @@ export function ConnectionSettingsPanel({ onSaved, footer }: { onSaved: () => vo
       </> : <label>订阅线路<input value={row.provider} onChange={event => changeProfile(target, { provider: event.target.value })} /></label>}
       <label>模型<input value={row.model} onChange={event => changeProfile(target, { model: event.target.value })} /></label>
       {list?.length ? <label>选择已读取的模型<select value="" onChange={event => {
-        const option = list[Number(event.target.value)]; if (option) changeProfile(target, option);
+        const option = list[Number(event.target.value)];
+        if (option) changeProfile(target, { provider: option.provider, model: option.model });
       }}><option value="" disabled>选择模型</option>{list.map((item, index) => <option key={item.provider + ':' + item.model} value={index}>{item.provider} / {item.model}</option>)}</select></label> : null}
+      {target === 'execution' ? <p><small>编程执行始终依赖本机桌面 DSH；共用只复用模型连接，执行仍由古代机械在原生权限下完成。</small></p> : null}
       <div className="preferences-actions preferences-connection-actions">
-        <button type="button" className="button quiet" disabled={!row.model || (target === 'execution' && shareChanged)} onClick={() => void test(target)}>检测连通</button>
+        <button type="button" className="button quiet" disabled={!row.model || (target === 'execution' && shareChanged)} onClick={() => void test(target)}>
+          {target === 'execution' ? '检测执行（运行时 + SDK）' : '检测文字连通'}
+        </button>
+        {target === 'execution' ? <button type="button" className="button quiet" disabled={!row.model || shareChanged} onClick={() => void test(target, true)}>只读工具检测</button> : null}
         <button type="button" className="button connection-link" disabled={target === 'execution' && shareChanged} onClick={() => void getModels(target)}>读取模型列表</button>
       </div>
+      {target === 'execution' ? <small>只读工具检测会主动发起一次真实模型调用并消耗额度，受桌面 DSH 原生权限与审批约束；遇到审批不会自动放行。</small> : null}
     </fieldset>;
   }
-  const grouped = new Map<string, string[]>();
-  for (const route of directory ?? []) grouped.set(route.provider, [...(grouped.get(route.provider) ?? []), route.model]);
+  const grouped = new Map<string, DshModelRoute[]>();
+  for (const route of directory ?? []) grouped.set(route.provider, [...(grouped.get(route.provider) ?? []), route]);
+  const modelCount = (directory ?? []).filter(route => route.model).length;
   return <><form id={formId} className="connection-settings preferences-connections" aria-label="双通道设置" onSubmit={event => {
     event.preventDefault();
     if (!busy && dirty) void perform('正在保存连接设置…', saveSettings);
@@ -141,7 +208,48 @@ export function ConnectionSettingsPanel({ onSaved, footer }: { onSaved: () => vo
       <div className="preferences-connections-grid">{independent.map(target => <label key={target}>{TARGETS[target]}<select value={settings[target].channel} onChange={event => changeChannel(target, event.target.value as ConnectionChannel)}>
         {Object.entries(CHANNELS).map(([id, name]) => <option key={id} value={id}>{name}</option>)}
       </select></label>)}{settings.share_dialogue ? <div className="connection-shared-model"><p>共用模型后，编程仍由古代机械执行。</p>
-        <button type="button" className="button connection-link" disabled={!settings.dialogue.model || shareChanged} onClick={() => void test('execution')}>检测编程执行连通</button></div> : null}</div>
+        <div className="preferences-actions">
+          <button type="button" className="button quiet" disabled={!executionRouteReady() || shareChanged} onClick={() => void test('execution')}>检测执行（运行时 + SDK）</button>
+          <button type="button" className="button quiet" disabled={!executionRouteReady() || shareChanged} onClick={() => void test('execution', true)}>只读工具检测</button>
+        </div>
+        <small>只读工具检测会主动发起真实模型调用并消耗额度；未保存共用开关时禁用检测，遇到原生审批不会自动放行。</small>
+      </div> : null}</div>
+    </fieldset>
+    <fieldset disabled={busy}>
+      <legend>编程执行运行时</legend>
+      <p><small>所有编程执行（标准 API、本地模型或订阅线路）都依赖本机桌面 DSH；共用只复用模型连接。标准 HTTP 角色对话不依赖 DSH。</small></p>
+      <label>DSH 路径<input value={settings.dsh_exe} placeholder="留空时自动查找" onChange={event => setDshPath(event.target.value)} /></label>
+      <div className="preferences-actions preferences-connection-actions">
+        <button type="button" className="button quiet" onClick={() => void probeRuntime()}>探测安装与版本</button>
+        <button type="button" className="button connection-link" onClick={() => void perform('正在选择便携目录…', async () => {
+          const path = await open({ title: '选择 DSH 便携目录', directory: true, multiple: false }); if (path) setDshPath(path);
+        })}><FolderOpen size={14} />选择便携目录</button>
+        <button type="button" className="button connection-link" onClick={() => void perform('正在选择程序…', async () => {
+          const path = await open({ title: '选择 DSH 可执行文件', filters: [{ name: '可执行文件', extensions: ['exe'] }], multiple: false }); if (path) setDshPath(path);
+        })}>选择程序</button>
+        <button type="button" className="button connection-link" onClick={() => void perform('正在打开桌面版 DSH…', async () => {
+          await request('settings.connections.open_destination', { destination: 'desktop', dsh_exe: probe?.path ?? settings.dsh_exe });
+          setNotice({ text: '已请求打开桌面版 DSH。请前往「设置 → 订阅服务」管理授权。' });
+        })}><ExternalLink size={13} />打开桌面版 DSH</button>
+        <button type="button" className="button connection-link" onClick={() => void perform('正在打开下载页…', async () => {
+          await request('settings.connections.open_destination', { destination: 'download' });
+          setNotice({ text: '已请求在浏览器中打开 DeepSeek 官方下载页。' });
+        })}><ExternalLink size={13} />官方下载安装</button>
+      </div>
+      {probe ? <div className="connection-channel" role="status">
+        <small>{probe.path ? '路径：' + probe.path : '未找到可执行文件'}</small>
+        <small>{probeStatus(probe)}</small>
+        {probe.range ? <small>核心包支持范围：{probe.rangeLabel ?? '0.2.x（不低于 0.2.2-rc.5）'}（{probe.range}）{probe.compatibility === 'unverified' ? ' · 高于验证基线，仅供参考' : probe.compatibility === 'incompatible' ? ' · 已阻断' : ''}</small> : null}
+        {probe.version ? <small>核心版本：{versionList(probe.version)}</small> : null}
+        {probe.version && new Set(Object.values(probe.version)).size > 1
+          ? <small>核心包版本不一致：各包已分别检查，高于基线的包会单独给出未验证提示。</small> : null}
+        {probe.warnings?.length ? <small>未验证：{probe.warnings.map(warning => {
+          const pkg = (warning.package ?? '未知包').replace('@deepseek-ai/', '');
+          return `${pkg} 实际 ${warning.actual ?? '未知'}（基线 ${warning.verified ?? '未知'}，范围 ${warning.rangeLabel ?? warning.range ?? probe.rangeLabel ?? probe.range ?? '未声明'}）`;
+        }).join('；')}。已放行，但该版本未经本项目验证。</small> : null}
+        {probe.plugin ? <small>订阅插件：{probe.plugin.available ? '可用 ' + (probe.plugin.version ?? '版本未知') : (probe.plugin.error ?? '不可用')}{probe.plugin.minimum ? '（基线 ' + probe.plugin.minimum + '）' : ''}{probe.plugin.dshRange ? '；插件自身声明 DSH ' + probe.plugin.dshRange + '（仅提示，不阻断）' : ''}</small> : null}
+        {probe.error ? <small role="alert">{probe.error.message}</small> : null}
+      </div> : null}
     </fieldset>
     <div className="preferences-connections-grid">
       <section className="connection-channel" aria-labelledby="connection-standard-title">
@@ -151,43 +259,21 @@ export function ConnectionSettingsPanel({ onSaved, footer }: { onSaved: () => vo
       <section className="connection-channel" aria-labelledby="connection-subscription-title">
         <header><h3 id="connection-subscription-title">{CHANNELS.dsh_subscription}</h3><p>线路与模型由本机 DSH 提供，使用前请核对服务条款和授权范围。</p></header>
         {independent.filter(t => settings[t].channel === 'dsh_subscription').map(binding)}
-        <fieldset disabled={busy}>
-          <legend>本机 DSH</legend>
-          <label>DSH 路径<input value={settings.dsh_exe} placeholder="留空时自动查找" onChange={event => setDshPath(event.target.value)} /></label>
-          <div className="preferences-actions preferences-connection-actions">
-            <button type="button" className="button quiet" onClick={() => void perform('正在探测本机 DSH…', async () => {
-              const result = await request('settings.connections.probe', { dsh_exe: settings.dsh_exe });
-              if (!result.found) { setDetected(undefined); throw result.error ?? new Error('未找到 DSH 可执行文件。'); }
-              setDetected(result.path);
-            })}>探测本机 DSH</button>
-            <button type="button" className="button connection-link" onClick={() => void perform('正在读取本机订阅线路…', async () => {
-              setDirectory(await request('settings.connections.models', { channel: 'dsh_subscription', dsh_exe: settings.dsh_exe }));
-            })}><RefreshCw size={13} />读取本机线路</button>
-          </div>
-          {detected ? <p role="status" className="preferences-path">已找到：{detected}</p> : null}
-          {directory ? <details open><summary>{grouped.size} 条线路 · {directory.length} 个模型</summary><ul className="preferences-failures">
-            {[...grouped].map(([provider, list]) => <li key={provider}><strong>{provider}</strong><small>{routeRisk(provider)}</small><small>{list.join('、')}</small></li>)}
-          </ul></details> : null}
-          <details className="connection-tools">
-            <summary>选择路径与管理授权</summary>
-            <div className="preferences-actions">
-              <button type="button" className="button connection-link" onClick={() => void perform('正在选择便携目录…', async () => {
-                const path = await open({ title: '选择 DSH 便携目录', directory: true, multiple: false }); if (path) setDshPath(path);
-              })}><FolderOpen size={14} />选择便携目录</button>
-              <button type="button" className="button connection-link" onClick={() => void perform('正在选择程序…', async () => {
-                const path = await open({ title: '选择 DSH 可执行文件', filters: [{ name: '可执行文件', extensions: ['exe'] }], multiple: false }); if (path) setDshPath(path);
-              })}>选择程序</button>
-              <button type="button" className="button connection-link" onClick={() => void perform('正在打开桌面版 DSH…', async () => {
-                await request('settings.connections.open_destination', { destination: 'desktop', dsh_exe: detected ?? settings.dsh_exe });
-                setNotice({ text: '已请求打开桌面版 DSH。请前往「设置 → 订阅服务」管理授权。' });
-              })}><ExternalLink size={13} />打开桌面版 DSH</button>
-              <button type="button" className="button connection-link" onClick={() => void perform('正在打开下载页…', async () => {
-                await request('settings.connections.open_destination', { destination: 'download' });
-                setNotice({ text: '已请求在浏览器中打开 DeepSeek 官方下载页。' });
-              })}><ExternalLink size={13} />官方下载安装</button>
-            </div>
-          </details>
-        </fieldset>
+        <div className="preferences-actions preferences-connection-actions">
+          <button type="button" className="button connection-link" onClick={() => void perform('正在读取本机订阅线路…', async () => {
+            setDirectory(await request('settings.connections.models', { channel: 'dsh_subscription', dsh_exe: settings.dsh_exe }));
+          })}><RefreshCw size={13} />读取本机线路</button>
+        </div>
+        {directory ? <details open><summary>{grouped.size} 条线路 · {modelCount} 个模型</summary><ul className="preferences-failures">
+          {[...grouped].map(([provider, list]) => <li key={provider}><strong>{provider === 'catalog-error' ? '可配置线路目录' : provider}</strong><small>{routeRisk(provider)}</small>
+            {list.map(route => <small key={route.provider + ':' + route.model}>
+              {(route.model || '（无模型）') + ' · ' + (SOURCE_LABELS[route.source ?? ''] ?? route.source ?? '来源未知')
+                + ' · ' + (STATUS_LABELS[route.status ?? ''] ?? route.status ?? '状态未知')
+                + ' · 工具能力' + (route.tools === 'supported' ? '已声明支持' : route.tools === 'unsupported' ? '明确不支持' : '未知')
+                + ' · 账号状态未知' + (route.error ? ' · ' + route.error : '')}
+            </small>)}
+          </li>)}
+        </ul></details> : null}
       </section>
     </div>
   </form>{footer ? createPortal(

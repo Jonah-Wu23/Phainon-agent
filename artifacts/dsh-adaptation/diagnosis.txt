@@ -1,0 +1,316 @@
+# DSH 适配：需求与诊断交接（diagnose 阶段）
+
+原调查日期：2026-12-10；第二次增量修订：2026-12-11；工作区：E:\AI\Phainon agent；角色：需求分析。
+交付性质：只读调查、需求落地和实施建议；没有修复产品代码，没有宣布端到端验收通过。
+最新范围决定（第二次增量澄清，覆盖此前相反建议）：用户明确“API/本地模型执行仍依赖桌面 DSH，好的，那就仍依赖吧，保持这个依赖”。保留桌面 DSH 作为 Agent 执行运行时；API/本地模型仅是连接来源；共用仅复用模型连接配置。撤销无桌面 API agent 执行、应用自有 runtime、去 DSH 化及新独立执行引擎的方案、阶段和验收；不再讨论其分发方式或来源迁移。本次增量只修订受影响需求与验收，不重跑全量调查。
+
+## 1. 结论与证据等级
+
+1. 已确认直接阻断：manifest 将六个 DSH 核心包精确锁在 0.2.2-rc.3，desktop-sdk.mjs 对本机 rc.5 执行不等即失败的检查。无凭据隔离复现得到 version-check / version-mismatch、exit=1、stdout=0，随后 Python 将此类退出包装为“DSH SDK 进程已退出或关闭了标准输出”。
+2. “共用角色对话模型”确实影响执行绑定，不是复选框未实现。但它只共用连接配置，执行仍是 DshSdkDriver → 桌面 DSH SDK；角色标准 API 对话则直接走 HTTP。这解释了“角色能产生 delegation，执行却失败”，并不能证明 DeepSeek API 或该模型不支持工具。
+3. 标准 API/本地模型的执行 overlay 已存在，执行依赖桌面 EXE 与 desktop profile，按用户最新决定保留。无独立内置 SDK 不是本轮缺口。需要修复的是 rc.5 适配、共用/独立配置正确传入及真实 agent/tools 验证；无条件订阅插件/Codex 注册检查仍应核验其与所选连接的关系，不能以某一路注册代替全部线路健康检查。
+4. 当前“检测执行连通”实际运行无工具对话桥、要求返回非空文字，不是 SDK agent/tool 验收。模型列表只留下 provider/model 两个字符串，不能表达未配置、工具能力或单线路错误。
+5. 目标基线确定为 DSH 0.2.2-rc.5 + @eddyskywalker/dsh-chatgpt-subscription 1.8.0。用户已验证二者在原生 DSH 中共同工作正常；旧 README 的 rc.3 上限不再构成阻塞，不要求降级，不重复证明原生组合可用。
+6. 本次没有调用任何真实账号/模型，没有启动插件 apply 或完整 profile。29 条线路均完成静态目录核对，不等于在本项目中已注册成功、已配置账号或真实连通。
+
+证据标签：
+- [用户确认] 原生桌面 DSH rc.5 + 插件 1.8.0 可用；Agent 执行继续依赖桌面 DSH；截图与用户报告描述应用故障。
+- [本次实测] 隔离启动版本门禁失败、内存绑定/overlay 合同检查、16 项离线单测、公开包元数据和 shell/runtime 版本；这些是本 diagnose 阶段既有结果，增量修订未重跑。
+- [静态证据] 项目源码、本机 ASAR 中的公开 SDK 实现、插件公开源码及官方文档；本次增量定点复核设置文案及共用/独立选择。
+- [待实施验证] 修改后桌面 SDK 初始化、配置传递、工具回合、profile 动态注册、真实账号，以及缺少 DSH 时正确阻止执行并提示运行时依赖。
+
+安全与范围：未读/输出真实 API key、用户 .env、认证库或应用设置数据库；未安装/升级全局 DSH；未改凭据、ACL、权限预设或桌面 profile；未提交、推送或发布；未启动额外子代理。截图中的 PPT 仅是故障背景，不制作 PPT。不声称已向宿主或模型传递“最高思考强度”。
+
+## 2. 工作区与环境基线
+
+- 调查前及写报告前 git status --short、未暂存/已暂存 diff 均为空；没有需保留的已有改动。
+- 分支 main；HEAD：d5c93e75ddfbb765c29d309358f0d71e83d7338100493f6f7992ed479bb4ec48。
+- 唯一允许新建的交付文件：artifacts/dsh-adaptation/diagnosis.txt；父目录经确认后创建。
+- 遵守 AGENTS.md：真实诊断、双脑边界、默认 workspace-write、原生四档权限、密钥留 PC、不改角色素材/人格规范。命令按本任务工具环境使用 Git Bash。
+- 环境卡声明 Node v24.22.1；本次 Git Bash 实测 Node v24.14.0、npm 11.9.0、Python 3.11.4；两者不混写。
+- 实际执行 DSH 的桌面 EXE：E:\AI\dsh-harness\DeepSeek Harness.exe；嵌入 Node v24.21.0、Electron 44.7.0。
+- DSH ASAR：E:\AI\dsh-harness\resources\app.asar；公开内容只读解析，没有解包落盘。
+- 插件公开包：C:\Users\JonahWu\.dsh\profiles\desktop\node_modules\@eddyskywalker\dsh-chatgpt-subscription。
+
+## 3. 用户工作流与可实施需求
+
+### 3.1 角色对话与独立执行配置
+
+用户选择标准 DeepSeek/OpenAI-compatible API 或本地兼容端点完成角色对话；没有桌面 DSH、没有订阅插件或订阅账号时，标准角色对话链路仍可用。Agent 执行无论选择标准 API、本地模型或第三方订阅，都依赖兼容桌面 DSH rc.5 的原生 SDK agent/tools 回路；独立执行是单独配置 provider/model/endpoint/key，不是独立执行引擎。
+
+设置和说明明确区分“必需的桌面 DSH 执行运行时”与“所选执行模型连接来源”，不新增 runtime 来源选择器。共用/独立两种配置都必须正确传入桌面 SDK。缺少/不兼容 DSH 时执行应在运行时就绪阶段失败，提示安装或选择兼容桌面 DSH，不得引导用户重填 API key，也不得偷偷切到 HTTP-only 或新引擎。撤销此前无桌面 API/本地 agent 执行要求。
+
+### 3.2 共用模型
+
+勾选共用后，有效执行绑定取角色连接配置，包括来源、provider、model、endpoint、凭据引用及已明确支持的可选参数；角色会话、执行会话及驱动仍隔离。取消共用后恢复独立执行配置，不能把角色 key 意外遗留到其他 provider。当前回合完成后生效，避免中途换驱动；有效绑定须在 UI 可见。
+
+对话可用不保证执行可用。无工具模型仍可对话；执行需要所选模型/协议实际支持工具调用和 agent 回合。未知能力显示未知；明确不支持或原生运行时拒绝时给出原因，不靠模型名称猜测，不静默换模型/线路。
+
+### 3.3 桌面复用与 29 条线路
+
+桌面 DSH 是 Agent 执行的必需运行时，保留自动探测/显式路径选择；订阅连接复用其 provider 配置、原生认证、线路代理、账号池和权限体系，应用 session/storage 保持独立。标准 API、本地模型及第三方订阅只是模型连接来源；选择 API 或共用模型不表示绕过 DSH。
+
+29 条 provider 应从所选版本的 DSH/plugin 原生目录与实际注册状态构成目录；不可仅靠静态 Codex 检查或有模型条目的扁平列表。原生无统一可配置目录时，可从版本化插件元数据补齐预期项并标注来源，但不复制认证实现。
+
+需要区分：目录存在、adapter 已注册、已启用、账号/配置是否可用、模型目录是否加载、stream/tools 能力、SDK agent 验证状态。账号状态无安全公开接口时显示未知，不读取/导出认证库推断。单线路超时/错误不应抹掉其他线路；错误原文经凭据脱敏后可查。
+
+订阅配置入口仍交给原生 DSH；不绕过官方 harness 限制，不扩大工具权限。插件的 Ollama Cloud 线路与标准 API 的本地 Ollama 端点必须分开表述。
+
+### 3.4 失败与边界
+
+- 运行时未安装/不兼容、provider 未注册、未配置/未启用、认证失败、模型不存在、工具不支持、限流/网络故障分别呈现，不统一伪装成“未连通”。
+- stdout EOF 需关联阶段、退出码与安全诊断；任何修复不得吞掉原生拒审、工具失败或审查失败。
+- 本地服务离线、无 tools、缺 stream、返回不兼容协议都是真实失败；不能因为是 localhost 就假定所有能力存在。
+- 不自动更改 URL、模型 ID 或推理参数以掩盖失败；用户当前 DeepSeek root URL 与 deepseek-flash 有官方文档依据。
+- 不增设与 DSH 重复的工具审批层；read-only/workspace-write/danger-full-access/auto 语义保持原生，默认 workspace-write。
+
+### 3.5 现有支撑/缺口矩阵
+
+| 场景 | 已有代码支撑 | 缺口/验收边界 |
+| --- | --- | --- |
+| 标准 API 角色对话 | connections_http.py、OpenAICompatibleDialogueModel 直接 HTTP | 当前真实 DeepSeek 调用未重测；对话成功不推出 tools 成功 |
+| 本地兼容模型角色对话 | 可配 endpoint；Ollama 默认 127.0.0.1:11434/v1 | 需真实本地服务验证响应格式/stream，非任意本地协议全支持 |
+| 共用角色配置执行 | settings.binding + execution_launch + phainon-standard-api overlay | 保留桌面 DSH 依赖；需核对有效连接传入 rc.5 并完成真实 SDK tool 回合 |
+| 独立标准 API 执行配置 | 独立 execution binding + llm-pi-ai overlay | 保留同一桌面运行时；需核对独立 endpoint/model/凭据引用与能力 |
+| 独立本地模型执行配置 | loopback 无 key 时使用适配器所需 dummy key | 保留桌面 SDK，需真实工具模型；不能把 dummy key 泛化到远程端点 |
+| 桌面 DSH 必需运行时 | EXE 探测、ASAR、独立 profile、共享 DSH_HOME | rc.3 锁直接阻断 rc.5；有效配置和原生 resolver 需契约验证 |
+| 缺少桌面 DSH | launcher 检查 EXE/ASAR/desktop profile | 明确阻止 Agent 执行，提示运行时依赖而非 API key 错误；无桌面执行已撤销 |
+| 插件 29 provider | 动态 listProviders/listModels、任意 provider 字符串 | 只强查 Codex，空目录被丢弃、能力丢失、单项失败拖全表 |
+| 工具权限/审批 | DshSdkDriver、原生四档、自定义 control/replay | rc.5 内部方法与会话事件需回归；不能通过提高权限修复 |
+| 连接检测 | 对话文字探测；EXE 路径探测 | found 不等于兼容；执行检测不是 agent/tools 检测 |
+
+## 4. 根因、调用链与代码证据
+
+### 4.1 已确认的直接根因
+
+- runtimes/dsh/manifest.json:6-15：六个核心包锁 rc.3；插件仅最低 0.80.4。
+- runtimes/dsh/desktop-sdk.mjs:30-53：checkVersion 核心包 actual !== wanted 即抛错；检查发生在 profile 初始化、provider 注册和 SDK JSON-RPC 之前。
+- src/phainon_agent/drivers/execution/dsh_rpc.py:201-221：stdout EOF 后等待 exit/stderr，抛 DshProcessError；该中文报错是包装症状，不是具体上游原因。
+- src/phainon_agent/backend/sidecar.py:315-319：向上提供 message、returncode 和安全 stderr。
+
+隔离复现输出：
+  bridge_returncode 1
+  stdout_bytes 0
+  PHAINON_DSH_DIAGNOSTIC {"phase":"version-check","code":"version-mismatch","package":"@deepseek-ai/dsh","expected":"0.2.2-rc.3","actual":"0.2.2-rc.5"}
+  unexpected-state-created False False
+
+结论：与截图中的 expected/actual 完全一致的启动门禁已在当前基线复现。未在真实用户会话重放整条任务，不能声称修正门禁后所有后续问题均已排除。
+
+### 4.2 为什么对话正常但执行失败
+
+- backend/settings.py:85-101：binding('execution') 在 share_dialogue=true 时返回 dialogue；execution_key 仍包含 dsh_exe 与有效 profile。
+- backend/connections.py:116-140：标准角色绑定走 standard_dialogue；执行始终由 execution_launch/execution_driver 创建。
+- backend/connections_dsh.py:17-48：selection 将标准执行映射到 phainon-standard-api；_overlay 提供 llm-pi-ai 的 api/baseURL/models/apiKeyEnv。
+- 同文件:59-81、89-96：即使标准 API/本地模型，DshLaunch.__call__ 仍先调用 desktop_sdk_launch，然后附加 overlay；execution_driver 返回 DshSdkDriver。
+- runtimes/dsh/__init__.py:80-104：要求实际 EXE、app.asar、DSH_HOME 下 desktop/package.json；只有 desktop_reuse 启动路径。
+- core/orchestrator.py:281-303、383-392：先 _open/open_session 再真正发 delegation.dispatched；角色表达 delegation 不等于 SDK 初始化或工具执行已经开始。
+
+共用语义没有被“回退桌面默认模型”取代的静态证据；本次发生在模型解析之前。不得将 root URL、deepseek-flash、密钥、文件 ACL 或 PPT 能力当作已确认根因。继续依赖桌面 DSH 现在是已确认需求，不是待修缺陷；要修的是与 rc.5 不一致的门禁及后续真实执行适配。
+
+设置选择/文案定点核对（第二次增量）：
+- desktop/src/windows/main/connections.tsx:58-59、75-81：共用仅隐藏独立执行编辑组；保存仍同时传 dialogue/execution/share_dialogue/dsh_exe，独立配置不会因为勾选而被删除。
+- 同文件:90-94：执行检测在共用时传 dialogue 的 profile；:127-128、140-144 在共用开关尚未保存时禁用执行检测/模型读取。backend/connections.py:76-88 按已保存 share_dialogue 选择 binding；两者有配套防止草稿/保存态错选，不应将原故障认定为复选框失效。
+- backend/settings.py:96-101 明确有效 execution binding；:103-126 仅在来源一致时保留旧凭据。连接传入 selection/_overlay/DshLaunch 的链路见上，已做无密钥内存合同验证，真实 SDK 接收仍待联调。
+- connections.tsx:8、143-156：标准 API 区只说“通过提供方的标准 API 或本机 Ollama 连接”，共用提示只说“编程仍由古代机械执行”，“本机 DSH”区域却位于订阅栏。这容易让用户误以为 DSH 仅供订阅使用；是说明不足，不是绕开 SDK 的代码证据。
+- 同文件:94、127、144 与 backend/connections.py:101-114：UI 将文字测试显示为执行“连接通过”，但未验证工具回合。应补“所有 Agent 执行均依赖桌面 DSH，共用仅复用模型连接配置”，把 DSH 依赖状态设为所有执行配置可见的公共信息，并区分文字/SDK/工具检测。
+
+### 4.3 路径与检测缺陷（独立于版本门禁）
+
+- desktop-sdk.mjs:51-53、78-96、116-124：无条件要求订阅插件、插入插件并要求 codex-chatgpt 注册。保持桌面 DSH 依赖，核验所选 adapter/model 才是正确健康判据；不能以 Codex 注册代表标准 API 或其余28条线路可用，依赖缺失也不能错报 API key 错误。
+- desktop-sdk.mjs:73-77：providerIds 是配置插件行 ID 集合，不是限制 29 个 provider 的白名单；过滤 !patch.insert 可能漏掉有效的 insert 配置，需要有针对性的配置合同测试。
+- desktop-sdk.mjs:138-141：Promise.all 将单个 provider.listModels 失败升级为全局失败；模型属性只剩 id。
+- drivers/execution/dsh_rpc.py:249-289、core/execution.py:64-78、backend/library.py:39-41、259-261：扁平 provider/model 结构丢掉空 provider、配置与模型能力；DriverCapabilities 是驱动级能力，不是所选模型可执行工具的保证。
+- backend/connections.py:66-74：probe_dsh 只组装启动参数，不执行版本/协议握手；found=true 只能说明路径条件满足。
+- backend/connections.py:101-114、190-197 与 runtimes/dsh/dialogue-bridge.mjs:11-54：执行检测也调用 _test_reply / llm.stream，tools=[]；文字 OK 不能代表 session 初始化、工具调用、工具结果回传、权限审批都成功。
+- drivers/execution/dsh_sdk.py:73-79：默认 model 仍是 deepseek-official/deepseek-official；rc.5 base 默认模型是 deepseek-flash。应核验显式默认选择，不据此断言旧 alias 一定失效。
+- dsh_sdk.py:104-110、121-154：probe_capabilities 仅在模型列表后返回驱动布尔能力；_connect 当前校验 serverInfo.name，未校验 manifest 中 version。
+- scripts/prepare-dsh-bundle.ps1:6-39、pyproject.toml:60、system-architecture.md:105-110：实际仅打包五个 bridge 文件并校验 hash；内置 DSH runtime 尚未实现。此为现状说明，不再列为本轮缺口；不实施架构文档中的 bundled 远期方案。
+
+## 5. rc.5 兼容核验与不应误判的事项
+
+以下 ASAR 行号均指本机 rc.5 内嵌公开 .js/.yml 文件，不是仓库文件；未读取用户配置。
+
+- dsh-base/cordis.patch.yml:90-94 默认 deepseek-official/deepseek-flash；:128-136 仍有 llm-pi-ai；:243-276 原生权限；:549-553 仍有 DeepSeek provider 插件。不能误称 rc.5 删除了标准 API 适配器。
+- dsh-llm-pi-ai/lib/index.js:1058-1094、1128-1180 接受 providers、api/baseURL/models/apiKeyEnv；:1165-1166 提供默认 context/maxTokens，因此项目只传 models:[{id}] 不能被认定为必然启动失败。
+- 同文件:594-616 自定义模型未声明 reasoningEfforts 时有保守默认；不能用模型名猜出“最高思考”参数。:3090-3096 通过原生 credentials/launch environment 解析 apiKeyEnv；:3154 registerAdapter。
+- dsh-base patch 注释明确 config 替换整行而非深合并。connections_dsh._overlay 当前只声明自有 providers；需确认不会意外遮蔽同一 llm-pi-ai 的桌面 routes，不能盲目拷贝凭据做 merge。
+- dsh-sdk-jsonrpc-server/lib/index.js:461-491：initialize 先验证 adapter，再 resolveCallConfig(provider/model/可选参数)，返回 serverInfo deepseek-harness-sdk-runtime / 0.0.1；:715 起保留请求分发。版本门禁之后仍须验证模型解析与 SDK 协议，不以 serverInfo 名称等同完全兼容。
+- dsh-llm/lib/index.js:2014 listProviders 返回已注册项；:2070-2071 提供 listConfigurableProviders；:2192、2232 起校验模型元数据。优先复用这些目录而非维护认证副本。
+- dsh-agent/lib/index.js:486 turnBoundaryOf、dsh-session/lib/index.js:1341 appendPluginRecord、dsh-llm/lib/index.js:60/102 消息构造函数仍存在；仅符号存在不足以证明 control/replay 行为兼容。
+- 项目 plugins/phainon-sdk-control/index.mjs:32-55、59-92、126-176 使用原生事件、turnBoundary、权限查询和自定义 steer/cancel；tool-replay.mjs:33-85 使用 tools.guard、agent/pre-step、session.flush 等。必须保留原生拒绝并做 rc.5 会话/工具回归。
+
+模块解析风险的限定结论：
+- 用 createRequire 从插件公开入口进行普通 Node 解析（没有导入/激活插件）时，dsh-llm/tools/web/settings/timeout 的 package.json 指向全局 CLI 中的 0.1.2-rc.1；schemastery 为 3.18.2。这是可复现的普通解析风险，不是实际 profile 启动已使用旧 peers 的证明。
+- rc.5 dsh/lib/profile-boot-QhDEDXsF.js:237-247、283、313-317 在 runProfile 内调用 createRuntimeResolution，并挂载 PluginPackages。
+- dsh-app-boot/lib/index.js:1550-1582 构造 installation/profile 解析表，:2096-2135 识别 profile 路径，:4247-4262 安装运行时拦截。因此官方 resolver 可能已纠正普通解析结果，不能把前一条提升为第二个已确认根因。
+- 项目 desktop-sdk.mjs:78-87 另有仅针对插件入口 schemastery 的 hook；实施时应在隔离 profile 中核验实际导入身份、服务实例与选定 rc.5 安装一致，优先依赖官方 resolver。不得借此升级全局 DSH 或任意扩大 import hook。
+
+## 6. 版本目标与来源
+
+| 对象 | 查询/本机证据 | 采用结论 |
+| --- | --- | --- |
+| @deepseek-ai/dsh | npm 查询时 latest=next=0.2.2-rc.5；alpha=0.2.3-alpha.4；rc.5 发布于 2026-11-18T13:17:23.604Z | 采用用户确认且当前可核验的 rc.5，不擅自追 alpha |
+| DSH 六个锁定包 | 本机 ASAR 中 dsh/base/sdk-app/sdk-jsonrpc-server/sdk-protocol/auto-review 均 rc.5 | 整组锁定并验证 rc.5，不能只改主包或放宽为任意更高版本 |
+| SDK npm 标签 | sdk-protocol latest=0.0.1-rc.1；sdk-jsonrpc-server latest=0.0.1-rc.5；二者 next=0.2.2-rc.5 | 仅说明不能用逐包 latest 推断兼容；本轮直接校验桌面内嵌 rc.5 包组，不新增独立 runtime 安装 |
+| 插件 1.8.0 | 本机 package.json 与 npm 一致；发布于 2026-12-04T02:25:06.283Z | 保持用户指定 1.8.0 验证基线；查询时插件 latest=1.30.0，不擅自替换 |
+| 插件兼容声明 | engines.dsh >=0.2.1-alpha.5 <0.2.4-0；相关 peer 范围包含 rc.5；Node >=22.19.0 | 与用户已验证原生组合一致，不构成降级理由 |
+| 旧插件 README:60 | 文档仍写 DSH 0.1.2-alpha.5–0.2.2-rc.3 | 文档滞后；不再作为当前任务阻塞 |
+| 运行环境/许可 | DSH rc.5 Node >=24.9.0、MIT；插件 MIT | 当前桌面嵌入 Node 满足要求；本轮不新增完整 DSH runtime 分发 |
+
+公开完整性证据：DSH rc.5 npm shasum=b540ae0577939a34c43fdc6bf44f034b2de040e5；插件 1.8.0 shasum=cf7c4498211773c98bfaa7a51a5035e71d56ea80。此为 npm 元数据，不表示本次已下载并逐字节验证 tarball。
+
+来源：
+- https://registry.npmjs.org/@deepseek-ai%2fdsh
+- https://registry.npmjs.org/@deepseek-ai%2fdsh-sdk-protocol
+- https://registry.npmjs.org/@deepseek-ai%2fdsh-sdk-jsonrpc-server
+- https://registry.npmjs.org/@eddyskywalker%2fdsh-chatgpt-subscription
+- 本机上述 ASAR 中各 package.json；本机插件 package.json、README.md:13-60 与 lib/index.js。
+- https://api-docs.deepseek.com/ ：本次读取支持 root base URL https://api.deepseek.com、deepseek-flash、/chat/completions 和 stream；页面当前模型映射为 DeepSeek-V4.1-Flash-1017。文档示例的 thinking/reasoning_effort 不代表本项目已发送，也不代表账号已测试。
+
+## 7. 插件 1.8.0 的 29 provider 核对表
+
+表内“stream 行”指插件公开 lib/index.js 中流式 adapter 实现位置，只证明源码具备入口。所有行的本项目真实账号调用状态均为“未测”；不把目录或用户的整体原生可用确认写成逐线路验收通过。
+M＝tools/agent 需按所选模型、协议、元数据及真实 SDK 工具回合确认；stream 入口存在不等于账号已启用或能连通。权限始终由原生运行时裁决。
+
+| # | Provider ID | 原生登录/配置来源（README:19-47） | stream 行 | tools/agent 限定 |
+| --- | --- | --- | --- | --- |
+| 1 | codex-chatgpt | 浏览器/设备码；导入 Codex CLI、CPA、sub2api 文件 | 2102 | M；本项目只强查此 ID 不代表覆盖其他线路 |
+| 2 | claude-subscription | 浏览器授权/导入 Claude Code | 85415 | M；第三方订阅条款边界 |
+| 3 | claude-api | API Key | 144234 | M |
+| 4 | chatgpt-api | API Key/自定义 Base URL | 145951 | M；原生 Responses 能力不应被 Chat 假设抹平 |
+| 5 | kimi-code | 设备码/API Key | 66021 | M |
+| 6 | minimax-code | 设备码/复用桌面登录 | 73415 | M |
+| 7 | glm-coding-plan | 浏览器授权/导入 ZCode | 92675 | M |
+| 8 | step-code | 浏览器/API Key/导入 StepCode | 97276 | M |
+| 9 | command-code | 浏览器/API Key | 23028 | M |
+| 10 | cline-pass | 设备码/API Key | 101376 | M |
+| 11 | qoder | 浏览器/PAT/导入 Qoder CLI | 108219 | M；第三方订阅条款边界 |
+| 12 | opendesign | 浏览器/API Key | 113631 | M |
+| 13 | workbuddy-subscription | 浏览器/复用桌面登录 | 134473 | M；第三方订阅条款边界 |
+| 14 | qianwen-token-plan | API Key | 138225 | M |
+| 15 | relayone | MOSBRIDGE API Key | 139870 | M；显示名与 ID 应同时可查 |
+| 16 | sub2api | 自托管地址/API Key、多账号池 | 39332 | M；Responses/Messages/Gemini/Chat 按原生协议处理 |
+| 17 | ollama | Ollama Cloud API Key | 25729 | M；不等同本地 Ollama 的 standard_api 端点 |
+| 18 | antigravity-acp | 本机官方 agy 登录态 | 28922 | 官方 ACP 特殊边界，见下 |
+| 19 | aws-quick | 本机 Quick Desktop 登录态 | 33059 | M；第三方订阅条款边界 |
+| 20 | opencode-go | OpenCode Console API Key | 37283 | M |
+| 21 | copilot | GitHub 设备码 OAuth | 41480 | M |
+| 22 | volcengine-ark | 套餐 Key；额度可选 AccessKey | 45736 | M；额度凭据非必然推理前置 |
+| 23 | qianfan-token-plan | 个人/企业套餐 Key | 47341 | M |
+| 24 | longcat | API Key | 48673 | M |
+| 25 | xiaomi-mimo | Token Plan Key/区域站点 | 50098 | M；继承原生区域选择 |
+| 26 | tencent-tokenhub | 套餐 Key；额度可选 SecretId/SecretKey | 53962 | M；不为目录查询索取额度密钥 |
+| 27 | alibaba-token-plan | 套餐 Key；额度可选 AccessKey | 55641 | M |
+| 28 | opencode-zen | 免费模型可免 Key；付费模型用 Key | 57832 | M；不能强制所有模型先配置 key |
+| 29 | grok | 订阅 OAuth/导入 Grok Build/xAI API Key | 52077 | M；图片/视频能力不等于编程工具能力 |
+
+注册与能力证据补充：
+- 插件 lib/index.js:8972-8998 的 claimProviderRoute 有注册冲突状态；注册失败/冲突必须可见，不能仅凭源码列名就标记已注册。
+- 主要注册在 :147287-147859；Codex 在 :148527 直接 registerAdapter；Cline/OpenDesign 分别在 :103841/:114933。:6772 起的代理 provider 常量只有 28 项、没有 aws-quick，不能拿它冒充完整 29 项目录。
+- 插件部分模型目录明确 supportsTools=false，并在请求中省略 tools；不能给全部 provider 一个“支持 agent=true”。工具能力应保留 supported/unsupported/unknown 及证据来源，真实验证状态另列。
+- :146809-146816 声明 webServer/llm/attachments/tools/settings/loader 依赖；:146817 后 apply 会 hydrate 账号池、清扫状态；:9859-9938 偏好处理可能迁移代理。故本阶段未启动 apply，避免用户状态写入。
+- 项目 profile 保留回环临时端口 host-webserver，并关闭 syncAgentPresets；这不是完整桌面 UI，也不意味着启动插件完全无副作用。
+- Antigravity :27990-28028 区分认证/官方二进制缺失、上游阻断、方法不支持、ACP_NATIVE_TOOLS_UNSUPPORTED、ACP_UNSUPPORTED_OPTION 和 interrupted。官方 agent 工具越过 DSH 权限边界时原生会取消；不得屏蔽此拒绝或自动重跑可能已执行的工具。
+- Antigravity :31810-31854 另有可选 subagent backend，agentOptions=true，agentPreset/outputSchema/depthLimit=false，inheritsParentContext=false；这与“作为主模型 stream”不是同一个能力承诺。
+- 当前 UI 将 antigravity-acp 归入非公开风险桶；插件 README:49 明确为 Google 官方 ACP。应纠正分类并保留官方 harness/条款限制，不能将其余第三方订阅都宣传为官方授权 API。
+
+## 8. 建议改动位置与策略（交给工程师，不在本阶段实施）
+
+| 文件/函数 | 具体策略与预期结果 |
+| --- | --- |
+| runtimes/dsh/manifest.json；desktop-sdk.mjs checkVersion | 六包改为经过契约验证的 rc.5 组合；记录插件 1.8.0 基线，别以“最低 0.80.4”代表 1.8.0 的29项覆盖，也别用无上界兼容声明取代测试 |
+| runtimes/dsh/__init__.py desktop_sdk_launch；backend/connections_dsh.py DshLaunch/execution_launch | 保留桌面 SDK 启动路径；完善 EXE/ASAR/profile 缺失与版本不兼容的运行时提示；共用和独立连接都传入所选桌面 rc.5，不新增引擎或绕过 DSH |
+| desktop-sdk.mjs profile 初始化/配置合成 | 保留桌面架构，利用原生有效 profile/配置解析，覆盖 insert/覆盖行/表达式与代理/账号池；按所选连接核验 adapter/model，不以强查 Codex 替代；不复制整个用户 profile 或认证系统 |
+| desktop-sdk.mjs resolver 与 models 模式 | 核验官方模块解析身份；provider 枚举逐项隔离错误，保留空目录项和结构化元数据；显示当前实际注册而非猜测 |
+| backend/connections_dsh.py selection/_overlay | 保留显式 endpoint/model；确认标准协议映射及 llm-pi-ai 配置替换边界；凭据只走安全引用/env，不写入 YAML、参数或诊断；未知能力不伪造 |
+| backend/settings.py binding/execution_key/merged | 保留已正确的共用逻辑与现有 dsh_exe 配置；回归勾选/取消共用、保存前检测禁用、独立配置保留、凭据隔离、回合后生效；不新增 runtime 来源字段或迁移 |
+| backend/connections.py probe_dsh/test_connection/drivers | 将路径探测、版本/协议就绪、文字连通、真实工具回合分级；返回结构化阶段结果；工具检测只在用户触发且限定只读任务时执行 |
+| drivers/execution/dsh_sdk.py _connect/probe_capabilities/open_session；dsh_rpc.py | 校验选定版本的握手和实际 adapter/model；区分驱动能力与模型能力；保留退出码、stderr 和事件；检查默认模型别名，不靠降权限/加权限绕过失败 |
+| runtimes/dsh/plugins/phainon-sdk-control/index.mjs、tool-replay.mjs | rc.5 initialize/session/resume/permission/steer/cancel/工具事件回归；保持拒审、expectedTurn 及 replay 边界，不另做认证或权限系统 |
+| drivers/execution/dsh_diagnostics.py；drivers/dialogue/dsh_bridge.py | 补充版本/profile/provider/model/tool/对话桥阶段的安全诊断白名单；不输出 key/token/账号池正文；错误不能被“成功”覆盖 |
+| core/execution.py ProviderModelInfo；backend/library.py DshModel/list_dsh_models；desktop/src/shared/protocol.ts | 扩展目录/模型/能力/配置状态契约，缺信息时 unknown；保留现有调用兼容或显式迁移，不再让空 provider 消失 |
+| desktop/src/windows/main/connections.tsx；Settings.tsx | 见下节 brief；沿用设置中心，明确全部 Agent 执行依赖桌面 DSH，显示有效连接、DSH 版本/就绪状态及逐项结果；不新增引擎选择器或29套认证页 |
+| scripts/prepare-dsh-bundle.ps1；现有 bridge 打包链 | bridge 变更同步 manifest SHA256 并验证现有打包；不新增 DSH 二进制/npm runtime 打包或下载机制，不因本轮引入新执行引擎依赖 |
+| runtimes/dsh/README.md；docs/architecture/system-architecture.md | 实施时同步 rc.5/1.8.0、桌面必需依赖/模型来源边界和验证范围，替换陈旧“15条线路”表述；不推进 bundled 方案 |
+| tests/unit/test_connections_settings.py、test_dsh_sdk_diagnostics.py、test_dialogue_drivers.py；隔离集成测试 | 增补共用/独立配置传递矩阵、29项目录/空项/单项失败、能力未知、SDK handshake/工具/权限、hash，以及缺少 DSH 的准确运行时失败提示 |
+
+## 9. 前端交互方向 brief（已按 frontend-design-direction 技能梳理）
+
+依据：docs/design/easel-letters-main-window.md:270-278；现有 Settings.tsx:22-67、connections.tsx:83-200；沿用印象派画架信笺设置中心与双列连接组，不另起新页面或通用 SaaS 风格改版。
+
+- 主操作：用户配角色来源 → 选择共用或独立执行配置 → 保存共用选择 → 看到有效执行连接和必需的桌面 DSH 状态 → 主动分级检测。沿用未保存共用开关时禁用执行检测的约束；订阅授权继续打开原生设置。
+- 结果摘要：以脱敏摘要展示“角色：来源/provider/model”“执行：共用或独立/provider/model”“执行运行时：桌面 DSH/路径/版本/就绪状态”。不新增引擎选择器；DSH 状态作为所有执行配置的公共信息，不仅放在订阅栏暗示仅订阅依赖它。
+- 已确认文案方向：“编程执行始终通过本机桌面 DSH；标准 API/本地模型仅提供模型连接。共用角色对话模型仅复用连接配置，编程仍由古代机械执行。”缺失提示明确“未找到兼容桌面 DSH，暂不能执行任务”，不得误报 API key 无效。
+- 可见状态：未安装、不兼容、就绪、未配置、未启用、能力未知/不支持、检测中、成功、失败；未验证不显示绿色成功；一条线路失败不清空全部候选。
+- 检测反馈：文字连通、SDK 就绪、工具回合各自有结果/时间/错误；在按钮旁说明真实调用可能消耗额度，工具检测仅请求受原生权限限制的只读动作。不把“回复 OK”叫“执行可用”。
+- 共用时独立配置保留但明确不生效；取消共用恢复；保存提示当前回合结束后生效。未配置桌面不遮挡可用的标准对话设置。
+- Provider 目录显示登录/配置入口、模型列表和能力原因，不显示凭据；高级自定义 ID 可保留并标注尚未验证，不靠静态推荐列表阻止29条线路。
+- 无障碍：保留字段 label、Esc 关闭、键盘焦点顺序和现有 status/alert；失败不仅靠颜色；刷新目录不抢焦点，长错误可展开且仍脱敏。
+- 方向已定：保留桌面 DSH 依赖和现有连接数据结构，不再要求 runtime 默认选择/迁移决策；界面布局可沿用现状并补公共依赖说明，不为修复本次问题做新页面或引擎切换。
+
+## 10. 分阶段交付建议
+
+P1：最小可用修复——兼容桌面 DSH rc.5 下恢复 API/本地模型的 Agent 执行。
+- 范围：整组版本契约、共用/独立连接传递、SDK 初始化与真实只读工具回合、执行检测口径、设置依赖说明和缺少 DSH 的准确失败提示；保留现有桌面架构。
+- 依赖：用户已验证的 rc.5/1.8.0 安装；获准用于联调的隔离工作区、已配置标准 API与本地工具模型。无需重复确认原生组合兼容性。
+- 可观察结果：共用及独立配置在 rc.5 中选择正确 provider/model/endpoint/凭据引用并完成委派→工具→结果；缺少 DSH 时明确提示运行时依赖，不归咎 API key。
+- 阻塞/限制：真实调用需要后续联调授权；无桌面 Agent 执行不在范围内，不是待补验收项。
+
+P2：29线路发现/调用适配与发行验证（取代已撤销的独立运行时阶段）。
+- 范围：基于桌面 DSH/插件原生注册表与有效配置完成全部29个 ID 的目录和调用路由适配；保留空项、单项失败、模型能力及未知状态；回归原生权限/取消/恢复和现有 bridge 打包。
+- 依赖：P1 的 rc.5 契约；1.8.0 公开目录与原生 API；隔离配置 fixture 和后续获准的账号调用范围，不复制认证或全量用户配置。
+- 可观察结果：29项可发现或给明确未注册原因；配置/adapter/model 选择一致，单条错误隔离；有账号的代表模型通过真实 stream/tools/agent，未配置或未支持的给出准确状态。
+- 未决：各线路真实账号可得性；不影响目录/调用合同测试，但没有账号不能声明该线路真实连通。
+
+后续可滚动扩展真实账号矩阵：逐 provider/model 记录运行时、结果和时间，完善限流/恢复/ACP 特殊限制；不以静态覆盖代替29条真实调用。本轮没有新的执行引擎、内置 runtime 分发或去 DSH 化阶段。
+
+## 11. 有限编号验收清单（实施后执行，不是本阶段已通过）
+
+AC-01 版本：目标整组 rc.5 + 插件1.8.0 进入本项目 profile 和 SDK 握手；不匹配/缺包显示具体 expected/actual/package/阶段，不能只报 EOF；不改全局安装。
+AC-02 独立对话：无桌面/插件时，标准 API及本地兼容端点可以角色流式对话；模型/服务不可用有真实错误，工具/助手内容不冒充角色话语。
+AC-03 共用执行（修订）：存在兼容桌面 DSH rc.5 时，共用标准 API或本地工具模型的连接配置准确传入 SDK；至少覆盖用户 DeepSeek root URL + deepseek-flash 场景及本地代表模型，真实委派完成 agent→受限只读工具→工具结果→最终结果。共用不绕过 DSH、不静默换线路。
+AC-04 独立执行配置（修订）：同一兼容桌面 DSH rc.5 下，取消共用后使用单独标准 API或本地工具模型的 provider/model/endpoint/凭据引用；完成真实工具回合。开/关共用保留独立配置、凭据不串线、回合中不突变、未保存开关不误测旧绑定；“共用/独立×标准API/本地”四组合都有合同和获准实机证据。
+AC-05 运行时缺失（替换原无桌面执行要求）：缺少桌面 DSH、EXE/ASAR/profile 不完整或版本不兼容时，Agent 执行在运行时阶段明确失败并提示安装/选择兼容 DSH及实际原因；不误报 API key 错误、不发起替代执行引擎、不伪造成功；标准 HTTP 角色对话不因此被整体阻断。
+AC-06 桌面运行时（修订）：所有 Agent 执行继续使用桌面 DSH；订阅连接继承所选有效 provider 配置/代理/账号池，API/本地 overlay 正确进入该运行时；app session/storage 隔离，桌面配置与认证不被应用重写；验证 insert 配置与官方模块解析，不加载错版服务实例。
+AC-07 目录：1.8.0 的29个 ID 均被发现或明确标注未注册原因；未配置/未启用/空模型/单项超时分别可见，一条失败不破坏其他条目；元数据来源与错误可追溯。
+AC-08 能力：逐模型 stream/tools/SDK执行验证状态可见；已知无 tools 模型仍可对话但执行明确拒绝，unknown 不冒充支持；Ollama Cloud/本地分清；ACP 原生拒绝不得被绕过。
+AC-09 检测（修订）：桌面路径存在、版本/SDK就绪、文字连通、工具回合分开；仅文字成功时 UI 不宣称工具执行成功；API/本地执行检测也须核验桌面运行时和真实工具回传，缺 DSH 时提示依赖而非密钥错误，不使用合成成功事件。
+AC-10 权限与生命周期：原生四档及默认 workspace-write 保持；批准/拒绝、审查失败、steer/cancel、resume 和进程退出均有真实事件与状态；不以 danger-full-access 修复工作区问题。
+AC-11 安全与交互（修订）：所有执行配置可见“依赖桌面 DSH，共用仅复用连接”的准确说明及状态；不新增引擎切换。日志/错误/YAML/URL/命令参数/报告不泄露 key/token；保存保留原配置，键盘/读屏状态可用；第三方订阅/官方 ACP 说明准确；不声称已传最高思考参数。
+AC-12 验证与发行（修订）：目标单测、隔离集成、前端构建/Rust门禁及现有 bridge hash 通过；安装检查区分已有兼容桌面 DSH与缺失依赖，不要求分发新 runtime；每条实际账号的 provider/model/运行时/结果可追溯，未测明确标记，未经29条真实调用不做“全部连通”结论。
+
+本次受影响验收为 AC-03/04/05/06/09/11/12；其中 AC-05 完全撤销原“无桌面也可执行”，替换为“缺少桌面运行时明确失败”。AC-02 保留的无桌面场景仅指角色 HTTP 对话，不授权或要求无桌面 Agent 执行。
+
+## 12. 本次验证记录与后续命令
+
+已执行：
+- git status --short、git diff --stat、git diff --cached --stat：调查前及报告落盘前均为空。
+- 公开 ASAR/package.json 只读核对、npm registry HTTP 元数据查询；没有安装包或执行包脚本。
+- 隔离原脚本门禁复现：只传 SYSTEMROOT/WINDIR/PATH/TEMP/TMP 等白名单及指定 DSH 环境，DSH_HOME/PROFILE_DIR 指向不存在的诊断子路径；不调用会加载 .env 的 Python launcher。结果为第4节所列 exit=1、stdout=0、version-mismatch，两个状态目录均未创建。
+- 内存合成 ConnectionProfile/ConnectionSettings 验证：share=true 取 dialogue，false 取独立 execution；DeepSeek 与 Ollama 执行均选择 dsh_sdk/phainon-standard-api；DeepSeek endpoint 保持 https://api.deepseek.com，Ollama 为 http://127.0.0.1:11434/v1 且本地 dummy key 条件成立。PASS；没有真实 key、DB 或子进程启动。
+- 命令：python -B -m pytest tests/unit/test_dsh_sdk_diagnostics.py tests/unit/test_dialogue_drivers.py -q -p no:cacheprovider
+  结果：16 passed in 1.16s，exit=0。工具调用因启动等待超过前台30秒后转后台，最终通知和输出已确认；1.16s 是 pytest 报告的测试时间，不是整次工具耗时。
+- 普通 Node peer resolution 只读取公开 package.json，未激活插件；其结论限制见第5节。
+- 第二次增量修订验证：定点复核 connections.tsx 的文案、保存/共用选择/检测参数与 settings.py 的 binding/凭据保留；对报告中无桌面/独立 runtime/引擎迁移表述做一致性核查，剩余相关文字均是撤销说明、禁止新增或仅角色对话边界。git status 仅见 artifacts/，git ls-files --others --exclude-standard -- artifacts 仅列本诊断文本；已暂存/未暂存产品 diff 均为空，git diff --check 无错误。未重跑全量调查或上述16项测试，未修改产品文件、用户配置或权限。
+
+可重复的当前快测命令即上列16项测试。门禁复现仅针对未修改基线；更改版本门禁后不可当作同样无副作用的探针重跑，应换隔离集成环境。
+后续工程验证建议（实施/授权之后，而非本阶段直接运行）：
+  python -m pytest tests/unit/test_connections_settings.py tests/unit/test_dsh_sdk_diagnostics.py tests/unit/test_dialogue_drivers.py -q
+  python -m pytest tests/integration -q
+  python -m pytest tests/unit -q
+  ruff check src tests
+  npm --prefix desktop run build
+  cargo test --manifest-path desktop/src-tauri/Cargo.toml --locked
+
+settings 用例及完整集成应使用隔离用户目录、虚构凭据与受控 fixture，先核对 .env/DPAPI/数据库副作用；不要直接对用户真实配置跑。按仓库预算拆分≤30秒快测；真实 DSH/语音测试依 marker 与授权范围选择。全门禁尚未运行，不宣称构建或实机端到端通过。
+
+真实账号范围：本次为0条账号调用、0次真实模型请求、0个真实工具回合。用户仅确认原生 rc.5/1.8.0 组合可用，没有给出29条逐项账号清单。后续只在用户授权的已配置线路联调；缺账号不阻塞静态目录与缺状态处理验收，但阻塞对应线路的真实连通声明。
+
+## 13. 交给 Team Leader 的剩余未决事项
+
+1. 后续真实执行的测试范围：需批准隔离工作区、可用 provider/model 与允许的只读工具探针，覆盖共用/独立×标准API/本地；写入/命令/拒审测试另按原生权限在隔离目录验证。本阶段没有此授权，不擅自运行。
+2. 29条账号验收范围：推荐先验用户实际已配置的代表线路和协议，再滚动扩展；其余保留 unknown/未测。不得要求用户交出登录态，也不得为补表自动注册/登录账号。
+
+已经决策、不再阻塞：保留桌面 DSH 为 Agent 必需运行时；不设计/实现新独立执行引擎，不新增 runtime 来源配置或迁移，不讨论独立 runtime 发行/离线方式；rc.5 与插件1.8.0在原生 DSH 中可用已由用户确认；旧 README 上限不要求先解决，不建议降级或升级到未请求的插件 latest。
+
+完成边界：本诊断交付后停止。下一阶段由宿主/Team Leader 分派工程实现与验证；本报告不授权安装、修改配置、提升权限、提交或部署。

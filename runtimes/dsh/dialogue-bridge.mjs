@@ -35,11 +35,22 @@ function options({ provider, model, reasoningEffort, messages }) {
 }
 
 export async function serveDialogue(llm) {
+  const registered = new Set(llm.listProviders().map(({ id }) => id));
+  const builtin = new Set(['deepseek-official']);
   const input = createInterface({ input: process.stdin, crlfDelay: Infinity });
   await send({ type: 'ready' });
   for await (const line of input) {
     try {
       const request = JSON.parse(line);
+      const provider = typeof request?.provider === 'string' ? request.provider : '';
+      const model = typeof request?.model === 'string' ? request.model : '';
+      if (!registered.has(provider) && !builtin.has(provider)) {
+        await send({
+          type: 'error', code: 'PROVIDER_UNREGISTERED', provider, model,
+          message: '所选对话线路未在桌面 DSH 注册；请确认订阅插件已安装并在桌面端启用。',
+        });
+        continue;
+      }
       let finish;
       for await (const chunk of llm.stream(options(request))) {
         if (chunk.type === 'text-delta') await send({ type: 'delta', text: chunk.text });

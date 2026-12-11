@@ -2,8 +2,11 @@ from collections.abc import AsyncIterator
 
 import pytest
 
+from phainon_agent.core.execution import ModelSelection
+from phainon_agent.drivers.dialogue.dsh_bridge import DshBridgeDialogueModel, _frame_error
 from phainon_agent.drivers.dialogue.openai_compatible import OpenAICompatibleDialogueModel
 from phainon_agent.drivers.dialogue.structured import parse_controls, spoken_chunks
+from phainon_agent.drivers.execution.dsh_diagnostics import _StderrRing
 
 
 def test_standard_api_requests_json_only_when_requested() -> None:
@@ -87,3 +90,41 @@ async def test_spoken_chunks_yield_before_terminal_and_preserve_transport_failur
     assert await anext(reply) == '到了'
     with pytest.raises(RuntimeError, match='订阅流失败'):
         await anext(reply)
+
+
+def test_unregistered_provider_error_is_visible_and_keeps_http_details() -> None:
+    error = _frame_error({
+        'type': 'error', 'code': 'PROVIDER_UNREGISTERED', 'provider': 'codex-chatgpt',
+        'message': '所选对话线路未在桌面 DSH 注册；请确认订阅插件已安装并在桌面端启用。',
+    })
+    assert '订阅插件' in str(error)
+    assert 'HTTP' not in str(error)
+    assert 'DSH 订阅对话失败：rate-limited（HTTP 429）' in str(
+        _frame_error({'type': 'error', 'code': 'rate-limited', 'status': 429}))
+
+
+class _EofProcess:
+    returncode = 1
+    stdout = None
+
+    def __init__(self) -> None:
+        self.stdout = _EofStdout()
+
+    async def wait(self) -> int:
+        return self.returncode
+
+
+class _EofStdout:
+    async def readline(self) -> bytes:
+        return b''
+
+
+async def test_bridge_eof_reports_exit_code_and_redacted_diagnostic() -> None:
+    model = DshBridgeDialogueModel(ModelSelection('codex-chatgpt', 'gpt-5'))
+    ring = _StderrRing({})
+    for raw in (b'Error: Authorization: Bearer secret', b'PHAINON_DSH_DIAGNOSTIC '
+                b'{"phase":"runtime-boot","code":"boot-failed"}'):
+        ring._record(raw, len(raw))
+    model._ring = ring
+    with pytest.raises(RuntimeError, match=r'退出：1，诊断：phase=runtime-boot'):
+        await model._frame(_EofProcess())

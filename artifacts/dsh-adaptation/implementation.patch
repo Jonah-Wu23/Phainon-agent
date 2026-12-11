@@ -1,0 +1,2998 @@
+diff --git a/desktop/src/shared/protocol.ts b/desktop/src/shared/protocol.ts
+index f7a8b1c..832c691 100644
+--- a/desktop/src/shared/protocol.ts
++++ b/desktop/src/shared/protocol.ts
+@@ -41,7 +41,7 @@ export interface ConnectionProfile extends ModelRoute { channel: ConnectionChann
+ export interface ConnectionSettings { dsh_exe: string; share_dialogue: boolean; dialogue: ConnectionProfile; execution: ConnectionProfile }
+ export type ProfilePatch = Partial<Omit<ConnectionProfile, 'api_key_set'>> & { api_key?: string };
+ export type ConnectionTarget = 'dialogue' | 'execution';
+-type Probe = { target?: ConnectionTarget; channel?: ConnectionChannel; dsh_exe?: string; profile?: ProfilePatch };
++type Probe = { target?: ConnectionTarget; channel?: ConnectionChannel; dsh_exe?: string; profile?: ProfilePatch; tools?: boolean };
+ export type LightPreference = 'timeline' | PhainonTimeline;
+ export interface DesktopPreferences {
+   gallery_dir: string; backdrops: Partial<Record<PhainonTimeline, string>>;
+@@ -80,6 +80,38 @@ export interface StageAssets extends StageRequest {
+ }
+ export interface ConversationRef { conversation_id: string; project_path: string; timeline_id: TimelineId; character_id?: string; character_name?: string }
+ export interface ModelRoute { provider: string; model: string }
++export interface DshModelRoute extends ModelRoute {
++  display_name?: string; name?: string; description?: string; badge?: string;
++  input_modalities?: string[];
++  source?: string; source_version?: string;
++  registered?: boolean; status?: string;
++  tools?: string; error?: string;
++}
++export interface ConnectionCheck { ok: boolean | null; status: string; detail?: string }
++export interface ConnectionChecks {
++  runtime: ConnectionCheck; sdk: ConnectionCheck; route: ConnectionCheck;
++  text: ConnectionCheck; tools: ConnectionCheck;
++}
++export interface ConnectionTestResult extends ModelRoute {
++  ok: boolean; channel?: ConnectionChannel; checks: ConnectionChecks; error?: RpcError;
++}
++export interface DshProbePlugin {
++  available: boolean; version: string | null; minimum: string | null;
++  catalogVersion?: string | null; dshRange?: string | null;
++  compatible: boolean; error: string | null;
++}
++export interface DshProbeWarning {
++  code: 'version-unverified'; package?: string; verified?: string; actual?: string;
++  range?: string; rangeLabel?: string;
++}
++export interface DshProbeResult {
++  found: boolean; path: string; stage: string; ready: boolean;
++  compatibility?: 'verified' | 'unverified' | 'incompatible' | 'unknown';
++  version?: Record<string, string>; verified?: Record<string, string> | null;
++  range?: string | null; rangeLabel?: string | null; warnings?: DshProbeWarning[];
++  plugin?: DshProbePlugin | null;
++  diagnostics?: string[]; error?: RpcError;
++}
+ export interface OpenConversation extends ConversationRef {
+   event_stream_id: string;
+   permission_preset: PermissionPreset;
+@@ -176,9 +208,9 @@ interface Methods extends LibraryMethods {
+   'settings.voice.enroll': [VoiceEnrollmentRequest, { preferences: DesktopPreferences; voice_id: string }];
+   'settings.connections.get': [Record<string, never>, ConnectionSettings];
+   'settings.connections.save': [{ dsh_exe?: string; share_dialogue?: boolean; dialogue?: ProfilePatch; execution?: ProfilePatch }, ConnectionSettings & { effective_after_active_turn: boolean }];
+-  'settings.connections.models': [Probe, ModelRoute[]];
+-  'settings.connections.test': [Probe, ModelRoute & { ok: true }];
+-  'settings.connections.probe': [{ dsh_exe?: string }, { found: boolean; path: string; error?: RpcError }];
++  'settings.connections.models': [Probe, DshModelRoute[]];
++  'settings.connections.test': [Probe, ConnectionTestResult];
++  'settings.connections.probe': [{ dsh_exe?: string }, DshProbeResult];
+   'settings.connections.open_destination': [{ destination: 'download' | 'desktop'; dsh_exe?: string }, { opened: true }];
+   'library.stage.assets': [StageRequest, StageAssets];
+   'library.theme.set': [{ character_id: string; theme: Record<string, string> | null }, StageAssets];
+diff --git a/desktop/src/windows/main/Settings.tsx b/desktop/src/windows/main/Settings.tsx
+index a7ee51c..530a755 100644
+--- a/desktop/src/windows/main/Settings.tsx
++++ b/desktop/src/windows/main/Settings.tsx
+@@ -19,7 +19,7 @@ import './settings.css';
+ const PAGES = {
+   studio: { title: '画室', icon: Palette, lead: '为白厄与导入角色整理服装、音色和表情。' },
+   gallery: { title: '素材', icon: Images, lead: '扫描本地官图库，查看图片能否正常读取。' },
+-  connections: { title: '连接', icon: Cable, lead: '为角色对话和古代机械分别选择模型与连接。' },
++  connections: { title: '连接', icon: Cable, lead: '为角色对话选择模型；所有编程执行与订阅对话依赖本机桌面 DSH。' },
+   voice: { title: '声音', icon: Mic, lead: '调整听写、朗读与录音按键。' },
+   remote: { title: '远程', icon: Smartphone, lead: '查看手机能否连接这台电脑上的白厄。' },
+   stage: { title: '舞台', icon: Film, lead: '调整画架用电、信纸光色和界面动效。' },
+diff --git a/desktop/src/windows/main/connections.tsx b/desktop/src/windows/main/connections.tsx
+index 78d09c0..91dba9a 100644
+--- a/desktop/src/windows/main/connections.tsx
++++ b/desktop/src/windows/main/connections.tsx
+@@ -3,26 +3,63 @@ import { ExternalLink, FolderOpen, RefreshCw } from 'lucide-react';
+ import { useEffect, useId, useState } from 'react';
+ import { createPortal } from 'react-dom';
+ import { errorText, request } from '../../shared/protocol';
+-import type { ConnectionChannel, ConnectionProfile, ConnectionSettings, ConnectionTarget, ModelRoute, ProfilePatch } from '../../shared/protocol';
++import type {
++  ConnectionChannel, ConnectionProfile, ConnectionSettings, ConnectionTarget,
++  ConnectionTestResult, DshModelRoute, DshProbeResult, ProfilePatch,
++} from '../../shared/protocol';
+ 
+ const CHANNELS: Record<ConnectionChannel, string> = { standard_api: '标准 API / 本地模型', dsh_subscription: '第三方订阅适配（DSH）' };
+ const TARGETS: Record<ConnectionTarget, string> = { dialogue: '角色对话', execution: '编程执行' };
+ const PROVIDERS = { deepseek: 'DeepSeek', openai: 'OpenAI', anthropic: 'Anthropic', gemini: 'Gemini', openrouter: 'OpenRouter', ollama: 'Ollama（本地）' };
+ const targets = ['dialogue', 'execution'] as const;
+ type Keys = Partial<Record<ConnectionTarget, string>>;
+-type Models = Partial<Record<ConnectionTarget, ModelRoute[]>>;
++type Models = Partial<Record<ConnectionTarget, DshModelRoute[]>>;
+ type Notice = { text: string; error?: boolean };
+ 
+ // 分类取自订阅插件的供应线路指南，未知线路仅显示本机目录提供的标识。
+-const NONPUBLIC_ROUTES = new Set(['claude-subscription', 'antigravity-acp', 'aws-quick', 'workbuddy-subscription', 'qoder']);
++const NONPUBLIC_ROUTES = new Set(['claude-subscription', 'aws-quick', 'workbuddy-subscription', 'qoder']);
+ const SUBSCRIPTION_ROUTES = new Set(['codex-chatgpt', 'kimi-code', 'minimax-code', 'glm-coding-plan',
+   'step-code', 'command-code', 'cline-pass', 'opendesign', 'qianwen-token-plan']);
+ function routeRisk(provider: string) {
++  if (provider === 'catalog-error') return '可配置线路目录读取失败 · 实际可用线路可能少于公开目录';
++  if (provider === 'antigravity-acp') return 'Google 官方 ACP · 需本机 agy 登录 · 保留原生权限与拒审边界';
++  if (provider === 'ollama') return 'Ollama Cloud 线路；不等同于本机 Ollama，密钥要求以线路为准';
++  if (provider === 'opencode-zen') return '含免费免密钥模型；额度与授权以线路条款为准';
+   if (NONPUBLIC_ROUTES.has(provider)) return '非公开协议 · 服务条款、风控与中断风险';
+   if (SUBSCRIPTION_ROUTES.has(provider)) return '第三方订阅适配 · 需核对服务条款和授权范围';
+   if (provider === 'claude-api') return '标准 Anthropic API 协议 · 服务端以本机配置为准';
+   return '授权类别与风险等级未核验，请在 DSH 中确认';
+ }
++const SOURCE_LABELS: Record<string, string> = {
++  native: '原生已注册', configurable: '原生可配置目录', 'plugin-catalog': '插件公开目录',
++  'standard-api': '标准 API',
++};
++const STATUS_LABELS: Record<string, string> = {
++  ok: '目录正常', empty: '目录为空', error: '目录读取失败', 'not-registered': '未注册',
++};
++function checkSummary(result: ConnectionTestResult) {
++  const checks = Object.entries(result.checks)
++    .filter(([, check]) => check.ok !== null)
++    .map(([name, check]) => `${name}: ${check.status}${check.ok === false ? '（未通过）' : ''}`);
++  if (result.error) return `${result.error.message}；${checks.join(' · ')}`;
++  return `${result.provider} / ${result.model} · ${checks.join(' · ')}`;
++}
++function probeStatus(probe: DshProbeResult) {
++  if (!probe.ready) {
++    return probe.compatibility === 'incompatible'
++      ? '状态：不兼容版本（已在版本检查阶段阻断）'
++      : '状态：' + probe.stage + ' 阶段未就绪';
++  }
++  if (probe.compatibility === 'unverified') return '状态：范围内未验证版本（已放行，尚未经本项目验证）';
++  if (probe.compatibility === 'incompatible') return '状态：不兼容版本（已阻断）';
++  if (probe.compatibility === 'unknown') return '状态：版本兼容性未确认';
++  return '状态：已验证版本';
++}
++function versionList(version: Record<string, string>) {
++  return Object.entries(version)
++    .map(([name, value]) => name.replace('@deepseek-ai/', '') + ' ' + value)
++    .join(' · ');
++}
+ 
+ export function ConnectionSettingsPanel({ onSaved, footer }: { onSaved: () => void; footer: HTMLDivElement | null }) {
+   const formId = useId();
+@@ -30,8 +67,8 @@ export function ConnectionSettingsPanel({ onSaved, footer }: { onSaved: () => vo
+   const [draft, setDraft] = useState<ConnectionSettings>();
+   const [keys, setKeys] = useState<Keys>({});
+   const [models, setModels] = useState<Models>({});
+-  const [directory, setDirectory] = useState<ModelRoute[]>();
+-  const [detected, setDetected] = useState<string>();
++  const [directory, setDirectory] = useState<DshModelRoute[]>();
++  const [probe, setProbe] = useState<DshProbeResult>();
+   const [pending, setPending] = useState('');
+   const busy = !!pending;
+   const [notice, setNotice] = useState<Notice>();
+@@ -67,7 +104,7 @@ export function ConnectionSettingsPanel({ onSaved, footer }: { onSaved: () => vo
+     if (old?.channel === channel) setDraft({ ...settings, [target]: old });
+     else setDraft({ ...settings, [target]: { channel, provider: '', model: '', base_url: '', api_key_set: false, reasoning_effort: null } });
+   }
+-  function setDshPath(path: string) { setDraft({ ...settings, dsh_exe: path }); setDetected(undefined); setDirectory(undefined); }
++  function setDshPath(path: string) { setDraft({ ...settings, dsh_exe: path }); setProbe(undefined); setDirectory(undefined); }
+   function profile(target: ConnectionTarget): ProfilePatch {
+     const { api_key_set: _storedKey, ...fields } = settings[target];
+     return keys[target] === undefined ? fields : { ...fields, api_key: keys[target] };
+@@ -84,20 +121,43 @@ export function ConnectionSettingsPanel({ onSaved, footer }: { onSaved: () => vo
+     return perform('正在读取' + TARGETS[target] + '的模型…', async () => {
+       const rows = await request('settings.connections.models', { target, dsh_exe: settings.dsh_exe, profile: profile(target) });
+       setModels(previous => ({ ...previous, [target]: rows }));
+-      setNotice({ text: TARGETS[target] + '：读取到 ' + rows.length + ' 个模型。' });
++      const count = rows.filter(row => row.model).length;
++      setNotice({ text: TARGETS[target] + '：读取到 ' + rows.length + ' 条线路记录、' + count + ' 个模型。' });
+     });
+   }
+-  function test(target: ConnectionTarget) {
+-    return perform('正在检测' + TARGETS[target] + '连接…', async () => {
+-      const params = { target, dsh_exe: settings.dsh_exe, profile: profile(settings.share_dialogue ? 'dialogue' : target) };
++  function test(target: ConnectionTarget, tools = false) {
++    const label = tools ? '只读工具检测' : '连接检测';
++    return perform('正在执行' + TARGETS[target] + label + '…', async () => {
++      const params = {
++        target, dsh_exe: settings.dsh_exe, tools,
++        profile: profile(settings.share_dialogue ? 'dialogue' : target),
++      };
+       const result = await request('settings.connections.test', params);
+-      setNotice({ text: TARGETS[target] + '连接通过：' + result.provider + ' / ' + result.model });
++      setNotice({ text: TARGETS[target] + label + (result.ok ? '通过：' : '未通过：') + checkSummary(result),
++        error: !result.ok });
++    });
++  }
++  function probeRuntime() {
++    return perform('正在探测本机 DSH…', async () => {
++      const result = await request('settings.connections.probe', { dsh_exe: settings.dsh_exe });
++      setProbe(result);
++      if (!result.ready) throw result.error ?? new Error('桌面 DSH 尚未就绪。');
++      setNotice({
++        text: result.compatibility === 'unverified'
++          ? '桌面 DSH 已就绪，但核心版本高于已验证基线，尚未经本项目验证；功能已放行，请留意下方版本提示。'
++          : result.compatibility === 'unknown'
++            ? '桌面 DSH 已就绪，但版本兼容性未确认；请查看下方状态。'
++            : '桌面 DSH 已就绪，核心版本已验证，订阅插件状态已读取。',
++      });
+     });
+   }
++  function executionRouteReady() {
++    return settings.share_dialogue ? settings.dialogue.model : settings.execution.model;
++  }
+   function binding(target: ConnectionTarget) {
+     const row = settings[target];
+     const standard = row.channel === 'standard_api';
+-    const list = models[target];
++    const list = models[target]?.filter(item => item.model);
+     return <fieldset key={target} disabled={busy}>
+       <legend>{TARGETS[target]}</legend>
+       {standard ? <>
+@@ -121,16 +181,23 @@ export function ConnectionSettingsPanel({ onSaved, footer }: { onSaved: () => vo
+       </> : <label>订阅线路<input value={row.provider} onChange={event => changeProfile(target, { provider: event.target.value })} /></label>}
+       <label>模型<input value={row.model} onChange={event => changeProfile(target, { model: event.target.value })} /></label>
+       {list?.length ? <label>选择已读取的模型<select value="" onChange={event => {
+-        const option = list[Number(event.target.value)]; if (option) changeProfile(target, option);
++        const option = list[Number(event.target.value)];
++        if (option) changeProfile(target, { provider: option.provider, model: option.model });
+       }}><option value="" disabled>选择模型</option>{list.map((item, index) => <option key={item.provider + ':' + item.model} value={index}>{item.provider} / {item.model}</option>)}</select></label> : null}
++      {target === 'execution' ? <p><small>编程执行始终依赖本机桌面 DSH；共用只复用模型连接，执行仍由古代机械在原生权限下完成。</small></p> : null}
+       <div className="preferences-actions preferences-connection-actions">
+-        <button type="button" className="button quiet" disabled={!row.model || (target === 'execution' && shareChanged)} onClick={() => void test(target)}>检测连通</button>
++        <button type="button" className="button quiet" disabled={!row.model || (target === 'execution' && shareChanged)} onClick={() => void test(target)}>
++          {target === 'execution' ? '检测执行（运行时 + SDK）' : '检测文字连通'}
++        </button>
++        {target === 'execution' ? <button type="button" className="button quiet" disabled={!row.model || shareChanged} onClick={() => void test(target, true)}>只读工具检测</button> : null}
+         <button type="button" className="button connection-link" disabled={target === 'execution' && shareChanged} onClick={() => void getModels(target)}>读取模型列表</button>
+       </div>
++      {target === 'execution' ? <small>只读工具检测会主动发起一次真实模型调用并消耗额度，受桌面 DSH 原生权限与审批约束；遇到审批不会自动放行。</small> : null}
+     </fieldset>;
+   }
+-  const grouped = new Map<string, string[]>();
+-  for (const route of directory ?? []) grouped.set(route.provider, [...(grouped.get(route.provider) ?? []), route.model]);
++  const grouped = new Map<string, DshModelRoute[]>();
++  for (const route of directory ?? []) grouped.set(route.provider, [...(grouped.get(route.provider) ?? []), route]);
++  const modelCount = (directory ?? []).filter(route => route.model).length;
+   return <><form id={formId} className="connection-settings preferences-connections" aria-label="双通道设置" onSubmit={event => {
+     event.preventDefault();
+     if (!busy && dirty) void perform('正在保存连接设置…', saveSettings);
+@@ -141,7 +208,48 @@ export function ConnectionSettingsPanel({ onSaved, footer }: { onSaved: () => vo
+       <div className="preferences-connections-grid">{independent.map(target => <label key={target}>{TARGETS[target]}<select value={settings[target].channel} onChange={event => changeChannel(target, event.target.value as ConnectionChannel)}>
+         {Object.entries(CHANNELS).map(([id, name]) => <option key={id} value={id}>{name}</option>)}
+       </select></label>)}{settings.share_dialogue ? <div className="connection-shared-model"><p>共用模型后，编程仍由古代机械执行。</p>
+-        <button type="button" className="button connection-link" disabled={!settings.dialogue.model || shareChanged} onClick={() => void test('execution')}>检测编程执行连通</button></div> : null}</div>
++        <div className="preferences-actions">
++          <button type="button" className="button quiet" disabled={!executionRouteReady() || shareChanged} onClick={() => void test('execution')}>检测执行（运行时 + SDK）</button>
++          <button type="button" className="button quiet" disabled={!executionRouteReady() || shareChanged} onClick={() => void test('execution', true)}>只读工具检测</button>
++        </div>
++        <small>只读工具检测会主动发起真实模型调用并消耗额度；未保存共用开关时禁用检测，遇到原生审批不会自动放行。</small>
++      </div> : null}</div>
++    </fieldset>
++    <fieldset disabled={busy}>
++      <legend>编程执行运行时</legend>
++      <p><small>所有编程执行（标准 API、本地模型或订阅线路）都依赖本机桌面 DSH；共用只复用模型连接。标准 HTTP 角色对话不依赖 DSH。</small></p>
++      <label>DSH 路径<input value={settings.dsh_exe} placeholder="留空时自动查找" onChange={event => setDshPath(event.target.value)} /></label>
++      <div className="preferences-actions preferences-connection-actions">
++        <button type="button" className="button quiet" onClick={() => void probeRuntime()}>探测安装与版本</button>
++        <button type="button" className="button connection-link" onClick={() => void perform('正在选择便携目录…', async () => {
++          const path = await open({ title: '选择 DSH 便携目录', directory: true, multiple: false }); if (path) setDshPath(path);
++        })}><FolderOpen size={14} />选择便携目录</button>
++        <button type="button" className="button connection-link" onClick={() => void perform('正在选择程序…', async () => {
++          const path = await open({ title: '选择 DSH 可执行文件', filters: [{ name: '可执行文件', extensions: ['exe'] }], multiple: false }); if (path) setDshPath(path);
++        })}>选择程序</button>
++        <button type="button" className="button connection-link" onClick={() => void perform('正在打开桌面版 DSH…', async () => {
++          await request('settings.connections.open_destination', { destination: 'desktop', dsh_exe: probe?.path ?? settings.dsh_exe });
++          setNotice({ text: '已请求打开桌面版 DSH。请前往「设置 → 订阅服务」管理授权。' });
++        })}><ExternalLink size={13} />打开桌面版 DSH</button>
++        <button type="button" className="button connection-link" onClick={() => void perform('正在打开下载页…', async () => {
++          await request('settings.connections.open_destination', { destination: 'download' });
++          setNotice({ text: '已请求在浏览器中打开 DeepSeek 官方下载页。' });
++        })}><ExternalLink size={13} />官方下载安装</button>
++      </div>
++      {probe ? <div className="connection-channel" role="status">
++        <small>{probe.path ? '路径：' + probe.path : '未找到可执行文件'}</small>
++        <small>{probeStatus(probe)}</small>
++        {probe.range ? <small>核心包支持范围：{probe.rangeLabel ?? '0.2.x（不低于 0.2.2-rc.5）'}（{probe.range}）{probe.compatibility === 'unverified' ? ' · 高于验证基线，仅供参考' : probe.compatibility === 'incompatible' ? ' · 已阻断' : ''}</small> : null}
++        {probe.version ? <small>核心版本：{versionList(probe.version)}</small> : null}
++        {probe.version && new Set(Object.values(probe.version)).size > 1
++          ? <small>核心包版本不一致：各包已分别检查，高于基线的包会单独给出未验证提示。</small> : null}
++        {probe.warnings?.length ? <small>未验证：{probe.warnings.map(warning => {
++          const pkg = (warning.package ?? '未知包').replace('@deepseek-ai/', '');
++          return `${pkg} 实际 ${warning.actual ?? '未知'}（基线 ${warning.verified ?? '未知'}，范围 ${warning.rangeLabel ?? warning.range ?? probe.rangeLabel ?? probe.range ?? '未声明'}）`;
++        }).join('；')}。已放行，但该版本未经本项目验证。</small> : null}
++        {probe.plugin ? <small>订阅插件：{probe.plugin.available ? '可用 ' + (probe.plugin.version ?? '版本未知') : (probe.plugin.error ?? '不可用')}{probe.plugin.minimum ? '（基线 ' + probe.plugin.minimum + '）' : ''}{probe.plugin.dshRange ? '；插件自身声明 DSH ' + probe.plugin.dshRange + '（仅提示，不阻断）' : ''}</small> : null}
++        {probe.error ? <small role="alert">{probe.error.message}</small> : null}
++      </div> : null}
+     </fieldset>
+     <div className="preferences-connections-grid">
+       <section className="connection-channel" aria-labelledby="connection-standard-title">
+@@ -151,43 +259,21 @@ export function ConnectionSettingsPanel({ onSaved, footer }: { onSaved: () => vo
+       <section className="connection-channel" aria-labelledby="connection-subscription-title">
+         <header><h3 id="connection-subscription-title">{CHANNELS.dsh_subscription}</h3><p>线路与模型由本机 DSH 提供，使用前请核对服务条款和授权范围。</p></header>
+         {independent.filter(t => settings[t].channel === 'dsh_subscription').map(binding)}
+-        <fieldset disabled={busy}>
+-          <legend>本机 DSH</legend>
+-          <label>DSH 路径<input value={settings.dsh_exe} placeholder="留空时自动查找" onChange={event => setDshPath(event.target.value)} /></label>
+-          <div className="preferences-actions preferences-connection-actions">
+-            <button type="button" className="button quiet" onClick={() => void perform('正在探测本机 DSH…', async () => {
+-              const result = await request('settings.connections.probe', { dsh_exe: settings.dsh_exe });
+-              if (!result.found) { setDetected(undefined); throw result.error ?? new Error('未找到 DSH 可执行文件。'); }
+-              setDetected(result.path);
+-            })}>探测本机 DSH</button>
+-            <button type="button" className="button connection-link" onClick={() => void perform('正在读取本机订阅线路…', async () => {
+-              setDirectory(await request('settings.connections.models', { channel: 'dsh_subscription', dsh_exe: settings.dsh_exe }));
+-            })}><RefreshCw size={13} />读取本机线路</button>
+-          </div>
+-          {detected ? <p role="status" className="preferences-path">已找到：{detected}</p> : null}
+-          {directory ? <details open><summary>{grouped.size} 条线路 · {directory.length} 个模型</summary><ul className="preferences-failures">
+-            {[...grouped].map(([provider, list]) => <li key={provider}><strong>{provider}</strong><small>{routeRisk(provider)}</small><small>{list.join('、')}</small></li>)}
+-          </ul></details> : null}
+-          <details className="connection-tools">
+-            <summary>选择路径与管理授权</summary>
+-            <div className="preferences-actions">
+-              <button type="button" className="button connection-link" onClick={() => void perform('正在选择便携目录…', async () => {
+-                const path = await open({ title: '选择 DSH 便携目录', directory: true, multiple: false }); if (path) setDshPath(path);
+-              })}><FolderOpen size={14} />选择便携目录</button>
+-              <button type="button" className="button connection-link" onClick={() => void perform('正在选择程序…', async () => {
+-                const path = await open({ title: '选择 DSH 可执行文件', filters: [{ name: '可执行文件', extensions: ['exe'] }], multiple: false }); if (path) setDshPath(path);
+-              })}>选择程序</button>
+-              <button type="button" className="button connection-link" onClick={() => void perform('正在打开桌面版 DSH…', async () => {
+-                await request('settings.connections.open_destination', { destination: 'desktop', dsh_exe: detected ?? settings.dsh_exe });
+-                setNotice({ text: '已请求打开桌面版 DSH。请前往「设置 → 订阅服务」管理授权。' });
+-              })}><ExternalLink size={13} />打开桌面版 DSH</button>
+-              <button type="button" className="button connection-link" onClick={() => void perform('正在打开下载页…', async () => {
+-                await request('settings.connections.open_destination', { destination: 'download' });
+-                setNotice({ text: '已请求在浏览器中打开 DeepSeek 官方下载页。' });
+-              })}><ExternalLink size={13} />官方下载安装</button>
+-            </div>
+-          </details>
+-        </fieldset>
++        <div className="preferences-actions preferences-connection-actions">
++          <button type="button" className="button connection-link" onClick={() => void perform('正在读取本机订阅线路…', async () => {
++            setDirectory(await request('settings.connections.models', { channel: 'dsh_subscription', dsh_exe: settings.dsh_exe }));
++          })}><RefreshCw size={13} />读取本机线路</button>
++        </div>
++        {directory ? <details open><summary>{grouped.size} 条线路 · {modelCount} 个模型</summary><ul className="preferences-failures">
++          {[...grouped].map(([provider, list]) => <li key={provider}><strong>{provider === 'catalog-error' ? '可配置线路目录' : provider}</strong><small>{routeRisk(provider)}</small>
++            {list.map(route => <small key={route.provider + ':' + route.model}>
++              {(route.model || '（无模型）') + ' · ' + (SOURCE_LABELS[route.source ?? ''] ?? route.source ?? '来源未知')
++                + ' · ' + (STATUS_LABELS[route.status ?? ''] ?? route.status ?? '状态未知')
++                + ' · 工具能力' + (route.tools === 'supported' ? '已声明支持' : route.tools === 'unsupported' ? '明确不支持' : '未知')
++                + ' · 账号状态未知' + (route.error ? ' · ' + route.error : '')}
++            </small>)}
++          </li>)}
++        </ul></details> : null}
+       </section>
+     </div>
+   </form>{footer ? createPortal(
+diff --git a/desktop/src/windows/main/library.tsx b/desktop/src/windows/main/library.tsx
+index 3cb9a98..ebeca9d 100644
+--- a/desktop/src/windows/main/library.tsx
++++ b/desktop/src/windows/main/library.tsx
+@@ -4,7 +4,12 @@ import { errorText } from '../../shared/protocol';
+ import './library.css';
+ 
+ export type CardSummary = { card_id: string; name: string; spec: string; has_png: boolean };
+-export type DshModel = { provider: string; model: string };
++export type DshModel = {
++  provider: string; model: string;
++  display_name?: string; name?: string; description?: string; badge?: string;
++  input_modalities?: string[]; source?: string; source_version?: string;
++  registered?: boolean; status?: string; tools?: string; error?: string;
++};
+ export interface LibraryMethods {
+   'library.cards.list': [Record<string, never>, CardSummary[]];
+   'library.cards.import': [{ path: string }, CardSummary];
+@@ -46,12 +51,13 @@ export function DshModelPicker({ request, value, onChange, locked, onError }: Li
+ 
+   const grouped = new Map<string, DshModel[]>();
+   for (const option of models) {
++    if (!option.model) continue;
+     const group = grouped.get(option.provider);
+     if (group) group.push(option);
+     else grouped.set(option.provider, [option]);
+   }
+   const selected = modelKey(value);
+-  const selectedUnavailable = value !== null && !models.some(option => modelKey(option) === selected);
++  const selectedUnavailable = value !== null && !models.some(option => option.model && modelKey(option) === selected);
+   const note = locked ? '执行会话已绑定此模型' : error || '模型和订阅线路来自本机 DSH';
+   return <div className="ph-model" title={note}>
+     <label><span>执行模型</span>
+diff --git a/docs/architecture/system-architecture.md b/docs/architecture/system-architecture.md
+index c49287f..0b882b3 100644
+--- a/docs/architecture/system-architecture.md
++++ b/docs/architecture/system-architecture.md
+@@ -38,7 +38,7 @@ flowchart TB
+     end
+ 
+     subgraph Runtimes["隔离外部运行时（进程级解耦）"]
+-        DesktopDSH["桌面版 DSH 运行时 / 内置锁定 DSH\nELECTRON_RUN_AS_NODE 直启 app.asar · 复用 $DSH_HOME\n(dsh-chatgpt-subscription 15条线路 + 标准 API + auto-review)"]
++        DesktopDSH["桌面版 DSH 运行时 / 复用已安装应用\nELECTRON_RUN_AS_NODE 直启 app.asar · 复用 $DSH_HOME\n(核心里程碑 0.2.2-rc.5 及以上 0.2.x · 订阅插件 1.8.0 基线 29 条线路 + 标准 API + auto-review)"]
+         OfficialCLI["外部官方 ACP CLI（未来可选）"]
+     end
+ 
+@@ -100,7 +100,7 @@ flowchart TB
+    - 通过 `ELECTRON_RUN_AS_NODE=1` 直接运行桌面版 `DeepSeek Harness.exe` 内嵌 `resources/app.asar` 中的 `@deepseek-ai/dsh-base` + `@deepseek-ai/dsh-sdk-app`，不启动桌面版 Electron UI 壳，也不修改用户的 `profiles/desktop/cordis.patch.yml`；
+    - 只读透传用户 `desktop` profile 的 Provider 配置（含 `@eddyskywalker/dsh-chatgpt-subscription` 及其完整代理/区域/号池配置），在共享 `$DSH_HOME` 凭据的同时，将本应用的 `phainon-sdk` profile、会话日志与存储完全隔离在 `%LOCALAPPDATA%\PhainonAgent\dsh-sdk`；
+    - 在 `phainon-sdk` 中常驻挂载内嵌于 `app.asar` 的 `@deepseek-ai/dsh-experimental-auto-review`（不改动新会话默认的 `workspace-write` 预设，既解锁 `auto [EXP]` 档位，又避免历史 `auto` 会话在 `session/resume` 时因缺少插件而失败）。
+-3. **版本契约握手与权限对齐**：启动时对 SDK 核心协议包（`dsh-sdk-protocol` / `dsh-sdk-jsonrpc-server` / `serverInfo`）执行严格校验，对高频热修的第三方订阅插件采用最低兼容版本 + 运行期 Provider 注册校验；权限模型全面对齐 DSH 原生四档（`read-only` / `workspace-write` / `danger-full-access` / `auto`），当前安装缺失或版本不兼容时直接报错。
++3. **版本契约握手与权限对齐**：启动时对 SDK 核心协议包（`dsh-sdk-protocol` / `dsh-sdk-jsonrpc-server` / `serverInfo`）执行支持范围校验（`>=0.2.2-rc.5 <0.3.0-0`，即仅支持 0.2.x 且不低于 0.2.2-rc.5，rc.5 为已验证基线；范围内更高版本放行并给出未验证提示，低于 rc.5 或非 0.2.x 的版本（包括 0.3 预发布）阻断），对高频热修的第三方订阅插件采用最低兼容版本 + 运行期 Provider 注册校验；权限模型全面对齐 DSH 原生四档（`read-only` / `workspace-write` / `danger-full-access` / `auto`），当前安装缺失或版本不兼容时直接报错。
+ 
+ ### 模式 B：`bundled`（尚未实现，保留的完全隔离方案）
+ 当前安装包不附带 DSH 二进制，`DshSdkDriver` 只复用本机桌面版 DSH；未检测到兼容版本时直接报错，不启动内置运行时。已评估的后续方案为：
+diff --git a/runtimes/dsh/README.md b/runtimes/dsh/README.md
+index 20f48a8..cd838a7 100644
+--- a/runtimes/dsh/README.md
++++ b/runtimes/dsh/README.md
+@@ -17,15 +17,21 @@ argv, env = desktop_sdk_launch()
+ process = subprocess.Popen(argv, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+ ```
+ 
+-`initialize` 传入 `cwd`、`provider`、`model` 和 `approvalRequests`。关闭时发送 `shutdown` 并等待子进程退出。`desktop_sdk_launch(list_models=True)` 使用同一组 Provider 启动一次性清单进程，stdout 返回 `[{"provider": "…", "models": ["…"]}]`，仅包含协议 ID。`patch_files` 可附加调用方的有序叠加配置。
++`initialize` 传入 `cwd`、`provider`、`model` 和 `approvalRequests`。关闭时发送 `shutdown` 并等待子进程退出。`desktop_sdk_launch(list_models=True)` 使用同一组 Provider 启动一次性清单进程，stdout 返回一行 schema 2 JSON：`{"schema":2,"providers":[{"provider":"…","displayName":"…","source":"native|configurable|plugin-catalog","sourceVersion":"…","registered":true,"status":"ok|empty|error|not-registered","error":null,"models":[{"id":"…","tools":"unknown","name":"…","description":"…","badge":"…","inputModalities":["…"]}]}],"plugin":{…}}`。每个 Provider 单独隔离超时和失败；空目录、未注册与读取失败项仍保留。`pluginCatalog` 只补足公开预期项并标明来源，不表示已注册成功。`patch_files` 可附加调用方的有序叠加配置。
++
++只用版本、profile 与插件状态做探针（不启动运行时、不加载账号）：
++
++```powershell
++python -c 'import json, subprocess; from runtimes.dsh import desktop_sdk_launch; argv, env = desktop_sdk_launch(probe=True); result = subprocess.run(argv, env=env, capture_output=True); print(json.loads(result.stdout))'
++```
+ 
+ 在仓库根目录查询模型数量，无需提交模型任务：
+ 
+ ```powershell
+-python -c 'import json, subprocess; from runtimes.dsh import desktop_sdk_launch; argv, env = desktop_sdk_launch(list_models=True); result = subprocess.run(argv, env=env, capture_output=True, check=True); print({row["provider"]: len(row["models"]) for row in json.loads(result.stdout)})'
++python -c 'import json, subprocess; from runtimes.dsh import desktop_sdk_launch; argv, env = desktop_sdk_launch(list_models=True); result = subprocess.run(argv, env=env, capture_output=True, check=True); payload = json.loads(result.stdout); print({row["provider"]: len(row["models"]) for row in payload["providers"]})'
+ ```
+ 
+-启动器按 [manifest.json](manifest.json) 校验 DSH 核心精确版本和订阅插件最低版本，启动后确认 Codex 路由与 Auto 权限已注册。Python 客户端核对 `initialize` 返回的 `serverInfo`。
++启动器按 [manifest.json](manifest.json) 校验 DSH 六个核心包的支持范围（`>=0.2.2-rc.5 <0.3.0-0`；即仅支持 0.2.x，且不低于 0.2.2-rc.5，rc.5 为已验证基线）和订阅插件最低版本（当前 `1.8.0` 覆盖基线）。高于基线但仍在范围内的版本会放行，并通过 `version-unverified` 安全诊断与探针 `warnings` 给出 package/verified/actual/range 提示，不会被标记为已验证；低于 rc.5 或不是 0.2.x（包括 0.3 预发布）在 version-check 阶段阻断。订阅插件自身声明的 DSH 范围只作展示，不替它拦截。启动后确认所选 provider 已注册与四档原生权限可用；选择标准 API 时不要求无关订阅线路或 Codex 已注册。缺少桌面 EXE、ASAR 或 `DSH_HOME` profile 时分别报告安装阶段，不会误报为模型 API 密钥问题。Python 客户端核对 `initialize` 返回的 `serverInfo` 名称和版本。
+ 
+ - 便携安装可在仓库根 `.env` 中保存 `PHAINON_DSH_EXE=E:\AI\dsh-harness\DeepSeek Harness.exe`，也可通过进程环境覆盖。`dotenv_path` 可指定应用自己的持久化文件。留空时探测 `DSH_NODE_EXECUTABLE`、PATH 和 Windows 安装目录；启动器根据可执行文件定位 ASAR，并设置 `ELECTRON_RUN_AS_NODE=1`。
+ - 同一设置文件可提供 `DSH_HOME`、`PHAINON_DSH_STATE_DIR` 和 `PHAINON_DEFAULT_PERMISSION_PRESET`。有值的进程环境优先。`DSH_HOME` 默认 `%USERPROFILE%\.dsh`，应用状态目录与它分开。
+@@ -40,7 +46,7 @@ python -c 'import json, subprocess; from runtimes.dsh import desktop_sdk_launch;
+ 
+ Sidecar 选择 `PHAINON_DIALOGUE_BACKEND=dsh_subscription` 时使用 `DshBridgeDialogueModel`。设置 `PHAINON_DIALOGUE_DSH_PROVIDER` 和 `PHAINON_DIALOGUE_DSH_MODEL` 指定路由，可选 `PHAINON_DIALOGUE_DSH_REASONING_EFFORT`；标准 API 对话仍是默认线路。进程环境优先，默认读取工作目录的 `.env`，也可用 `PHAINON_DIALOGUE_ENV_FILE` 指定对话配置文件。
+ 
+-Python 驱动通过 [desktop_sdk_launch](__init__.py) 的 `dialogue=True` 模式调用 [desktop-sdk.mjs](desktop-sdk.mjs)，启动同一桌面运行时，使用单独的 `profiles/phainon-dialogue` 状态目录。此模式停用 SDK JSON-RPC 服务，由 [dialogue-bridge.mjs](dialogue-bridge.mjs) 经 stdio JSONL 接收 `provider`、`model`、`messages` 和可选的 `reasoningEffort`，调用 `ctx.llm.stream` 时固定传入空工具列表。桥接进程发出 `ready`、`delta`、`finish` 或 `error`；不打开执行会话，也不监听对话 HTTP 端口。DSH 订阅插件自身使用的回环 HTTP 服务仍属于运行时内部。
++Python 驱动通过 [desktop_sdk_launch](__init__.py) 的 `dialogue=True` 模式调用 [desktop-sdk.mjs](desktop-sdk.mjs)，启动同一桌面运行时，使用单独的 `profiles/phainon-dialogue` 状态目录。此模式停用 SDK JSON-RPC 服务，由 [dialogue-bridge.mjs](dialogue-bridge.mjs) 经 stdio JSONL 接收 `provider`、`model`、`messages` 和可选的 `reasoningEffort`，调用 `ctx.llm.stream` 时固定传入空工具列表。桥接进程发出 `ready`、`delta`、`finish` 或 `error`；所选线路未注册时返回 `PROVIDER_UNREGISTERED` 和中文提示，认证、网络、限流与工具边界仍使用 DSH 原生错误码和 HTTP 状态。桥接不打开执行会话，也不监听对话 HTTP 端口。DSH 订阅插件自身使用的回环 HTTP 服务仍属于运行时内部。
+ 
+ ## Windows `workspace-write` PowerShell 启动对照
+ 
+@@ -56,7 +62,7 @@ Python 驱动通过 [desktop_sdk_launch](__init__.py) 的 `dialogue=True` 模式
+ 
+ ## 运行时文件与目录
+ 
+-- [manifest.json](manifest.json)：锁定 DSH 版本、SDK 协议能力与兼容区间。
++- [manifest.json](manifest.json)：声明 DSH 核心包支持范围、已验证基线与 SDK 协议能力。
+ - [profiles](profiles/)：派生的 `phainon-sdk` 配置和 `--patch` 叠加配置。
+ - [执行控制插件](plugins/phainon-sdk-control/)：在 SDK 执行模式提供原生会话的权限与回合控制入口。
+ - [dialogue-bridge.mjs](dialogue-bridge.mjs)：订阅对话模式的无工具流式转发入口。
+diff --git a/runtimes/dsh/__init__.py b/runtimes/dsh/__init__.py
+index 7e4eeb2..c358a2c 100644
+--- a/runtimes/dsh/__init__.py
++++ b/runtimes/dsh/__init__.py
+@@ -44,7 +44,10 @@ def _desktop_executable(env: dict[str, str]) -> Path:
+         executable = Path(candidate).resolve()
+         if executable.is_file() and (executable.parent / "resources" / "app.asar").is_file():
+             return executable
+-    raise FileNotFoundError("未发现桌面版 DeepSeek Harness；请打开已安装的 DSH，或在设置中选择 EXE。")
++    raise FileNotFoundError(
++        "未发现桌面版 DeepSeek Harness；请打开已安装的 DSH，或在设置中选择 EXE。"
++        "该问题与模型 API 密钥无关。"
++    )
+ 
+ 
+ def _node_path(path: Path) -> Path:
+@@ -63,11 +66,12 @@ def desktop_sdk_launch(
+     patch_files: Iterable[Path | str] = (),
+     list_models: bool = False,
+     dialogue: bool = False,
++    probe: bool = False,
+     executable: Path | str | None = None,
+     dotenv_path: Path | str | None = None,
+ ) -> tuple[list[str], dict[str, str]]:
+-    if list_models and dialogue:
+-        raise ValueError('DSH 启动只能选择模型列表或订阅对话中的一种模式。')
++    if sum((list_models, dialogue, probe)) > 1:
++        raise ValueError('DSH 启动只能选择模型列表、订阅对话或版本探测中的一种模式。')
+     env = os.environ.copy()
+     settings_path = Path(dotenv_path).resolve(strict=True) if dotenv_path is not None else _DOTENV
+     settings = dotenv_values(settings_path, interpolate=False)
+@@ -101,8 +105,11 @@ def desktop_sdk_launch(
+         DSH_PROFILE_DIR=str(state / "profiles" / "phainon-sdk"),
+         DSH_TELEMETRY_DISABLED="1",
+         PHAINON_DSH_STATE_DIR=str(state),
++        # rc.5 会拒绝仓库 .env 中的 DSH_HOME 等启动层变量；桥接进程在隔离目录启动，
++        # 工作目录仅通过 initialize/session 参数传入，不改变会话项目。
++        PHAINON_DSH_BRIDGE_CWD=str(state / "bridge"),
+     )
+-    mode = "dialogue" if dialogue else "models" if list_models else "serve"
++    mode = "dialogue" if dialogue else "models" if list_models else "probe" if probe else "serve"
+     if dialogue:
+         env['DSH_PROFILE_DIR'] = str(state / 'profiles' / 'phainon-dialogue')
+     return [str(executable), str(_ROOT / "desktop-sdk.mjs"), mode,
+diff --git a/runtimes/dsh/desktop-sdk-catalog.mjs b/runtimes/dsh/desktop-sdk-catalog.mjs
+new file mode 100644
+index 0000000..ca1a9d9
+--- /dev/null
++++ b/runtimes/dsh/desktop-sdk-catalog.mjs
+@@ -0,0 +1,168 @@
++const subscription = '@eddyskywalker/dsh-chatgpt-subscription';
++const subscriptionId = 'dsh-chatgpt-subscription';
++const providerIdPattern = /^(?:llm-|dsh-[a-z0-9-]*provider$)/i;
++const providerNamePattern = /(?:^|[/@])(?:dsh-llm(?:-|$)|llm-[^/]+|dsh-[a-z0-9-]*provider(?:$|\/)|dsh-chatgpt-subscription(?:$|\/))/i;
++const secretEnvPattern = /TOKEN|SECRET|AUTH|KEY|CREDENTIAL|PASSWORD|PASSWD|COOKIE|SESSION/i;
++
++// 透传 Provider 配置及 Loader 表达式，预设同步由独立 profile 管理。
++export function subscriptionConfig(config) {
++  return typeof config?.__jsExpr === 'string'
++    ? { __jsExpr: `({...(${config.__jsExpr}), syncAgentPresets: false})` }
++    : { ...config, syncAgentPresets: false };
++}
++
++export function isProviderId(id) {
++  return typeof id === 'string' && (id === subscriptionId || providerIdPattern.test(id));
++}
++
++// 只保留桌面 profile 的 Provider 行，以及其中与 Provider 相关的 insert 行。
++export function selectProviderPatches(rows, { includeSubscription = true } = {}) {
++  const selected = [];
++  for (const row of rows) {
++    if (row.insert) {
++      const insert = row.insert.filter(entry => {
++        const id = typeof entry?.id === 'string' ? entry.id : '';
++        const name = typeof entry?.name === 'string' ? entry.name : '';
++        if (id === subscriptionId || name === subscription || name.startsWith(`${subscription}/`)) {
++          return includeSubscription;
++        }
++        return isProviderId(id) || providerNamePattern.test(name);
++      });
++      if (insert.length) selected.push({ ...row, insert });
++      continue;
++    }
++    if (row.id === subscriptionId) {
++      if (includeSubscription) selected.push(row);
++      continue;
++    }
++    if (isProviderId(row.id)) selected.push(row);
++  }
++  return selected;
++}
++
++// 桌面 llm-pi-ai 行可能来自普通配置或 Loader 表达式；在内存中合并，不复制认证库。
++export function mergePiAiConfig(config, providers) {
++  const extra = providers && typeof providers === 'object' && !Array.isArray(providers) ? providers : {};
++  if (!config) return { providers: extra };
++  if (typeof config.__jsExpr === 'string') {
++    return {
++      __jsExpr: `({...(${config.__jsExpr}), providers: {...((${config.__jsExpr}).providers ?? {}), ...${JSON.stringify(extra)}}})`,
++    };
++  }
++  if (typeof config !== 'object') return { providers: extra };
++  const base = config.providers && typeof config.providers === 'object' && !Array.isArray(config.providers)
++    ? config.providers
++    : {};
++  return { ...config, providers: { ...base, ...extra } };
++}
++
++export function safeError(error, env = process.env) {
++  const fragments = [];
++  for (const [name, value] of Object.entries(env)) {
++    if (secretEnvPattern.test(name) && typeof value === 'string') {
++      fragments.push(...value.split(/\r?\n/).filter(fragment => fragment.length >= 4));
++    }
++  }
++  let text = typeof error?.message === 'string'
++    ? error.message
++    : String(error?.code ?? error?.name ?? error ?? '未知错误');
++  for (const fragment of fragments.sort((a, b) => b.length - a.length)) {
++    text = text.split(fragment).join('[redacted]');
++  }
++  text = text.replace(/Bearer\s+\S+/gi, 'Bearer [redacted]').replace(/sk-[A-Za-z0-9_-]{8,}/g, '[redacted]');
++  return text.replace(/\s+/g, ' ').trim().slice(0, 300) || '未知错误';
++}
++
++export function safeId(value) {
++  const text = String(value ?? '');
++  return /^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,127}$/.test(text) ? text : undefined;
++}
++
++export function readConfigurableProviders(read) {
++  try {
++    const providers = read();
++    if (!Array.isArray(providers)) throw new Error('可配置线路目录返回非数组');
++    return { providers, catalogError: null };
++  } catch (error) {
++    return { providers: [], catalogError: `可配置线路目录读取失败：${safeError(error)}` };
++  }
++}
++
++export function mergeCatalogEntries({
++  native = [], configurable = [], expected = [], catalogVersion = null,
++} = {}) {
++  const entries = [];
++  const seen = new Set();
++  const add = (id, fields) => {
++    if (!id || seen.has(id)) return;
++    seen.add(id);
++    entries.push({ provider: id, models: [], ...fields });
++  };
++  for (const item of native) {
++    const id = String(item?.id ?? '');
++    add(id, {
++      displayName: typeof item?.name === 'string' && item.name ? item.name : id,
++      source: 'native', sourceVersion: null, registered: true, status: 'ok', error: null,
++    });
++  }
++  for (const item of configurable) {
++    const id = String(item?.provider ?? item?.id ?? '');
++    add(id, {
++      displayName: typeof item?.displayName === 'string' && item.displayName ? item.displayName : id,
++      source: 'configurable', sourceVersion: null, registered: false,
++      status: 'not-registered', error: null,
++    });
++  }
++  for (const value of expected) {
++    const id = String(value ?? '');
++    add(id, {
++      displayName: id, source: 'plugin-catalog', sourceVersion: catalogVersion,
++      registered: false, status: 'not-registered', error: null,
++    });
++  }
++  return entries;
++}
++
++async function withTimeout(promise, timeoutMs) {
++  let timer;
++  try {
++    return await Promise.race([
++      promise,
++      new Promise((_, reject) => {
++        timer = setTimeout(() => reject(new Error('模型目录读取超时')), timeoutMs);
++      }),
++    ]);
++  } finally {
++    clearTimeout(timer);
++  }
++}
++
++function publicModel(model) {
++  const tools = ['supported', 'unsupported', 'unknown'];
++  if (typeof model === 'string') return model ? { id: model, tools: 'unknown' } : null;
++  if (!model || typeof model !== 'object') return null;
++  const id = typeof model.id === 'string' ? model.id : '';
++  if (!id) return null;
++  const entry = { id, tools: tools.includes(model.tools) ? model.tools : 'unknown' };
++  for (const key of ['name', 'description', 'badge']) {
++    if (typeof model[key] === 'string' && model[key]) entry[key] = model[key];
++  }
++  if (Array.isArray(model.inputModalities)) {
++    entry.inputModalities = model.inputModalities.filter(value => typeof value === 'string');
++  }
++  return entry;
++}
++
++export async function listCatalog(entries, listModels, timeoutMs = 8000) {
++  return Promise.all(entries.map(async entry => {
++    if (!entry.registered) return entry;
++    try {
++      const models = await withTimeout(Promise.resolve().then(() => listModels(entry.provider)), timeoutMs);
++      if (!Array.isArray(models)) throw new Error('模型目录返回非数组');
++      const rows = models.map(publicModel).filter(Boolean);
++      return { ...entry, models: rows, status: rows.length ? 'ok' : 'empty' };
++    } catch (error) {
++      return { ...entry, models: [], status: 'error', error: safeError(error) };
++    }
++  }));
++}
+diff --git a/runtimes/dsh/desktop-sdk-version.mjs b/runtimes/dsh/desktop-sdk-version.mjs
+new file mode 100644
+index 0000000..724d1a6
+--- /dev/null
++++ b/runtimes/dsh/desktop-sdk-version.mjs
+@@ -0,0 +1,81 @@
++export function parseDshVersion(value) {
++  if (typeof value !== 'string') return null;
++  const match = /^(\d{1,5})\.(\d{1,5})\.(\d{1,5})(?:-([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?$/.exec(value.trim());
++  if (!match) return null;
++  const prerelease = match[4] ? match[4].split('.') : [];
++  if (prerelease.some(id => /^\d+$/.test(id) && id.length > 1 && id.startsWith('0'))) return null;
++  return {
++    major: Number(match[1]), minor: Number(match[2]), patch: Number(match[3]),
++    prerelease, text: value.trim(),
++  };
++}
++
++function compareNumericIdentifier(left, right) {
++  if (left.length !== right.length) return left.length < right.length ? -1 : 1;
++  return left === right ? 0 : left < right ? -1 : 1;
++}
++
++// 只覆盖 DSH 使用的语义化版本形式；rc.10 > rc.5，正式版 > 同号预发布。
++export function compareDshVersions(left, right) {
++  const a = typeof left === 'string' ? parseDshVersion(left) : left;
++  const b = typeof right === 'string' ? parseDshVersion(right) : right;
++  if (!a || !b) throw new Error('无法比较无效的 DSH 版本');
++  for (const key of ['major', 'minor', 'patch']) {
++    if (a[key] !== b[key]) return a[key] < b[key] ? -1 : 1;
++  }
++  if (!a.prerelease.length && !b.prerelease.length) return 0;
++  if (!a.prerelease.length) return 1;
++  if (!b.prerelease.length) return -1;
++  for (let index = 0; index < Math.max(a.prerelease.length, b.prerelease.length); index += 1) {
++    const leftId = a.prerelease[index];
++    const rightId = b.prerelease[index];
++    if (leftId === undefined) return -1;
++    if (rightId === undefined) return 1;
++    const leftNumeric = /^\d+$/.test(leftId);
++    const rightNumeric = /^\d+$/.test(rightId);
++    if (leftNumeric && rightNumeric) {
++      const result = compareNumericIdentifier(leftId, rightId);
++      if (result) return result;
++    } else if (leftNumeric !== rightNumeric) {
++      return leftNumeric ? -1 : 1;
++    } else if (leftId !== rightId) {
++      return leftId < rightId ? -1 : 1;
++    }
++  }
++  return 0;
++}
++
++function parseDshRange(value) {
++  if (typeof value !== 'string') return null;
++  const match = /^>=(\S+) <(\S+)$/.exec(value.trim());
++  if (!match) return null;
++  const lower = parseDshVersion(match[1]);
++  const upper = parseDshVersion(match[2]);
++  return lower && upper ? { lower, upper } : null;
++}
++
++// 上界使用 0.3.0-0，按语义化版本排除全部 0.3 预发布与正式版。
++export function dshRangeLabel(range) {
++  const bounds = parseDshRange(range);
++  if (!bounds || bounds.upper.major !== 0 || bounds.upper.minor !== 3) return null;
++  return `0.2.x（不低于 ${bounds.lower.text}）`;
++}
++
++export function dshVersionStatus(actual, verified, range) {
++  const current = parseDshVersion(actual);
++  const baseline = parseDshVersion(verified);
++  const bounds = parseDshRange(range);
++  if (!current || !baseline || !bounds) return 'invalid';
++  if (compareDshVersions(current, bounds.upper) >= 0) return 'out-of-range';
++  if (compareDshVersions(current, bounds.lower) < 0) return 'too-old';
++  if (compareDshVersions(current, baseline) === 0) return 'verified';
++  return 'unverified';
++}
++
++export function dshVersionWarning(name, actual, verified, range, rangeLabel = null) {
++  if (dshVersionStatus(actual, verified, range) !== 'unverified') return null;
++  return {
++    code: 'version-unverified', package: name, verified,
++    actual: actual.trim(), range, ...(rangeLabel ? { rangeLabel } : {}),
++  };
++}
+diff --git a/runtimes/dsh/desktop-sdk.mjs b/runtimes/dsh/desktop-sdk.mjs
+index 89ba4a0..e35e238 100644
+--- a/runtimes/dsh/desktop-sdk.mjs
++++ b/runtimes/dsh/desktop-sdk.mjs
+@@ -3,152 +3,322 @@ import { createRequire, registerHooks } from 'node:module';
+ import { join } from 'node:path';
+ import { fileURLToPath, pathToFileURL } from 'node:url';
+ 
+-const [mode, ...patchFiles] = process.argv.slice(2);
+-const { DSH_HOME, DSH_INSTALL_DIR, DSH_PROFILE, DSH_PROFILE_DIR } = process.env;
++import {
++  isProviderId, listCatalog, mergeCatalogEntries, mergePiAiConfig, readConfigurableProviders,
++  safeError, safeId,
++  selectProviderPatches, subscriptionConfig,
++} from './desktop-sdk-catalog.mjs';
++import {
++  compareDshVersions, dshRangeLabel, dshVersionStatus, dshVersionWarning,
++  parseDshVersion,
++} from './desktop-sdk-version.mjs';
++
++export {
++  compareDshVersions, dshRangeLabel, dshVersionStatus, dshVersionWarning, isProviderId,
++  listCatalog, mergeCatalogEntries, mergePiAiConfig, parseDshVersion, readConfigurableProviders,
++  safeError, selectProviderPatches, subscriptionConfig,
++};
++
+ const subscription = '@eddyskywalker/dsh-chatgpt-subscription';
+ const subscriptionId = 'dsh-chatgpt-subscription';
+ const appBoot = '@deepseek-ai/dsh-app-boot';
+ const profilePatch = fileURLToPath(new URL('./profiles/phainon-sdk/cordis.patch.yml', import.meta.url));
+ 
+-// 透传 Provider 配置及 Loader 表达式，预设同步由独立 profile 管理。
+-function subscriptionConfig(config) {
+-  return typeof config?.__jsExpr === 'string'
+-    ? { __jsExpr: `({...(${config.__jsExpr}), syncAgentPresets: false})` }
+-    : { ...config, syncAgentPresets: false };
+-}
++export async function run(mode = 'serve', patchFiles = []) {
++  const { DSH_HOME, DSH_INSTALL_DIR, DSH_PROFILE, DSH_PROFILE_DIR } = process.env;
++  let diagnostic = { phase: 'version-check', code: 'version-mismatch' };
++  const warnings = [];
++  try {
++    const installAnchor = join(DSH_INSTALL_DIR, 'package.json');
++    const fromInstall = createRequire(installAnchor);
++    const desktopDir = join(DSH_HOME, 'profiles', 'desktop');
++    const fromDesktop = createRequire(join(desktopDir, 'package.json'));
++    const lock = JSON.parse(readFileSync(new URL('./manifest.json', import.meta.url), 'utf8'));
++    diagnostic = { phase: 'version-check', code: 'package-missing', package: appBoot };
++    const { gte } = createRequire(fromInstall.resolve(`${appBoot}/package.json`))('semver');
++    const packageRange = typeof lock.packageRange === 'string' ? lock.packageRange : '';
++    if (!packageRange) throw new Error('DSH 清单缺少核心包支持范围');
++    const rangeLabel = dshRangeLabel(packageRange);
++    const rangeText = rangeLabel ? `${rangeLabel}（${packageRange}）` : packageRange;
++    const actualVersions = {};
++
++    function warn(entry) {
++      warnings.push(entry);
++      process.stderr.write(`PHAINON_DSH_DIAGNOSTIC ${JSON.stringify({
++        phase: 'version-check', ...entry,
++      })}\n`);
++    }
++
++    function checkVersion(name, verified, loadVersion) {
++      diagnostic = {
++        phase: 'version-check', code: 'version-mismatch', package: name,
++        expected: packageRange, verified, ...(rangeLabel ? { rangeLabel } : {}),
++      };
++      let actual;
++      try {
++        actual = loadVersion();
++      } catch (error) {
++        if (['MODULE_NOT_FOUND', 'ERR_MODULE_NOT_FOUND', 'ERR_PACKAGE_PATH_NOT_EXPORTED', 'ENOENT'].includes(error.code)) {
++          diagnostic.code = 'package-missing';
++        }
++        throw error;
++      }
++      actualVersions[name] = actual;
++      diagnostic.actual = parseDshVersion(actual) ? actual.trim() : undefined;
++      const status = dshVersionStatus(actual, verified, packageRange);
++      if (status === 'invalid') {
++        throw new Error(`${name}：本机安装 ${actual} 不是可识别的语义化版本（支持 ${rangeText}）`);
++      }
++      if (status === 'out-of-range') {
++        throw new Error(`${name}：本机安装 ${actual} 不在支持范围（仅支持 ${rangeText}）`);
++      }
++      if (status === 'too-old') {
++        throw new Error(`${name}：本机安装 ${actual} 低于已验证基线 ${verified}（支持 ${rangeText}）`);
++      }
++      if (status === 'unverified') {
++        const warning = dshVersionWarning(name, actual, verified, packageRange, rangeLabel);
++        if (warning) warn(warning);
++      }
++    }
+ 
+-let diagnostic = { phase: 'version-check', code: 'version-mismatch' };
+-try {
+-  const installAnchor = join(DSH_INSTALL_DIR, 'package.json');
+-  const fromInstall = createRequire(installAnchor);
+-  const desktopDir = join(DSH_HOME, 'profiles', 'desktop');
+-  const fromDesktop = createRequire(join(desktopDir, 'package.json'));
+-  const lock = JSON.parse(readFileSync(new URL('./manifest.json', import.meta.url), 'utf8'));
+-  diagnostic = { phase: 'version-check', code: 'package-missing', package: appBoot };
+-  const { gte, valid } = createRequire(fromInstall.resolve(`${appBoot}/package.json`))('semver');
+-
+-  function checkVersion(name, wanted, loadVersion, isMinimum = false) {
+-    const expected = valid(wanted) ?? undefined;
+-    diagnostic = { phase: 'version-check', code: 'version-mismatch', package: name, expected };
+-    let actual;
++    for (const [name, expected] of Object.entries(lock.packages)) {
++      checkVersion(name, expected, () => fromInstall(`${name}/package.json`).version);
++    }
++
++    const minimumPlugin = lock.minimumPackages?.[subscription] ?? null;
++    const plugin = {
++      available: false, version: null, minimum: minimumPlugin,
++      catalogVersion: lock.pluginCatalog?.version ?? null,
++      dshRange: null, compatible: false, error: null,
++    };
+     try {
+-      actual = loadVersion();
+-    } catch (error) {
+-      if (['MODULE_NOT_FOUND', 'ERR_MODULE_NOT_FOUND', 'ERR_PACKAGE_PATH_NOT_EXPORTED', 'ENOENT'].includes(error.code)) {
+-        diagnostic.code = 'package-missing';
++      const packageBody = JSON.parse(readFileSync(join(desktopDir, 'node_modules', subscription, 'package.json'), 'utf8'));
++      plugin.version = typeof packageBody.version === 'string' ? packageBody.version : null;
++      plugin.dshRange = typeof packageBody.engines?.dsh === 'string' ? packageBody.engines.dsh : null;
++      plugin.compatible = plugin.version !== null && (!minimumPlugin || gte(plugin.version, minimumPlugin));
++      plugin.available = plugin.compatible;
++      if (!plugin.compatible) {
++        plugin.error = `订阅插件 ${plugin.version ?? '版本未知'} 低于本轮基线 ${minimumPlugin ?? '未声明'}`;
+       }
+-      throw error;
++    } catch (error) {
++      plugin.error = ['MODULE_NOT_FOUND', 'ERR_MODULE_NOT_FOUND', 'ENOENT'].includes(error.code)
++        ? '订阅插件未安装'
++        : `订阅插件版本读取失败：${safeError(error)}`;
++    }
++
++    diagnostic = { phase: 'profile-init', code: 'profile-unavailable' };
++    const {
++      initProfile, loadLayeredEnv, loadOverlayPatches, loadProfileDirectory,
++      readProfileManifest, writeProfileBundles,
++    } = await import(pathToFileURL(fromInstall.resolve(appBoot)));
++    const { runProfile } = await import(pathToFileURL(fromInstall.resolve('@deepseek-ai/dsh/profile-boot')));
++
++    const bundles = ['@deepseek-ai/dsh-base', '@deepseek-ai/dsh-sdk-app', '@deepseek-ai/dsh-experimental-auto-review'];
++    initProfile(DSH_PROFILE_DIR, bundles);
++    const installedProfile = readProfileManifest(DSH_PROFILE, DSH_PROFILE_DIR);
++    if (JSON.stringify(installedProfile.dsh?.profile?.bundles) !== JSON.stringify(bundles)) {
++      writeProfileBundles(DSH_PROFILE_DIR, installedProfile, bundles);
+     }
+-    diagnostic.actual = valid(actual) ?? undefined;
+-    if (isMinimum ? !gte(actual, wanted) : actual !== wanted) {
+-      throw new Error(`${name}：要求${isMinimum ? '至少' : ''} ${wanted}，本机安装 ${actual}`);
++    const profile = loadProfileDirectory(DSH_PROFILE, DSH_PROFILE_DIR, installAnchor);
++    if (profile.skippedBundles.length) {
++      throw new Error(profile.skippedBundles.map(({ packageName, reason }) => `${packageName}: ${reason}`).join('\n'));
+     }
+-  }
+ 
+-  for (const [name, expected] of Object.entries(lock.packages)) {
+-    checkVersion(name, expected, () => fromInstall(`${name}/package.json`).version);
+-  }
+-  for (const [name, minimum] of Object.entries(lock.minimumPackages)) {
+-    checkVersion(name, minimum, () => fromDesktop(join(desktopDir, 'node_modules', name, 'package.json')).version, true);
+-  }
++    // 探针只校验版本、桌面 profile 与插件状态，不启动插件运行时不加载任何账号。
++    if (mode === 'probe') {
++      process.stdout.write(`${JSON.stringify({
++        core: actualVersions,
++        verified: lock.packages,
++        range: packageRange,
++        ...(rangeLabel ? { rangeLabel } : {}),
++        compatibility: warnings.length ? 'unverified' : 'verified',
++        warnings,
++        plugin,
++      })}\n`);
++      return;
++    }
+ 
+-  diagnostic = { phase: 'profile-init', code: 'profile-unavailable' };
+-  const {
+-    initProfile, loadLayeredEnv, loadOverlayPatches, loadProfileDirectory,
+-    readProfileManifest, writeProfileBundles,
+-  } = await import(pathToFileURL(fromInstall.resolve(appBoot)));
+-  const { runProfile } = await import(pathToFileURL(fromInstall.resolve('@deepseek-ai/dsh/profile-boot')));
+-
+-  const bundles = ['@deepseek-ai/dsh-base', '@deepseek-ai/dsh-sdk-app', '@deepseek-ai/dsh-experimental-auto-review'];
+-  initProfile(DSH_PROFILE_DIR, bundles);
+-  const installedProfile = readProfileManifest(DSH_PROFILE, DSH_PROFILE_DIR);
+-  if (JSON.stringify(installedProfile.dsh?.profile?.bundles) !== JSON.stringify(bundles)) {
+-    writeProfileBundles(DSH_PROFILE_DIR, installedProfile, bundles);
+-  }
+-  const profile = loadProfileDirectory(DSH_PROFILE, DSH_PROFILE_DIR, installAnchor);
+-  if (profile.skippedBundles.length) {
+-    throw new Error(profile.skippedBundles.map(({ packageName, reason }) => `${packageName}: ${reason}`).join('\n'));
+-  }
++    const desktopPatch = join(desktopDir, 'cordis.patch.yml');
++    const providerPatches = existsSync(desktopPatch)
++      ? selectProviderPatches(loadOverlayPatches(DSH_PROFILE, desktopPatch), { includeSubscription: plugin.available })
++      : [];
++    let subscriptionEntry = null;
++    if (plugin.available) {
++      subscriptionEntry = pathToFileURL(fromDesktop.resolve(subscription)).href;
++      // 桌面订阅插件与所选 EXE 共用 schema；外部插件目录也可能解析到全局 CLI 的旧版。
++      registerHooks({
++        resolve(specifier, context, nextResolve) {
++          if (context.parentURL === subscriptionEntry && specifier === '@deepseek-ai/schemastery') {
++            return nextResolve(specifier, { ...context, parentURL: pathToFileURL(installAnchor).href });
++          }
++          return nextResolve(specifier, context);
++        },
++      });
++      profile.patches.push({ insert: [{
++        id: subscriptionId,
++        name: subscriptionEntry,
++        config: subscriptionConfig(),
++      }] });
++    }
++    profile.patches.push(...providerPatches.map(patch => patch.id !== subscriptionId ? patch : {
++      ...patch,
++      ...(patch.name === subscription || (typeof patch.name === 'string' && patch.name.startsWith(`${subscription}/`))
++        ? { name: subscriptionEntry } : {}),
++      ...(Object.hasOwn(patch, 'config') ? { config: subscriptionConfig(patch.config) } : {}),
++    }));
+ 
+-  const providerIds = new Set(['llm-deepseek', 'llm-deepseek-account', 'llm-pi-ai', subscriptionId]);
+-  const desktopPatch = join(desktopDir, 'cordis.patch.yml');
+-  const providerPatches = existsSync(desktopPatch)
+-    ? loadOverlayPatches(DSH_PROFILE, desktopPatch).filter(patch => providerIds.has(patch.id) && !patch.insert)
+-    : [];
+-  const subscriptionEntry = pathToFileURL(fromDesktop.resolve(subscription)).href;
+-  // 桌面订阅插件与所选 EXE 共用 schema；外部插件目录也可能解析到全局 CLI 的旧版。
+-  registerHooks({
+-    resolve(specifier, context, nextResolve) {
+-      if (context.parentURL === subscriptionEntry && specifier === '@deepseek-ai/schemastery') {
+-        return nextResolve(specifier, { ...context, parentURL: pathToFileURL(installAnchor).href });
++    // 调用方的 llm-pi-ai 叠加行在内存中与桌面配置合并，避免整行覆盖或复制认证值。
++    const remainingPatchFiles = [];
++    let overlayProviders = null;
++    for (const file of patchFiles) {
++      const rows = loadOverlayPatches(DSH_PROFILE, file);
++      let hasPiAi = false;
++      for (const row of rows) {
++        if (row.insert) {
++          const regular = [];
++          for (const entry of row.insert) {
++            if (entry.id !== 'llm-pi-ai') {
++              regular.push(entry);
++              continue;
++            }
++            hasPiAi = true;
++            const providers = entry.config?.providers;
++            if (!providers || typeof providers !== 'object' || Array.isArray(providers)) {
++              throw new Error('llm-pi-ai 叠加配置缺少 providers 对象。');
++            }
++            overlayProviders = { ...(overlayProviders ?? {}), ...providers };
++          }
++          if (regular.length) profile.patches.push({ ...row, insert: regular });
++          continue;
++        }
++        if (row.id === 'llm-pi-ai') {
++          hasPiAi = true;
++          const providers = row.config?.providers;
++          if (!providers || typeof providers !== 'object' || Array.isArray(providers)) {
++            throw new Error('llm-pi-ai 叠加配置缺少 providers 对象。');
++          }
++          overlayProviders = { ...(overlayProviders ?? {}), ...providers };
++          continue;
++        }
++        profile.patches.push(row);
+       }
+-      return nextResolve(specifier, context);
+-    },
+-  });
+-  profile.patches.push({ insert: [{
+-    id: subscriptionId,
+-    name: subscriptionEntry,
+-    config: subscriptionConfig(),
+-  }] }, ...providerPatches.map(patch => patch.id !== subscriptionId ? patch : {
+-    ...patch,
+-    ...(patch.name === subscription ? { name: subscriptionEntry } : {}),
+-    ...(Object.hasOwn(patch, 'config') ? { config: subscriptionConfig(patch.config) } : {}),
+-  }));
+-  const sdkLayer = profile.layers.find(({ packageName }) => packageName === '@deepseek-ai/dsh-sdk-app');
+-  const sdkServer = sdkLayer?.patches.flatMap(({ insert }) => insert ?? [])
+-    .find(({ id }) => id === 'sdk-jsonrpc-server');
+-  if (!sdkServer) throw new Error('DSH SDK bundle 缺少 sdk-jsonrpc-server 插入行。');
+-  sdkServer.name = new URL('./plugins/phainon-sdk-control/index.mjs', import.meta.url).href;
+-  if (mode === 'models' || mode === 'dialogue') {
+-    profile.patches.push({ id: sdkServer.id, disabled: true });
+-  }
++      if (!hasPiAi) remainingPatchFiles.push(file);
++    }
++    if (overlayProviders) {
++      let target = null;
++      for (const row of profile.patches) {
++        if (!row.insert && row.id === 'llm-pi-ai') target = row;
++      }
++      if (target) {
++        target.config = mergePiAiConfig(target.config, overlayProviders);
++      } else {
++        profile.patches.push({ id: 'llm-pi-ai', config: { providers: overlayProviders } });
++      }
++    }
+ 
+-  diagnostic = { phase: 'runtime-boot', code: 'boot-failed' };
+-  const { ctx, shutdown } = await runProfile({
+-    environment: loadLayeredEnv(DSH_PROFILE),
+-    profile: DSH_PROFILE,
+-    args: [],
+-    patchFiles: [profilePatch, ...patchFiles],
+-    resolvedProfile: { installAnchor, profile },
+-  });
++    const sdkLayer = profile.layers.find(({ packageName }) => packageName === '@deepseek-ai/dsh-sdk-app');
++    const sdkServer = sdkLayer?.patches.flatMap(({ insert }) => insert ?? [])
++      .find(({ id }) => id === 'sdk-jsonrpc-server');
++    if (!sdkServer) throw new Error('DSH SDK bundle 缺少 sdk-jsonrpc-server 插入行。');
++    sdkServer.name = new URL('./plugins/phainon-sdk-control/index.mjs', import.meta.url).href;
++    if (mode === 'models' || mode === 'dialogue') {
++      profile.patches.push({ id: sdkServer.id, disabled: true });
++    }
+ 
+-  await ctx.loader.await();
+-  const providers = ctx.llm.listProviders();
+-  const permissions = new Set(ctx.permissionPresets.catalog().options.map(({ value }) => value));
+-  const missingPermissions = ['read-only', 'workspace-write', 'danger-full-access', 'auto']
+-    .filter(value => !permissions.has(value));
+-  const hasCodex = providers.some(({ id }) => id === 'codex-chatgpt');
+-  if (!hasCodex || missingPermissions.length) {
+-    await shutdown.shutdown(1);
+-    const missing = [...(hasCodex ? [] : ['codex-chatgpt']), ...missingPermissions];
+-    throw new Error(`phainon-sdk 启动后缺少注册项：${missing.join('、')}`);
+-  }
++    diagnostic = { phase: 'runtime-boot', code: 'boot-failed' };
++    const { ctx, shutdown } = await runProfile({
++      environment: loadLayeredEnv(DSH_PROFILE),
++      profile: DSH_PROFILE,
++      args: [],
++      patchFiles: [profilePatch, ...remainingPatchFiles],
++      resolvedProfile: { installAnchor, profile },
++    });
+ 
+-  if (mode === 'dialogue') {
+-    diagnostic = { phase: 'dialogue-bridge', code: 'dialogue-bridge-failed' };
+-    const { serveDialogue } = await import('./dialogue-bridge.mjs');
+-    try {
+-      await serveDialogue(ctx.llm);
+-    } finally {
+-      await shutdown.shutdown(0);
++    await ctx.loader.await();
++    const providers = ctx.llm.listProviders();
++    const permissions = new Set(ctx.permissionPresets.catalog().options.map(({ value }) => value));
++    const missingPermissions = ['read-only', 'workspace-write', 'danger-full-access', 'auto']
++      .filter(value => !permissions.has(value));
++    if (missingPermissions.length) {
++      let cleanup = null;
++      try { await shutdown.shutdown(1); } catch (error) { cleanup = error; }
++      const suffix = cleanup ? `（关闭 DSH 失败：${safeError(cleanup)}）` : '';
++      throw new Error(`桌面 DSH 未注册原生权限预设：${missingPermissions.join('、')}${suffix}`);
+     }
+-  } else if (mode === 'models') {
+-    diagnostic = { phase: 'model-catalog', code: 'catalog-failed' };
+-    try {
+-      const catalog = await Promise.all(providers.map(async ({ id }) => ({
+-        provider: id,
+-        models: (await ctx.llm.listModels(id)).map(model => model.id),
+-      })));
+-      process.stdout.write(`${JSON.stringify(catalog)}\n`);
+-    } finally {
+-      await shutdown.shutdown(0);
++
++    const requiredProvider = (process.env.PHAINON_DSH_REQUIRED_PROVIDER ?? '').trim();
++    const requiredModel = (process.env.PHAINON_DSH_REQUIRED_MODEL ?? '').trim();
++    if (mode === 'serve' && requiredProvider && requiredProvider !== 'deepseek-official'
++        && !providers.some(({ id }) => id === requiredProvider)) {
++      const expected = new Set(lock.pluginCatalog?.providers ?? []);
++      const pluginRoute = expected.has(requiredProvider);
++      let cleanup = null;
++      try { await shutdown.shutdown(1); } catch (error) { cleanup = error; }
++      diagnostic = {
++        phase: 'route-check',
++        code: pluginRoute && !plugin.available ? 'plugin-unavailable' : 'provider-unregistered',
++        provider: safeId(requiredProvider), model: safeId(requiredModel),
++      };
++      if (pluginRoute) {
++        diagnostic.package = subscription;
++        diagnostic.expected = plugin.minimum ?? undefined;
++        diagnostic.actual = plugin.version ?? undefined;
++      }
++      const hint = pluginRoute && !plugin.available ? `；${plugin.error ?? '订阅插件不可用'}` : '';
++      const suffix = cleanup ? `（关闭 DSH 失败：${safeError(cleanup)}）` : '';
++      throw new Error(`所选执行线路 ${requiredProvider} 未在桌面 DSH 注册${hint}${suffix}`);
+     }
++
++    if (mode === 'dialogue') {
++      diagnostic = { phase: 'dialogue-bridge', code: 'dialogue-bridge-failed' };
++      const { serveDialogue } = await import('./dialogue-bridge.mjs');
++      try {
++        await serveDialogue(ctx.llm);
++      } finally {
++        await shutdown.shutdown(0);
++      }
++    } else if (mode === 'models') {
++      diagnostic = { phase: 'model-catalog', code: 'catalog-failed' };
++      try {
++        const configurableResult = readConfigurableProviders(
++          typeof ctx.llm.listConfigurableProviders === 'function'
++            ? () => ctx.llm.listConfigurableProviders() : () => [],
++        );
++        const configurable = configurableResult.providers;
++        const catalogError = configurableResult.catalogError;
++        const expected = Array.isArray(lock.pluginCatalog?.providers) ? lock.pluginCatalog.providers : [];
++        const entries = mergeCatalogEntries({
++          native: providers, configurable, expected,
++          catalogVersion: lock.pluginCatalog?.version ?? null,
++        });
++        const catalog = await listCatalog(entries, id => ctx.llm.listModels(id));
++        process.stdout.write(`${JSON.stringify({
++          schema: 2, providers: catalog, plugin,
++          ...(catalogError ? { catalogError } : {}),
++        })}\n`);
++      } finally {
++        await shutdown.shutdown(0);
++      }
++    } else if (mode !== 'serve') {
++      try { await shutdown.shutdown(1); } catch { /* 主错误为未知模式 */ }
++      throw new Error(`未知 DSH 启动模式：${mode}`);
++    }
++  } catch (error) {
++    if (['EACCES', 'EPERM'].includes(error?.code) && error.syscall === 'open') {
++      diagnostic.ioError = error.code;
++      diagnostic.operation = error.syscall;
++    }
++    process.stderr.write(`PHAINON_DSH_DIAGNOSTIC ${JSON.stringify(diagnostic)}\n`);
++    throw error;
+   }
+-} catch (error) {
+-  if (['EACCES', 'EPERM'].includes(error?.code) && error.syscall === 'open') {
+-    diagnostic.ioError = error.code;
+-    diagnostic.operation = error.syscall;
+-  }
+-  process.stderr.write(`PHAINON_DSH_DIAGNOSTIC ${JSON.stringify(diagnostic)}\n`);
+-  throw error;
++}
++
++const invoked = process.argv[1]
++  ? pathToFileURL(process.argv[1]).href === import.meta.url
++  : false;
++if (invoked) {
++  const [mode, ...patchFiles] = process.argv.slice(2);
++  run(mode, patchFiles).catch(error => {
++    setImmediate(() => { throw error; });
++  });
+ }
+diff --git a/runtimes/dsh/dialogue-bridge.mjs b/runtimes/dsh/dialogue-bridge.mjs
+index edacf9e..1827ab2 100644
+--- a/runtimes/dsh/dialogue-bridge.mjs
++++ b/runtimes/dsh/dialogue-bridge.mjs
+@@ -35,11 +35,22 @@ function options({ provider, model, reasoningEffort, messages }) {
+ }
+ 
+ export async function serveDialogue(llm) {
++  const registered = new Set(llm.listProviders().map(({ id }) => id));
++  const builtin = new Set(['deepseek-official']);
+   const input = createInterface({ input: process.stdin, crlfDelay: Infinity });
+   await send({ type: 'ready' });
+   for await (const line of input) {
+     try {
+       const request = JSON.parse(line);
++      const provider = typeof request?.provider === 'string' ? request.provider : '';
++      const model = typeof request?.model === 'string' ? request.model : '';
++      if (!registered.has(provider) && !builtin.has(provider)) {
++        await send({
++          type: 'error', code: 'PROVIDER_UNREGISTERED', provider, model,
++          message: '所选对话线路未在桌面 DSH 注册；请确认订阅插件已安装并在桌面端启用。',
++        });
++        continue;
++      }
+       let finish;
+       for await (const chunk of llm.stream(options(request))) {
+         if (chunk.type === 'text-delta') await send({ type: 'delta', text: chunk.text });
+diff --git a/runtimes/dsh/manifest.json b/runtimes/dsh/manifest.json
+index 6741c0c..59d856e 100644
+--- a/runtimes/dsh/manifest.json
++++ b/runtimes/dsh/manifest.json
+@@ -4,19 +4,35 @@
+   "source_profile": "desktop",
+   "phase0_spike_verified": true,
+   "packages": {
+-    "@deepseek-ai/dsh": "0.2.2-rc.3",
+-    "@deepseek-ai/dsh-base": "0.2.2-rc.3",
+-    "@deepseek-ai/dsh-sdk-app": "0.2.2-rc.3",
+-    "@deepseek-ai/dsh-sdk-jsonrpc-server": "0.2.2-rc.3",
+-    "@deepseek-ai/dsh-sdk-protocol": "0.2.2-rc.3",
+-    "@deepseek-ai/dsh-experimental-auto-review": "0.2.2-rc.3"
++    "@deepseek-ai/dsh": "0.2.2-rc.5",
++    "@deepseek-ai/dsh-base": "0.2.2-rc.5",
++    "@deepseek-ai/dsh-sdk-app": "0.2.2-rc.5",
++    "@deepseek-ai/dsh-sdk-jsonrpc-server": "0.2.2-rc.5",
++    "@deepseek-ai/dsh-sdk-protocol": "0.2.2-rc.5",
++    "@deepseek-ai/dsh-experimental-auto-review": "0.2.2-rc.5"
+   },
++  "packageRange": ">=0.2.2-rc.5 <0.3.0-0",
+   "minimumPackages": {
+-    "@eddyskywalker/dsh-chatgpt-subscription": "0.80.4"
++    "@eddyskywalker/dsh-chatgpt-subscription": "1.8.0"
++  },
++  "pluginCatalog": {
++    "package": "@eddyskywalker/dsh-chatgpt-subscription",
++    "version": "1.8.0",
++    "source": "subscription-plugin-public-readme",
++    "providers": [
++      "codex-chatgpt", "claude-subscription", "claude-api", "chatgpt-api", "kimi-code",
++      "minimax-code", "glm-coding-plan", "step-code", "command-code", "cline-pass",
++      "qoder", "opendesign", "workbuddy-subscription", "qianwen-token-plan", "relayone",
++      "sub2api", "ollama", "antigravity-acp", "aws-quick", "opencode-go", "copilot",
++      "volcengine-ark", "qianfan-token-plan", "longcat", "xiaomi-mimo", "tencent-tokenhub",
++      "alibaba-token-plan", "opencode-zen", "grok"
++    ]
+   },
+   "bundledBridgeSha256": {
+-    "desktop-sdk.mjs": "45951d340e2d629a556065395b173d9e56052575dc9b07f72da13fdd9be08996",
+-    "dialogue-bridge.mjs": "d324c9ac4469bf5b297b73f676751bbc807b0b59074b3a406c6ebc5161bccc60",
++    "desktop-sdk.mjs": "1fc8a488e2294b4a69262fa36e8ab6a0ee24a416e239c283cc7a98c01055601e",
++    "desktop-sdk-catalog.mjs": "744701a7fc41bde4c4eeb2a5f420ecd98b5030970361c37630fe66a30e68b60d",
++    "desktop-sdk-version.mjs": "c81609eed54f3d4bb32a23b34d66df4134898b250aab166af108f02222dcef4b",
++    "dialogue-bridge.mjs": "096d2d3a07979c5abdc3f1dfc950a60c2c831201cd5c028edc3e7b7669b1ec24",
+     "profiles/phainon-sdk/cordis.patch.yml": "1bb983d51dc6c26323b048fc34400150756202c3cbd99a1b9e5ac72c24882dab",
+     "plugins/phainon-sdk-control/index.mjs": "2d2bce2d30904fd2ff8afd7b3b61b48b6cc99c9c7ad8f07a75e942b98ae57b65",
+     "plugins/phainon-sdk-control/tool-replay.mjs": "32b5cdee5d66c0efba7176e8f54e90250bb2f321421f60ab3522563845adcd5e"
+diff --git a/scripts/prepare-dsh-bundle.ps1 b/scripts/prepare-dsh-bundle.ps1
+index 8268f4d..5a0eb35 100644
+--- a/scripts/prepare-dsh-bundle.ps1
++++ b/scripts/prepare-dsh-bundle.ps1
+@@ -9,21 +9,35 @@ $packages = @(
+     '@deepseek-ai/dsh-experimental-auto-review'
+ )
+ $version = '^\d+\.\d+\.\d+(-(?:alpha|beta|rc)\.\d+)?$'
++$catalog = $manifest.pluginCatalog
++$expectedProviders = 29
+ if ($manifest.schema_version -ne 1 -or $manifest.target_distribution -ne 'dsh-desktop' -or
+-    $manifest.source_profile -ne 'desktop' -or $manifest.packages.Count -ne $packages.Count -or
++    $manifest.source_profile -ne 'desktop' -or [string]::IsNullOrWhiteSpace($manifest.packageRange) -or
++    $manifest.packages.Count -ne $packages.Count -or
+     ($manifest.packages.Values | Select-Object -Unique).Count -ne 1 -or
+     $manifest.minimumPackages.Count -ne 1 -or
+     $manifest.minimumPackages['@eddyskywalker/dsh-chatgpt-subscription'] -notmatch $version -or
++    $catalog.package -ne '@eddyskywalker/dsh-chatgpt-subscription' -or
++    $catalog.version -notmatch $version -or [string]::IsNullOrWhiteSpace($catalog.source) -or
++    $catalog.providers.Count -ne $expectedProviders -or
++    ($catalog.providers | Select-Object -Unique).Count -ne $expectedProviders -or
++    ($catalog.providers | Where-Object { $_ -notmatch '^[a-z0-9][a-z0-9-]*$' }).Count -ne 0 -or
+     $manifest.serverInfo.name -ne 'deepseek-harness-sdk-runtime' -or $manifest.serverInfo.version -notmatch $version) {
+     throw 'DSH 清单与桌面版包锁定契约不符。'
+ }
+ foreach ($package in $packages) {
+     if ($manifest.packages[$package] -notmatch $version) { throw "DSH 软件包缺少确切版本：$package" }
+ }
++$baseline = @($manifest.packages.Values | Select-Object -Unique)[0]
++$range = [regex]::Match([string]$manifest.packageRange, '^>=([0-9]+\.[0-9]+\.[0-9]+(?:-(?:alpha|beta|rc)\.[0-9]+)?) <0\.3\.0-0$')
++if (-not $range.Success -or $range.Groups[1].Value -ne $baseline) {
++    throw "DSH 核心包支持范围必须从已验证基线 $baseline 起并止于 0.3.0-0：$($manifest.packageRange)"
++}
+ 
+-# 仅把这五个仓库源文件和清单作为构建输入，不复制整个运行时目录。
++# 仅把桥接源文件和清单作为构建输入，不复制整个运行时目录。
+ $files = @(
+-    'desktop-sdk.mjs', 'dialogue-bridge.mjs', 'profiles/phainon-sdk/cordis.patch.yml',
++    'desktop-sdk.mjs', 'desktop-sdk-catalog.mjs', 'desktop-sdk-version.mjs', 'dialogue-bridge.mjs',
++    'profiles/phainon-sdk/cordis.patch.yml',
+     'plugins/phainon-sdk-control/index.mjs', 'plugins/phainon-sdk-control/tool-replay.mjs'
+ )
+ if ($manifest.bundledBridgeSha256.Count -ne $files.Count) { throw 'DSH 桥接文件签名清单数量不符。' }
+diff --git a/src/phainon_agent/backend/connections.py b/src/phainon_agent/backend/connections.py
+index d983b91..86482cc 100644
+--- a/src/phainon_agent/backend/connections.py
++++ b/src/phainon_agent/backend/connections.py
+@@ -1,19 +1,66 @@
+ import asyncio
++import json
++import subprocess
+ from contextlib import aclosing, closing, contextmanager
+ from dataclasses import dataclass
++from pathlib import Path
++from tempfile import TemporaryDirectory
+ 
+-from phainon_agent.backend.connections_dsh import DshLaunch, execution_driver, execution_launch, selection
++from phainon_agent.backend.connections_dsh import (
++    DshLaunch, execution_driver, execution_launch, probe_runtime, selection,
++)
+ from phainon_agent.backend.connections_http import list_standard_models, standard_dialogue
+ from phainon_agent.backend.library import DshModel, list_dsh_models
+ from phainon_agent.backend.settings import ApplicationSettings, ConnectionProfile
+ from phainon_agent.core.dialogue import DialogueMessage, DialogueModel
++from phainon_agent.core.execution import ProjectRef, TaskRequest
+ from phainon_agent.drivers.dialogue.dsh_bridge import DshBridgeDialogueModel
++from phainon_agent.drivers.execution.dsh_diagnostics import primary_diagnostic, public_stderr
+ from phainon_agent.drivers.execution.dsh_sdk import DshSdkDriver
+ from phainon_agent.storage.sqlite import SQLiteStore
+ 
+ _PROBE_MESSAGES: tuple[DialogueMessage, ...] = (
+     ('user', 'Reply with OK.'),
+ )
++_TOOL_PROBE = (
++    '这是连接自检。请只调用一个只读工具检查当前项目目录，不要修改任何文件；'
++    '然后用一句话报告工具结果。'
++)
++_NOT_TESTED = {'ok': None, 'status': 'not-tested'}
++_NOT_REQUIRED = {'ok': None, 'status': 'not-required'}
++
++
++def _probe_warnings(value: object) -> list[dict[str, str]]:
++    if not isinstance(value, list):
++        return []
++    rows: list[dict[str, str]] = []
++    for item in value:
++        if not isinstance(item, dict) or item.get('code') != 'version-unverified':
++            continue
++        row = {'code': 'version-unverified'}
++        for key in ('package', 'verified', 'actual', 'range', 'rangeLabel'):
++            field = item.get(key)
++            if isinstance(field, str) and len(field) <= 256:
++                row[key] = field
++        rows.append(row)
++    return rows
++
++
++def _probe_versions(value: object) -> dict[str, str] | None:
++    if not isinstance(value, dict):
++        return None
++    rows = {key: version for key, version in value.items()
++            if isinstance(key, str) and isinstance(version, str)
++            and len(key) <= 128 and len(version) <= 64}
++    return rows or None
++
++
++def _check(status: str, detail: str = '', *, ok: bool = True) -> dict:
++    return {'ok': ok, 'status': status, **({'detail': detail} if detail else {})}
++
++
++def _failed(status: str, detail: str) -> dict:
++    return {'ok': False, 'status': status, 'detail': detail}
+ 
+ 
+ @dataclass(frozen=True, slots=True)
+@@ -63,15 +110,74 @@ class ConnectionService:
+     def execution_route_id(self) -> str:
+         return self._settings.execution_route_id()
+ 
+-    def probe_dsh(self, params: dict) -> dict:
++    async def probe_dsh(self, params: dict) -> dict:
+         settings = self._settings.read()
+         executable = settings.merged({'dsh_exe': params.get('dsh_exe', settings.dsh_exe)}).dsh_exe
++        return await self._probe(executable)
++
++    async def _probe(self, executable: str, profile: ConnectionProfile | None = None) -> dict:
+         try:
+-            argv, _ = DshLaunch(executable)()
++            raw = await asyncio.to_thread(probe_runtime, executable)
+         except FileNotFoundError as exc:
+-            return {'found': False, 'path': '', 'error': {'code': 'FileNotFoundError',
+-                    'message': self.redact_error(str(exc))}}
+-        return {'found': True, 'path': argv[0]}
++            message = self.redact_error(str(exc), profile)
++            if 'desktop profile' in message or 'DSH_HOME' in message:
++                stage = 'profile'
++            else:
++                stage = 'install' if '安装归档' in message else 'executable'
++            return {'found': stage != 'executable', 'path': executable, 'stage': stage,
++                    'ready': False, 'compatibility': 'unknown',
++                    'error': {'code': 'FileNotFoundError', 'message': message}}
++        except subprocess.TimeoutExpired:
++            return {'found': True, 'path': executable, 'stage': 'process', 'ready': False,
++                    'compatibility': 'unknown',
++                    'error': {'code': 'TimeoutError',
++                              'message': 'DSH 运行时探测超时，未确认版本与 profile 状态。'}}
++        except (OSError, ValueError) as exc:
++            return {'found': True, 'path': executable, 'stage': 'process', 'ready': False,
++                    'compatibility': 'unknown',
++                    'error': {'code': type(exc).__name__,
++                              'message': self.redact_error(str(exc), profile)}}
++
++        diagnostics = public_stderr(raw['stderr'])
++        structured = primary_diagnostic(diagnostics)
++        if raw['returncode'] != 0:
++            phase = structured.split(' ', 1)[0].removeprefix('phase=') if structured else ''
++            stage = {'version-check': 'version', 'profile-init': 'profile',
++                     'runtime-boot': 'runtime', 'model-catalog': 'catalog'}.get(phase, 'process')
++            message = (f'DSH 运行时未就绪：{structured}' if structured else
++                       f'DSH 运行时就绪探测失败（退出码 {raw["returncode"]}）')
++            return {'found': True, 'path': raw['path'], 'stage': stage, 'ready': False,
++                    'compatibility': 'incompatible' if stage == 'version' else 'unknown',
++                    'diagnostics': list(diagnostics),
++                    'error': {'code': 'DSH_RUNTIME_NOT_READY',
++                              'message': self.redact_error(message, profile)}}
++        try:
++            payload = json.loads(raw['stdout'].strip() or '')
++        except (ValueError, UnicodeError):
++            payload = None
++        if not isinstance(payload, dict) or not isinstance(payload.get('core'), dict):
++            return {'found': True, 'path': raw['path'], 'stage': 'process', 'ready': False,
++                    'compatibility': 'unknown', 'diagnostics': list(diagnostics),
++                    'error': {'code': 'DSH_PROBE_OUTPUT_INVALID',
++                              'message': 'DSH 就绪探测返回了无效结果。'}}
++        warnings = _probe_warnings(payload.get('warnings'))
++        compatibility = payload.get('compatibility')
++        if warnings:
++            compatibility = 'unverified'
++        elif compatibility not in ('verified', 'unverified'):
++            compatibility = 'unknown'
++        return {
++            'found': True, 'path': raw['path'], 'stage': 'ready', 'ready': True,
++            'compatibility': compatibility,
++            'version': payload['core'],
++            'verified': _probe_versions(payload.get('verified')),
++            'range': payload.get('range') if isinstance(payload.get('range'), str) else None,
++            'rangeLabel': (payload.get('rangeLabel')
++                           if isinstance(payload.get('rangeLabel'), str) else None),
++            'warnings': warnings,
++            'plugin': payload.get('plugin') if isinstance(payload.get('plugin'), dict) else None,
++            'diagnostics': list(diagnostics),
++        }
+ 
+     def _draft(self, params: dict) -> tuple[ConnectionProfile, str, str]:
+         settings = self._settings.read()
+@@ -95,23 +201,95 @@ class ConnectionService:
+             else:
+                 async with DshSdkDriver(launch=DshLaunch(executable)) as driver:
+                     values = await list_dsh_models(driver)
+-        return [{'provider': self.redact_error(row['provider'], profile),
+-                 'model': self.redact_error(row['model'], profile)} for row in values]
++        return [self._safe_row(row, profile) for row in values]
+ 
+     async def test_connection(self, params: dict) -> dict:
+         profile, executable, target = self._draft(params)
++        check_tools = target == 'execution' and params.get('tools') is True
++        checks = {
++            'runtime': dict(_NOT_TESTED), 'sdk': dict(_NOT_TESTED),
++            'route': dict(_NOT_TESTED), 'text': dict(_NOT_TESTED),
++            'tools': dict(_NOT_TESTED),
++        }
+         with self._protect(profile):
+-            async with asyncio.timeout(40):
+-                if profile.channel == 'standard_api' and target == 'dialogue':
++            try:
++                if target == 'dialogue' and profile.channel == 'standard_api':
++                    checks['runtime'] = _check(
++                        'not-required', '标准 HTTP 角色对话不依赖桌面 DSH。')
++                    checks['sdk'] = dict(_NOT_REQUIRED)
++                    checks['route'] = dict(_NOT_REQUIRED)
++                    checks['tools'] = _check('not-applicable', '角色对话不开放执行工具。', ok=None)
+                     await _test_reply(standard_dialogue(profile))
++                    checks['text'] = _check('ok', '已收到文字回复。')
++                else:
++                    probe = await self._probe(executable, profile)
++                    checks['runtime'] = (
++                        _check('ready', '桌面 DSH 版本、profile 与插件状态已读取。')
++                        if probe['ready'] else _failed(probe['stage'], probe['error']['message'])
++                    )
++                    if not probe['ready']:
++                        return self._result(profile, checks)
++                    if target == 'execution':
++                        await self._test_execution(profile, executable, checks, check_tools)
++                    else:
++                        checks['tools'] = _check('not-applicable', '角色对话不开放执行工具。', ok=None)
++                        launch = DshLaunch(executable)
++                        with closing(launch):
++                            await _test_reply(_subscription(profile, launch))
++                        checks['sdk'] = _check('dialogue-bridge', '对话桥已完成一次模型调用。')
++                        checks['route'] = _check('ok', '所选订阅线路返回了文字回复。')
++                        checks['text'] = _check('ok', '已收到文字回复。')
++            except Exception as exc:
++                code = getattr(exc, 'code', type(exc).__name__)
++                return {**self._result(profile, checks, ok=False),
++                        'error': {'code': code,
++                                  'message': self.redact_error(str(exc), profile)}}
++        return self._result(profile, checks)
++
++    async def _test_execution(
++        self, profile: ConnectionProfile, executable: str, checks: dict, check_tools: bool,
++    ) -> None:
++        model = selection(profile, execution=True)
++        if model is None:
++            raise ValueError('请先配置要检测的模型')
++        launch = execution_launch(executable, profile)
++        with closing(launch), TemporaryDirectory(prefix='connection-readonly-') as directory:
++            async with execution_driver(profile, launch) as driver:
++                ref = await driver.open_session(
++                    ProjectRef(Path(directory)), permission_preset='read-only',
++                )
++                checks['sdk'] = _check('ok', 'DSH SDK 已初始化并打开只读会话。')
++                checks['route'] = _check('ok', f'{model.provider}/{model.model} 已通过 initialize 校验。')
++                if check_tools:
++                    checks['tools'] = await _test_tools(driver, ref)
+                 else:
+-                    is_execution = target == 'execution'
+-                    launch = (execution_launch(executable, profile) if is_execution
+-                              else DshLaunch(executable))
+-                    with closing(launch):
+-                        await _test_reply(_subscription(profile, launch, execution=is_execution))
+-        return {'ok': True, 'provider': self.redact_error(profile.provider, profile),
+-                'model': self.redact_error(profile.model, profile)}
++                    checks['tools'] = _check(
++                        'not-tested',
++                        '尚未发起模型调用；如需验证工具回合，请手动运行只读工具检测。',
++                        ok=None,
++                    )
++
++    def _result(self, profile: ConnectionProfile, checks: dict, *, ok: bool | None = None) -> dict:
++        if ok is None:
++            relevant = [checks[key] for key in ('runtime', 'sdk', 'route', 'text')]
++            if checks['tools']['status'] not in ('not-tested', 'not-applicable', 'not-required'):
++                relevant.append(checks['tools'])
++            ok = all(check['ok'] is not False for check in relevant)
++        return {'ok': bool(ok), 'provider': self.redact_error(profile.provider, profile),
++                'model': self.redact_error(profile.model, profile),
++                'channel': profile.channel, 'checks': checks}
++
++    def _safe_row(self, row: DshModel, profile: ConnectionProfile) -> DshModel:
++        safe: DshModel = {}
++        for key, value in row.items():
++            if isinstance(value, str):
++                safe[key] = self.redact_error(value, profile)
++            elif isinstance(value, list):
++                safe[key] = [self.redact_error(item, profile) if isinstance(item, str) else item
++                             for item in value]
++            else:
++                safe[key] = value
++        return safe
+ 
+     def drivers(self) -> DriverPair:
+         settings = self._settings.read()
+@@ -195,3 +373,35 @@ async def _test_reply(dialogue: DialogueModel) -> None:
+                 got_reply = bool(chunk.strip()) or got_reply
+         if not got_reply:
+             raise RuntimeError('检测请求没有收到文字回复')
++
++
++async def _test_tools(driver: DshSdkDriver, ref) -> dict:
++    request = TaskRequest('connection-readonly-probe', 'connection-readonly-probe', _TOOL_PROBE)
++    started = False
++    completed: bool | None = None
++    try:
++        async with asyncio.timeout(120):
++            async with aclosing(driver.run_turn(ref, request)) as events:
++                async for event in events:
++                    if event.event_type == 'tool.started':
++                        started = True
++                    elif event.event_type == 'tool.completed' and started:
++                        completed = event.payload.get('ok') is True
++                    elif event.event_type == 'approval.requested':
++                        return _failed(
++                            'approval-required',
++                            '工具回合触发了桌面 DSH 原生审批；自检不会自动放行，'
++                            '请前往执行界面人工裁决。',
++                        )
++                    elif event.event_type in ('turn.failed', 'turn.cancelled'):
++                        code = event.payload.get('error_code') or event.event_type
++                        return _failed(event.event_type, f'工具回合未完成：{code}')
++                    elif event.event_type == 'turn.completed':
++                        if completed is True:
++                            return _check('observed', '已观察到真实工具回合成功完成。')
++                        if completed is False:
++                            return _failed('tool-failed', '工具回合已执行，但工具返回失败。')
++                        return _failed('not-observed', '模型回合结束，但没有观察到工具调用。')
++    except TimeoutError:
++        return _failed('timeout', '只读工具检测超时，未确认工具回合可用。')
++    return _failed('not-observed', '模型回合结束，但没有观察到工具调用。')
+diff --git a/src/phainon_agent/backend/connections_dsh.py b/src/phainon_agent/backend/connections_dsh.py
+index c4012b9..eb40fa4 100644
+--- a/src/phainon_agent/backend/connections_dsh.py
++++ b/src/phainon_agent/backend/connections_dsh.py
+@@ -1,5 +1,8 @@
++import os
++import subprocess
+ from pathlib import Path
+ from tempfile import TemporaryDirectory
++from typing import Any
+ from urllib.parse import urlsplit
+ 
+ import yaml
+@@ -48,6 +51,20 @@ def _overlay(profile: ConnectionProfile) -> tuple[dict, str]:
+     return {'id': 'llm-pi-ai', 'config': {'providers': {_STANDARD_ROUTE: route}}}, key
+ 
+ 
++def _executable_path(executable: str) -> Path | None:
++    if not executable:
++        return None
++    try:
++        path = Path(executable).expanduser().resolve(strict=True)
++    except FileNotFoundError:
++        raise FileNotFoundError('未找到 DSH 可执行文件；请选择桌面版 DeepSeek Harness EXE。') from None
++    if path.is_dir():
++        path = path / _EXECUTABLE
++    if path.suffix.lower() != '.exe' or not path.is_file():
++        raise FileNotFoundError('所选路径没有桌面版 DeepSeek Harness EXE')
++    return path
++
++
+ class DshLaunch:
+     def __init__(self, executable: str, profile: ConnectionProfile | None = None) -> None:
+         self._executable = executable
+@@ -56,15 +73,10 @@ class DshLaunch:
+         self._patch: Path | None = None
+         self._key = ''
+ 
+-    def __call__(self, *, list_models: bool = False, dialogue: bool = False
+-                 ) -> tuple[list[str], dict[str, str]]:
+-        options = {'list_models': list_models, 'dialogue': dialogue}
+-        if self._executable:
+-            path = Path(self._executable).expanduser().resolve(strict=True)
+-            if path.is_dir():
+-                path = path / _EXECUTABLE
+-            if path.suffix.lower() != '.exe' or not path.is_file():
+-                raise FileNotFoundError('所选路径没有桌面版 DeepSeek Harness EXE')
++    def __call__(self, *, list_models: bool = False, dialogue: bool = False,
++                 probe: bool = False) -> tuple[list[str], dict[str, str]]:
++        options = {'list_models': list_models, 'dialogue': dialogue, 'probe': probe}
++        if path := _executable_path(self._executable):
+             options['executable'] = path
+         argv, env = desktop_sdk_launch(**options)
+         if self._profile is not None:
+@@ -86,6 +98,16 @@ class DshLaunch:
+             self._temp, self._patch = None, None
+ 
+ 
++def probe_runtime(executable: str, *, timeout: float = 30.0) -> dict[str, Any]:
++    argv, env = DshLaunch(executable)(probe=True)
++    result = subprocess.run(
++        argv, env=env, capture_output=True, text=True, encoding='utf-8', errors='replace',
++        timeout=timeout, creationflags=subprocess.CREATE_NO_WINDOW if os.name == 'nt' else 0,
++    )
++    return {'path': argv[0], 'returncode': result.returncode,
++            'stdout': result.stdout, 'stderr': result.stderr}
++
++
+ def execution_launch(executable: str, profile: ConnectionProfile) -> DshLaunch:
+     overlay = profile if profile.channel == 'standard_api' and profile.endpoint and profile.model else None
+     return DshLaunch(executable, overlay)
+diff --git a/src/phainon_agent/backend/connections_http.py b/src/phainon_agent/backend/connections_http.py
+index 23557f5..e9d458c 100644
+--- a/src/phainon_agent/backend/connections_http.py
++++ b/src/phainon_agent/backend/connections_http.py
+@@ -41,7 +41,12 @@ async def list_standard_models(profile: ConnectionProfile) -> list[DshModel]:
+             if profile.provider != 'anthropic' or not body.get('has_more'):
+                 break
+             cursor = body['last_id']
+-    return [{'provider': profile.provider, 'model': model} for model in sorted(models)]
++    models = sorted(models)
++    if not models:
++        return [{'provider': profile.provider, 'model': '', 'source': 'standard-api',
++                 'registered': True, 'status': 'empty', 'tools': 'unknown'}]
++    return [{'provider': profile.provider, 'model': model, 'source': 'standard-api',
++             'registered': True, 'status': 'ok', 'tools': 'unknown'} for model in models]
+ 
+ 
+ _ANTHROPIC_HISTORY = (
+diff --git a/src/phainon_agent/backend/library.py b/src/phainon_agent/backend/library.py
+index 3e60694..a37e908 100644
+--- a/src/phainon_agent/backend/library.py
++++ b/src/phainon_agent/backend/library.py
+@@ -39,6 +39,17 @@ class CardSummary(TypedDict):
+ class DshModel(TypedDict):
+     provider: str
+     model: str
++    display_name: NotRequired[str]
++    name: NotRequired[str]
++    description: NotRequired[str]
++    badge: NotRequired[str]
++    input_modalities: NotRequired[list[str]]
++    source: NotRequired[str]
++    source_version: NotRequired[str]
++    registered: NotRequired[bool]
++    status: NotRequired[str]
++    tools: NotRequired[str]
++    error: NotRequired[str]
+ 
+ 
+ def _summary(card_id: str, card: CharacterCard) -> CardSummary:
+@@ -256,6 +267,27 @@ class CharacterLibrary:
+                 **stage}
+ 
+ 
++def _dsh_model(entry: Any) -> DshModel:
++    row: DshModel = {"provider": entry.provider, "model": entry.model}
++    for key in ("display_name", "name", "description", "badge", "source", "source_version",
++                "status", "tools", "error"):
++        value = getattr(entry, key, None)
++        if isinstance(value, str) and value:
++            row[key] = value
++    if getattr(entry, "input_modalities", ()):
++        row["input_modalities"] = list(entry.input_modalities)
++    if isinstance(getattr(entry, "registered", None), bool):
++        row["registered"] = entry.registered
++    return row
++
++
+ async def list_dsh_models(driver: ExecutionDriver) -> list[DshModel]:
+-    models = {(entry.provider, entry.model) for entry in await driver.list_models()}
+-    return [{"provider": provider, "model": model} for provider, model in sorted(models)]
++    seen: set[tuple[str, str]] = set()
++    rows: list[DshModel] = []
++    for entry in await driver.list_models():
++        key = (entry.provider, entry.model)
++        if key in seen:
++            continue
++        seen.add(key)
++        rows.append(_dsh_model(entry))
++    return rows
+diff --git a/src/phainon_agent/backend/sidecar_rpc.py b/src/phainon_agent/backend/sidecar_rpc.py
+index 43d74d6..8094579 100644
+--- a/src/phainon_agent/backend/sidecar_rpc.py
++++ b/src/phainon_agent/backend/sidecar_rpc.py
+@@ -77,7 +77,7 @@ async def dispatch(sidecar: 'Sidecar', method, p, *, guard=None):
+     if method == 'settings.connections.test':
+         return await sidecar.connections.test_connection(p)
+     if method == 'settings.connections.probe':
+-        return sidecar.connections.probe_dsh(p)
++        return await sidecar.connections.probe_dsh(p)
+     if method == 'settings.connections.open_destination':
+         from .connection_destinations import open_connection_destination
+ 
+diff --git a/src/phainon_agent/core/execution.py b/src/phainon_agent/core/execution.py
+index 74d9a2f..5204640 100644
+--- a/src/phainon_agent/core/execution.py
++++ b/src/phainon_agent/core/execution.py
+@@ -64,6 +64,17 @@ class TaskAmendment:
+ class ProviderModelInfo:
+     provider: str
+     model: str
++    name: str | None = None
++    description: str | None = None
++    badge: str | None = None
++    input_modalities: tuple[str, ...] = ()
++    display_name: str | None = None
++    source: str = "native"
++    source_version: str | None = None
++    registered: bool = True
++    status: str = "ok"
++    tools: str = "unknown"
++    error: str | None = None
+ 
+ 
+ @dataclass(frozen=True, slots=True)
+diff --git a/src/phainon_agent/drivers/dialogue/dsh_bridge.py b/src/phainon_agent/drivers/dialogue/dsh_bridge.py
+index d37893d..b520246 100644
+--- a/src/phainon_agent/drivers/dialogue/dsh_bridge.py
++++ b/src/phainon_agent/drivers/dialogue/dsh_bridge.py
+@@ -10,10 +10,10 @@ from dotenv import dotenv_values
+ from phainon_agent.core.dialogue import DialogueMessage, SystemTail
+ from phainon_agent.core.execution import ModelSelection
+ from phainon_agent.drivers.dialogue.deepseek_messages import project_deepseek_messages
++from phainon_agent.drivers.execution.dsh_diagnostics import _StderrRing, primary_diagnostic
++from phainon_agent.drivers.execution.dsh_rpc import _spawn
+ from runtimes.dsh import desktop_sdk_launch
+ 
+-_BOOT_DIAGNOSTIC = b'PHAINON_DSH_DIAGNOSTIC '
+-
+ 
+ def dialogue_settings() -> dict[str, str]:
+     configured_path = os.environ.get('PHAINON_DIALOGUE_ENV_FILE')
+@@ -42,13 +42,22 @@ def subscription_messages(
+     return [{'role': role, 'content': text} for role, text in messages]
+ 
+ 
++def _frame_error(frame: dict[str, Any]) -> RuntimeError:
++    code = frame.get('code') or frame.get('reason')
++    if code == 'PROVIDER_UNREGISTERED':
++        return RuntimeError(frame.get('message') or '所选订阅线路未在桌面 DSH 注册')
++    status = frame.get('status')
++    detail = f'{code}（HTTP {status}）' if status is not None else code
++    return RuntimeError(f'DSH 订阅对话失败：{detail}')
++
++
+ class DshBridgeDialogueModel:
+     def __init__(self, selection: ModelSelection | None = None, *, launch=desktop_sdk_launch) -> None:
+         self._launch = launch
+         self._selection = selection
+         self._process: asyncio.subprocess.Process | None = None
+         self._stderr: asyncio.Task[None] | None = None
+-        self._boot_code: str | None = None
++        self._ring: _StderrRing | None = None
+         self._wire_lock = asyncio.Lock()
+         self._closed = False
+ 
+@@ -57,10 +66,9 @@ class DshBridgeDialogueModel:
+         return cls()
+ 
+     async def _drain_stderr(self, stream: asyncio.StreamReader) -> None:
+-        # 桌面 Provider 的自由文本可能带账号信息；只取启动器结构化诊断码。
+-        async for line in stream:
+-            if line.startswith(_BOOT_DIAGNOSTIC):
+-                self._boot_code = json.loads(line[len(_BOOT_DIAGNOSTIC):])['code']
++        # 只保留经过脱敏的结构化启动诊断，不读取或导出任何账号内容。
++        if self._ring is not None:
++            await self._ring.drain(stream)
+ 
+     async def _frame(self, process: asyncio.subprocess.Process) -> dict[str, Any]:
+         assert process.stdout is not None
+@@ -72,17 +80,17 @@ class DshBridgeDialogueModel:
+         await process.wait()
+         if self._stderr is not None:
+             await self._stderr
+-        raise RuntimeError(f'DSH 对话桥退出：{process.returncode}，诊断：{self._boot_code}')
++        diagnostics = self._ring.snapshot() if self._ring is not None else ()
++        structured = primary_diagnostic(diagnostics)
++        detail = structured or (diagnostics[0] if diagnostics else '没有可公开的启动诊断')
++        raise RuntimeError(f'DSH 对话桥退出：{process.returncode}，诊断：{detail}')
+ 
+     async def _connect(self) -> asyncio.subprocess.Process:
+         if self._process is not None:
+             return self._process
+         argv, env = self._launch(dialogue=True)
+-        self._boot_code = None
+-        process = self._process = await asyncio.create_subprocess_exec(
+-            *argv, env=env, stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE,
+-            stderr=asyncio.subprocess.PIPE, limit=1024 * 1024,
+-        )
++        self._ring = _StderrRing(env)
++        process = self._process = await _spawn(argv, env)
+         assert process.stderr is not None
+         self._stderr = asyncio.create_task(self._drain_stderr(process.stderr))
+         if await self._frame(process) != {'type': 'ready'}:
+@@ -139,10 +147,7 @@ class DshBridgeDialogueModel:
+                         raise ValueError('DSH 对话桥返回了未知事件类型')
+                     received_terminal = True
+                     if frame['type'] == 'error' or frame.get('reason') != 'stop':
+-                        code = frame.get('code') or frame.get('reason')
+-                        status = frame.get('status')
+-                        detail = f'{code}（HTTP {status}）' if status is not None else code
+-                        raise RuntimeError(f'DSH 订阅对话失败：{detail}')
++                        raise _frame_error(frame)
+                     return
+             finally:
+                 if not received_terminal:
+diff --git a/src/phainon_agent/drivers/execution/dsh_diagnostics.py b/src/phainon_agent/drivers/execution/dsh_diagnostics.py
+index ba6a942..2ccb001 100644
+--- a/src/phainon_agent/drivers/execution/dsh_diagnostics.py
++++ b/src/phainon_agent/drivers/execution/dsh_diagnostics.py
+@@ -9,12 +9,19 @@ from importlib.resources import files
+ 
+ _DIAGNOSTIC_PREFIX = b"PHAINON_DSH_DIAGNOSTIC "
+ _DIAGNOSTIC_CODES = {
+-    "version-check": {"package-missing", "version-mismatch"},
++    "version-check": {"package-missing", "version-mismatch", "version-unverified"},
+     "profile-init": {"profile-unavailable"},
+     "runtime-boot": {"boot-failed"},
++    "route-check": {"provider-unregistered", "plugin-unavailable"},
++    "dialogue-bridge": {"dialogue-bridge-failed"},
+     "model-catalog": {"catalog-failed"},
+ }
+ _PUBLIC_VERSION = re.compile(r"\d{1,5}\.\d{1,5}\.\d{1,5}(?:-(?:alpha|beta|rc)\.\d{1,5})?", re.ASCII)
++_PUBLIC_RANGE = re.compile(
++    r">=\d{1,5}\.\d{1,5}\.\d{1,5}(?:-(?:alpha|beta|rc)\.\d{1,5})? "
++    r"<\d{1,5}\.\d{1,5}\.\d{1,5}(?:-(?:0|(?:alpha|beta|rc)\.\d{1,5}))?", re.ASCII,
++)
++_PUBLIC_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:@/-]{0,127}", re.ASCII)
+ _ANSI_STYLE = re.compile(rb"\x1b\[[\d;]*m")
+ _NODE_IMPORT = re.compile(
+     rb"^(Error(?: \[(?:ERR_MODULE_NOT_FOUND|MODULE_NOT_FOUND)\])?: Cannot find (?:module|package) )"
+@@ -44,8 +51,12 @@ _PEM_END = re.compile(rb"^-----END (?:[A-Z0-9]+ )*(?:PRIVATE KEY|CERTIFICATE)---
+ @cache
+ def _public_packages() -> frozenset[str]:
+     manifest = json.loads(files("runtimes.dsh").joinpath("manifest.json").read_text("utf-8"))
+-    return frozenset((*manifest["packages"], *manifest.get("minimumPackages", {}),
+-                      "@deepseek-ai/dsh-app-boot"))
++    catalog_package = manifest.get("pluginCatalog", {}).get("package")
++    return frozenset((
++        *manifest["packages"], *manifest.get("minimumPackages", {}),
++        *([catalog_package] if isinstance(catalog_package, str) else []),
++        "@deepseek-ai/dsh-app-boot",
++    ))
+ 
+ 
+ def _structured_diagnostic(line: bytes, public: Callable[[str], bool]) -> str | None:
+@@ -68,13 +79,52 @@ def _structured_diagnostic(line: bytes, public: Callable[[str], bool]) -> str |
+     package = entry.get("package")
+     if isinstance(package, str) and package in _public_packages() and public(package):
+         safe.append(f"package={package}")
+-        for key in ("expected", "actual"):
+-            version = entry.get(key)
+-            if isinstance(version, str) and _PUBLIC_VERSION.fullmatch(version) and public(version):
+-                safe.append(f"{key}={version}")
++    for key in ("expected", "verified", "actual", "range"):
++        value = entry.get(key)
++        patterns = (
++            (_PUBLIC_VERSION, _PUBLIC_RANGE) if key == "expected"
++            else (_PUBLIC_RANGE,) if key == "range"
++            else (_PUBLIC_VERSION,)
++        )
++        if isinstance(value, str) and any(pattern.fullmatch(value) for pattern in patterns) and public(value):
++            safe.append(f"{key}={value}")
++    label = entry.get("rangeLabel")
++    if (isinstance(label, str) and 0 < len(label) <= 80
++            and not any(char in label for char in "\r\n") and public(label)):
++        safe.append(f"rangeLabel={label}")
++    for key in ("provider", "model"):
++        value = entry.get(key)
++        if isinstance(value, str) and _PUBLIC_ID.fullmatch(value) and public(value):
++            safe.append(f"{key}={value}")
+     return " ".join(safe)
+ 
+ 
++def public_startup_diagnostic(line: bytes, env: Mapping[str, str] | None = None) -> str | None:
++    if not line.startswith(_DIAGNOSTIC_PREFIX):
++        return None
++    ring = _StderrRing(env or os.environ)
++    body = line.rstrip(b"\r\n")
++    ring._record(body, len(body))
++    return next((value for value in ring.snapshot() if value.startswith("phase=")), None)
++
++
++def public_stderr(text: str | bytes, env: Mapping[str, str] | None = None) -> tuple[str, ...]:
++    raw = text.encode("utf-8", errors="replace") if isinstance(text, str) else text
++    ring = _StderrRing(env or os.environ)
++    for line in raw.splitlines():
++        ring._record(line, len(line))
++    return ring.snapshot()
++
++
++def primary_diagnostic(lines: tuple[str, ...] | list[str]) -> str | None:
++    for line in lines:
++        if line.startswith("phase=") and not line.startswith(
++            "phase=version-check code=version-unverified "
++        ):
++            return line
++    return None
++
++
+ class _StderrRing:
+     def __init__(self, env: Mapping[str, str]) -> None:
+         self._structured: deque[str] = deque(maxlen=8)
+diff --git a/src/phainon_agent/drivers/execution/dsh_rpc.py b/src/phainon_agent/drivers/execution/dsh_rpc.py
+index 79f4bb6..b643d2d 100644
+--- a/src/phainon_agent/drivers/execution/dsh_rpc.py
++++ b/src/phainon_agent/drivers/execution/dsh_rpc.py
+@@ -6,7 +6,7 @@ from typing import Any
+ 
+ from phainon_agent.core.execution import ApprovalOutcome, ProviderModelInfo
+ 
+-from .dsh_diagnostics import _StderrRing
++from .dsh_diagnostics import _StderrRing, primary_diagnostic
+ 
+ JsonObject = dict[str, Any]
+ RpcId = int | str
+@@ -36,6 +36,19 @@ class DshRpcError(DshSdkError):
+         return {"method": self.method, **self.rpc_error}
+ 
+ 
++class DshRouteError(DshSdkError):
++    code = "DSH_ROUTE_ERROR"
++
++    def __init__(self, provider: str, model: str, cause: DshRpcError) -> None:
++        self.provider = provider
++        self.model = model
++        self.cause = cause
++        super().__init__(f"执行线路 {provider}/{model} 未通过桌面 DSH 初始化：{cause}")
++
++    def details(self) -> JsonObject:
++        return {"provider": self.provider, "model": self.model, **self.cause.details()}
++
++
+ class DshProcessError(DshSdkError):
+     code = "DSH_PROCESS_ERROR"
+ 
+@@ -72,6 +85,9 @@ def _text_params(session_id: str, text: str) -> JsonObject:
+ async def _spawn(
+     argv: Sequence[str], env: Mapping[str, str], *, cwd: Path | None = None,
+ ) -> asyncio.subprocess.Process:
++    if cwd is None and env.get("PHAINON_DSH_BRIDGE_CWD"):
++        cwd = Path(env["PHAINON_DSH_BRIDGE_CWD"])
++        cwd.mkdir(parents=True, exist_ok=True)
+     return await asyncio.create_subprocess_exec(
+         *argv, env=env, cwd=cwd, stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE,
+         stderr=asyncio.subprocess.PIPE, limit=_FRAME_LIMIT,
+@@ -124,7 +140,11 @@ class _Rpc:
+         self._reader = asyncio.create_task(self._read(process.stdout))
+ 
+     def process_error(self, message: str) -> DshProcessError:
+-        return DshProcessError(message, self.process.returncode, self.ring.snapshot())
++        stderr = self.ring.snapshot()
++        diagnostic = primary_diagnostic(stderr)
++        if diagnostic is not None:
++            message = f"{message}（{diagnostic}）"
++        return DshProcessError(message, self.process.returncode, stderr)
+ 
+     def _fail(self, error: DshSdkError) -> None:
+         if self._failure is None:
+@@ -246,6 +266,82 @@ class _Rpc:
+             raise self.process_error("DSH SDK 进程以非零状态退出")
+ 
+ 
++def _optional_text(obj: JsonObject, key: str) -> str | None:
++    value = obj.get(key)
++    return value if isinstance(value, str) and value else None
++
++
++def _catalog_base(entry: JsonObject) -> JsonObject:
++    registered = entry.get("registered", True)
++    if type(registered) is not bool:
++        registered = True
++    error = _optional_text(entry, "error")
++    return {
++        "display_name": _optional_text(entry, "displayName"),
++        "source": _optional_text(entry, "source") or "native",
++        "source_version": _optional_text(entry, "sourceVersion"),
++        "registered": registered,
++        "status": _optional_text(entry, "status") or ("ok" if registered else "not-registered"),
++        "error": error[:300] if error else None,
++    }
++
++
++def _model_fields(entry: JsonObject) -> JsonObject:
++    fields: JsonObject = {}
++    for key in ("name", "description", "badge"):
++        if value := _optional_text(entry, key):
++            fields[key] = value
++    modalities = entry.get("inputModalities")
++    if isinstance(modalities, list) and all(isinstance(value, str) for value in modalities):
++        fields["input_modalities"] = tuple(modalities)
++    tools = entry.get("tools")
++    fields["tools"] = tools if tools in ("supported", "unsupported", "unknown") else "unknown"
++    return fields
++
++
++def _provider_rows(entry: Any) -> list[ProviderModelInfo]:
++    provider_entry = _object(entry, "Provider")
++    provider = _str(provider_entry, "provider")
++    models = provider_entry.get("models")
++    if not isinstance(models, list):
++        raise DshProtocolError("DSH Provider 的 models 必须是列表")
++    base = _catalog_base(provider_entry)
++    rows: list[ProviderModelInfo] = []
++    for value in models:
++        if isinstance(value, str):
++            model_id, fields = value, {"tools": "unknown"}
++        else:
++            model_entry = _object(value, "模型")
++            model_id = _str(model_entry, "id")
++            fields = _model_fields(model_entry)
++        rows.append(ProviderModelInfo(provider, model_id, **base, **fields))
++    if not rows:
++        # 空目录、未注册和读取失败也必须保留该线路，不能从列表里静默消失。
++        rows.append(ProviderModelInfo(provider, "", **base))
++    return rows
++
++
++def _parse_catalog(payload: Any) -> list[ProviderModelInfo]:
++    if isinstance(payload, list):
++        # 兼容 schema 1 的清单行；新桥接输出 schema 2。
++        return [row for entry in payload for row in _provider_rows(entry)]
++    if not isinstance(payload, dict) or payload.get("schema") != 2:
++        raise DshProtocolError("DSH 模型清单须为 schema 2 对象")
++    providers = payload.get("providers")
++    if not isinstance(providers, list):
++        raise DshProtocolError("DSH 模型清单须返回 Provider 列表")
++    rows = [row for entry in providers for row in _provider_rows(entry)]
++    catalog_error = payload.get("catalogError")
++    if isinstance(catalog_error, str) and catalog_error.strip():
++        # 可配置目录读取失败时保留一行明确错误，避免被误读成空目录或未注册线路。
++        message = " ".join(catalog_error.split())[:300]
++        rows.append(ProviderModelInfo(
++            "catalog-error", "", display_name="可配置线路目录", source="configurable",
++            registered=False, status="error", error=message,
++        ))
++    return rows
++
++
+ async def _list_models(
+     argv: Sequence[str], env: Mapping[str, str], *, request_timeout: float, shutdown_timeout: float,
+ ) -> list[ProviderModelInfo]:
+@@ -273,17 +369,7 @@ async def _list_models(
+     if not line or extra:
+         raise DshProtocolError("DSH 模型清单须返回一行 JSON")
+     try:
+-        providers = json.loads(line)
++        payload = json.loads(line)
+     except (ValueError, UnicodeError) as error:
+         raise DshProtocolError("DSH 模型清单返回无效 JSON") from error
+-    if not isinstance(providers, list):
+-        raise DshProtocolError("DSH 模型清单须返回 Provider 列表")
+-    result = []
+-    for entry in providers:
+-        provider = _object(entry, "Provider")
+-        name = _str(provider, "provider")
+-        models = provider.get("models")
+-        if not isinstance(models, list) or any(not isinstance(m, str) for m in models):
+-            raise DshProtocolError("DSH Provider 的 models 必须是模型标识列表")
+-        result.extend(ProviderModelInfo(name, model) for model in models)
+-    return result
++    return _parse_catalog(payload)
+diff --git a/src/phainon_agent/drivers/execution/dsh_sdk.py b/src/phainon_agent/drivers/execution/dsh_sdk.py
+index 8d682df..2ff310f 100644
+--- a/src/phainon_agent/drivers/execution/dsh_sdk.py
++++ b/src/phainon_agent/drivers/execution/dsh_sdk.py
+@@ -1,7 +1,11 @@
+ import asyncio
++import json
++import re
+ from collections.abc import AsyncIterator, Mapping, Sequence
+ from contextlib import aclosing
+ from dataclasses import dataclass
++from functools import cache
++from importlib.resources import files
+ from pathlib import Path
+ from typing import Any, Protocol
+ from uuid import UUID, uuid4
+@@ -27,6 +31,7 @@ from phainon_agent.core.execution import (
+ from .dsh_rpc import (
+     DshProcessError as DshProcessError,
+     DshProtocolError as DshProtocolError,
++    DshRouteError,
+     DshRpcError as DshRpcError,
+     DshSdkError as DshSdkError,
+     JsonObject,
+@@ -48,9 +53,35 @@ from .dsh_turn import (
+     _Turn,
+ )
+ 
++_VERSION = re.compile(r"\d{1,5}\.\d{1,5}\.\d{1,5}(?:-(?:alpha|beta|rc)\.\d{1,5})?", re.ASCII)
++
++
++@cache
++def _server_info() -> dict[str, str]:
++    manifest = json.loads(files("runtimes.dsh").joinpath("manifest.json").read_text("utf-8"))
++    return {"name": manifest["serverInfo"]["name"], "version": manifest["serverInfo"]["version"]}
++
++
++def _check_server_info(info: JsonObject) -> None:
++    expected = _server_info()
++    name = info.get("name")
++    if name != expected["name"]:
++        shown = name if isinstance(name, str) and re.fullmatch(r"[A-Za-z0-9._:@/-]{1,80}", name) else "未知"
++        raise DshProtocolError(
++            f"DSH SDK 初始化 serverInfo 身份不匹配：要求 {expected['name']}，实际 {shown}"
++        )
++    actual = info.get("version")
++    if actual != expected["version"]:
++        shown = actual if isinstance(actual, str) and _VERSION.fullmatch(actual) else "未知"
++        raise DshProtocolError(
++            f"DSH SDK 初始化 serverInfo 协议版本不匹配：要求 {expected['version']}，实际 {shown}"
++        )
++
+ 
+ class SdkLauncher(Protocol):
+-    def __call__(self, *, list_models: bool) -> tuple[Sequence[str], Mapping[str, str]]: ...
++    def __call__(
++        self, *, list_models: bool = False, dialogue: bool = False, probe: bool = False,
++    ) -> tuple[Sequence[str], Mapping[str, str]]: ...
+ 
+ 
+ @dataclass(frozen=True, slots=True)
+@@ -73,7 +104,7 @@ class DshSdkDriver(ExecutionDriver):
+     def __init__(
+         self,
+         *,
+-        default_model: ModelSelection = ModelSelection("deepseek-official", "deepseek-official"),
++        default_model: ModelSelection = ModelSelection("deepseek-official", "deepseek-flash"),
+         launch: SdkLauncher = desktop_sdk_launch,
+         request_timeout: float = 60.0,
+         shutdown_timeout: float = 5.0,
+@@ -127,7 +158,9 @@ class DshSdkDriver(ExecutionDriver):
+         env.pop("PHAINON_DSH_INSTRUCTIONS", None)
+         if route.instructions is not None:
+             env["PHAINON_DSH_INSTRUCTIONS"] = route.instructions
+-        process = await _spawn(argv, env, cwd=route.cwd)
++        env["PHAINON_DSH_REQUIRED_PROVIDER"] = route.model.provider
++        env["PHAINON_DSH_REQUIRED_MODEL"] = route.model.model
++        process = await _spawn(argv, env)
+         children: dict[str, str] = {}
+         rpc = _Rpc(process, lambda method, params, i: _consume(
+             self._sessions, rpc, children, method, params, i,
+@@ -138,10 +171,8 @@ class DshSdkDriver(ExecutionDriver):
+             params["reasoningEffort"] = route.model.reasoning_effort
+         try:
+             hello = _object(await rpc.call("initialize", params), "initialize result")
+-            if _object(hello.get("serverInfo"), "serverInfo").get("name") != (
+-                "deepseek-harness-sdk-runtime"
+-            ):
+-                raise DshProtocolError("子进程未提供预期的 DSH SDK 身份")
++            info = _object(hello.get("serverInfo"), "serverInfo")
++            _check_server_info(info)
+         except BaseException as error:
+             # 初始化异常仍为主错误，关闭失败单独附在同一次异常上。
+             try:
+@@ -149,6 +180,13 @@ class DshSdkDriver(ExecutionDriver):
+             except (DshSdkError, TimeoutError) as cleanup:
+                 if cleanup is not error:
+                     error.add_note(f"DSH SDK 进程清理失败：{cleanup}")
++            route_label = f"执行线路 {route.model.provider}/{route.model.model}"
++            if isinstance(error, DshRpcError):
++                raise DshRouteError(route.model.provider, route.model.model, error) from error
++            if isinstance(error, DshProcessError):
++                raise DshProcessError(
++                    f"{route_label}：{error}", error.returncode, error.stderr,
++                ) from error
+             raise
+         self._connections[route] = rpc
+         return rpc
+diff --git a/tests/unit/conftest.py b/tests/unit/conftest.py
+new file mode 100644
+index 0000000..1ea06be
+--- /dev/null
++++ b/tests/unit/conftest.py
+@@ -0,0 +1,22 @@
++import pytest
++
++_DIALOGUE_ENV = (
++    'PHAINON_DIALOGUE_ENV_FILE',
++    'PHAINON_DIALOGUE_BACKEND',
++    'PHAINON_DIALOGUE_BASE_URL',
++    'PHAINON_DIALOGUE_API_KEY',
++    'PHAINON_DIALOGUE_MODEL',
++    'PHAINON_DIALOGUE_DSH_PROVIDER',
++    'PHAINON_DIALOGUE_DSH_MODEL',
++    'PHAINON_DIALOGUE_DSH_REASONING_EFFORT',
++)
++
++
++@pytest.fixture(autouse=True)
++def _isolated_dialogue_env(tmp_path, monkeypatch):
++    # 单元测试不读取工作区 .env，也不沿用调用方 shell 里的角色对话配置。
++    for name in _DIALOGUE_ENV:
++        monkeypatch.delenv(name, raising=False)
++    empty = tmp_path / 'empty-dialogue.env'
++    empty.write_text('', encoding='utf-8')
++    monkeypatch.setenv('PHAINON_DIALOGUE_ENV_FILE', str(empty))
+diff --git a/tests/unit/test_connections_overlay.py b/tests/unit/test_connections_overlay.py
+new file mode 100644
+index 0000000..1c29681
+--- /dev/null
++++ b/tests/unit/test_connections_overlay.py
+@@ -0,0 +1,87 @@
++from pathlib import Path
++from secrets import token_urlsafe
++
++import pytest
++import yaml
++from pydantic import SecretStr
++
++from phainon_agent.backend.connections_dsh import execution_launch
++from phainon_agent.backend.settings import ConnectionProfile
++
++
++@pytest.fixture
++def fake_launcher(monkeypatch, tmp_path):
++    calls = []
++
++    def fake(**options):
++        calls.append(options)
++        return ['dsh'], {'PHAINON_DSH_STATE_DIR': str(tmp_path)}
++
++    monkeypatch.setattr('phainon_agent.backend.connections_dsh.desktop_sdk_launch', fake)
++    return calls
++
++
++def _overlay_patch(argv) -> tuple[dict, str]:
++    patch = Path(argv[-1])
++    text = patch.read_text(encoding='utf-8')
++    return yaml.safe_load(text)[0]['config']['providers']['phainon-standard-api'], text
++
++
++def test_execution_overlay_keeps_endpoint_and_never_writes_the_key(fake_launcher):
++    key = token_urlsafe()
++    profile = ConnectionProfile(
++        channel='standard_api', provider='deepseek', model='deepseek-flash',
++        base_url='https://api.deepseek.com', api_key=SecretStr(key),
++    )
++    launch = execution_launch('', profile)
++    try:
++        argv, env = launch()
++        route, text = _overlay_patch(argv)
++    finally:
++        launch.close()
++    assert route == {
++        'displayName': 'deepseek', 'api': 'openai-completions',
++        'baseURL': 'https://api.deepseek.com', 'models': [{'id': 'deepseek-flash'}],
++        'apiKeyEnv': 'PHAINON_STANDARD_API_KEY',
++    }
++    assert env['PHAINON_STANDARD_API_KEY'] == key
++    assert key not in text
++    assert fake_launcher[-1]['list_models'] is False and fake_launcher[-1]['dialogue'] is False
++
++
++def test_local_ollama_placeholder_is_limited_to_loopback(fake_launcher):
++    local = ConnectionProfile(channel='standard_api', provider='ollama', model='qwen',
++                              base_url='http://127.0.0.1:11434/v1')
++    launch = execution_launch('', local)
++    try:
++        argv, env = launch()
++        route, _ = _overlay_patch(argv)
++    finally:
++        launch.close()
++    assert route['apiKeyEnv'] == 'PHAINON_STANDARD_API_KEY'
++    assert env['PHAINON_STANDARD_API_KEY'] == 'ollama'
++
++    remote = ConnectionProfile(channel='standard_api', provider='deepseek',
++                               model='deepseek-flash', base_url='https://api.deepseek.com')
++    launch = execution_launch('', remote)
++    try:
++        argv, env = launch()
++        route, _ = _overlay_patch(argv)
++    finally:
++        launch.close()
++    assert 'apiKeyEnv' not in route
++    assert 'PHAINON_STANDARD_API_KEY' not in env
++
++
++def test_subscription_execution_does_not_copy_desktop_provider_config(fake_launcher):
++    profile = ConnectionProfile(channel='dsh_subscription', provider='codex-chatgpt', model='gpt-5')
++    launch = execution_launch('', profile)
++    try:
++        argv, env = launch()
++    finally:
++        launch.close()
++    assert argv == ['dsh']
++    assert 'PHAINON_STANDARD_API_KEY' not in env
++    assert fake_launcher[-1] == {
++        'list_models': False, 'dialogue': False, 'probe': False,
++    }
+diff --git a/tests/unit/test_connections_probe.py b/tests/unit/test_connections_probe.py
+new file mode 100644
+index 0000000..3826733
+--- /dev/null
++++ b/tests/unit/test_connections_probe.py
+@@ -0,0 +1,230 @@
++import json
++from pathlib import Path
++
++import pytest
++
++from phainon_agent.backend.connections import ConnectionService, _test_tools
++from phainon_agent.backend.library import list_dsh_models
++from phainon_agent.core.execution import NormalizedEngineEvent, ProviderModelInfo
++from phainon_agent.storage.sqlite import SQLiteStore
++
++_RANGE = '>=0.2.2-rc.5 <0.3.0-0'
++_LABEL = '0.2.x（不低于 0.2.2-rc.5）'
++
++
++class _FakeDialogue:
++    async def stream_reply(self, messages, *, structured=False):
++        assert messages
++        yield 'OK'
++
++    async def aclose(self):
++        return None
++
++
++def _diagnostic(**fields) -> str:
++    return 'PHAINON_DSH_DIAGNOSTIC ' + json.dumps(fields, ensure_ascii=False) + '\n'
++
++
++@pytest.mark.asyncio
++async def test_probe_reports_missing_runtime_stage_without_blaming_api_keys(monkeypatch):
++    with SQLiteStore(Path(':memory:')) as store:
++        service = ConnectionService(store)
++
++        def missing(executable):
++            raise FileNotFoundError(
++                '未发现桌面版 DeepSeek Harness；请打开已安装的 DSH，或在设置中选择 EXE。'
++                '该问题与模型 API 密钥无关。')
++
++        monkeypatch.setattr('phainon_agent.backend.connections.probe_runtime', missing)
++        result = await service.probe_dsh({'dsh_exe': 'C:/missing.exe'})
++        assert result['found'] is False and result['stage'] == 'executable'
++        assert result['ready'] is False
++        assert 'API 密钥无关' in result['error']['message']
++
++        def no_profile(executable):
++            raise FileNotFoundError('DSH_HOME 下没有已初始化的 desktop profile：C:/dsh')
++
++        monkeypatch.setattr('phainon_agent.backend.connections.probe_runtime', no_profile)
++        result = await service.probe_dsh({})
++        assert result['found'] is True and result['stage'] == 'profile'
++
++
++@pytest.mark.asyncio
++async def test_probe_keeps_version_mismatch_and_plugin_state(monkeypatch):
++    with SQLiteStore(Path(':memory:')) as store:
++        service = ConnectionService(store)
++        diagnostic = _diagnostic(
++            phase='version-check', code='version-mismatch', package='@deepseek-ai/dsh',
++            expected=_RANGE, verified='0.2.2-rc.5', actual='0.2.2-rc.3', rangeLabel=_LABEL,
++        )
++
++        def mismatch(executable):
++            return {'path': 'dsh.exe', 'returncode': 1, 'stdout': '', 'stderr': diagnostic}
++
++        monkeypatch.setattr('phainon_agent.backend.connections.probe_runtime', mismatch)
++        result = await service.probe_dsh({})
++        assert result['stage'] == 'version' and result['ready'] is False
++        assert result['compatibility'] == 'incompatible'
++        assert result['diagnostics'] == [
++            'phase=version-check code=version-mismatch package=@deepseek-ai/dsh '
++            f'expected={_RANGE} verified=0.2.2-rc.5 actual=0.2.2-rc.3 rangeLabel={_LABEL}',
++        ]
++
++        plugin = {'available': True, 'version': '1.8.0', 'minimum': '1.8.0',
++                  'catalogVersion': '1.8.0',
++                  'dshRange': '>=0.2.1-alpha.5 <0.2.4-0',
++                  'compatible': True, 'error': None}
++
++        def ready(executable):
++            return {
++                'path': 'dsh.exe', 'returncode': 0, 'stderr': '',
++                'stdout': json.dumps({
++                    'core': {'@deepseek-ai/dsh': '0.2.2-rc.5'},
++                    'verified': {'@deepseek-ai/dsh': '0.2.2-rc.5'},
++                    'range': _RANGE, 'rangeLabel': _LABEL,
++                    'compatibility': 'verified', 'warnings': [], 'plugin': plugin,
++                }),
++            }
++
++        monkeypatch.setattr('phainon_agent.backend.connections.probe_runtime', ready)
++        result = await service.probe_dsh({})
++        assert result['ready'] is True and result['stage'] == 'ready'
++        assert result['compatibility'] == 'verified'
++        assert result['version'] == {'@deepseek-ai/dsh': '0.2.2-rc.5'}
++        assert result['range'] == _RANGE and result['rangeLabel'] == _LABEL
++        assert result['warnings'] == []
++        assert result['plugin']['version'] == '1.8.0'
++        assert result['plugin']['dshRange'] == '>=0.2.1-alpha.5 <0.2.4-0'
++
++        warning = {'code': 'version-unverified', 'package': '@deepseek-ai/dsh',
++                   'verified': '0.2.2-rc.5', 'actual': '0.2.2-rc.10',
++                   'range': _RANGE, 'rangeLabel': _LABEL}
++        stderr = _diagnostic(phase='version-check', **warning)
++
++        def unverified(executable):
++            return {
++                'path': 'dsh.exe', 'returncode': 0, 'stderr': stderr,
++                'stdout': json.dumps({
++                    'core': {'@deepseek-ai/dsh': '0.2.2-rc.10'},
++                    'verified': {'@deepseek-ai/dsh': '0.2.2-rc.5'},
++                    'range': _RANGE, 'rangeLabel': _LABEL,
++                    'compatibility': 'unverified', 'warnings': [warning], 'plugin': plugin,
++                }),
++            }
++
++        monkeypatch.setattr('phainon_agent.backend.connections.probe_runtime', unverified)
++        result = await service.probe_dsh({})
++        assert result['ready'] is True and result['compatibility'] == 'unverified'
++        assert result['warnings'] == [warning]
++        assert result['diagnostics'] == [
++            'phase=version-check code=version-unverified package=@deepseek-ai/dsh '
++            f'verified=0.2.2-rc.5 actual=0.2.2-rc.10 range={_RANGE} rangeLabel={_LABEL}',
++        ]
++
++
++@pytest.mark.parametrize('actual', [
++    '0.2.2-rc.3', '0.2.2-rc.4', '0.3.0-alpha.1', '0.3.0-beta.1', '0.3.0-rc.1',
++    '0.3.0', '0.3.1', '1.0.0',
++])
++@pytest.mark.asyncio
++async def test_probe_blocks_versions_outside_range_with_scoped_diagnostic(monkeypatch, actual):
++    with SQLiteStore(Path(':memory:')) as store:
++        service = ConnectionService(store)
++        diagnostic = _diagnostic(
++            phase='version-check', code='version-mismatch', package='@deepseek-ai/dsh',
++            expected=_RANGE, verified='0.2.2-rc.5', actual=actual, rangeLabel=_LABEL,
++        )
++
++        def blocked(executable):
++            return {'path': 'dsh.exe', 'returncode': 1, 'stdout': '', 'stderr': diagnostic}
++
++        monkeypatch.setattr('phainon_agent.backend.connections.probe_runtime', blocked)
++        result = await service.probe_dsh({})
++        assert result['stage'] == 'version' and result['ready'] is False
++        assert result['compatibility'] == 'incompatible'
++        assert result['diagnostics'] == [
++            'phase=version-check code=version-mismatch package=@deepseek-ai/dsh '
++            f'expected={_RANGE} verified=0.2.2-rc.5 actual={actual} rangeLabel={_LABEL}',
++        ]
++
++
++@pytest.mark.asyncio
++async def test_standard_dialogue_probe_does_not_require_desktop_dsh(monkeypatch):
++    with SQLiteStore(Path(':memory:')) as store:
++        service = ConnectionService(store)
++        monkeypatch.setattr('phainon_agent.backend.connections.standard_dialogue',
++                            lambda profile: _FakeDialogue())
++        monkeypatch.setattr(
++            'phainon_agent.backend.connections.probe_runtime',
++            lambda executable: (_ for _ in ()).throw(AssertionError('不应探测 DSH')),
++        )
++        service.save_settings({'dialogue': {
++            'channel': 'standard_api', 'provider': 'deepseek', 'model': 'deepseek-chat',
++            'base_url': 'https://api.deepseek.com', 'api_key': 'sk-standard',
++        }})
++        result = await service.test_connection({'target': 'dialogue', 'profile': {}})
++        assert result['ok'] is True
++        assert result['checks']['runtime']['status'] == 'not-required'
++        assert result['checks']['text']['status'] == 'ok'
++        assert result['checks']['tools']['status'] == 'not-applicable'
++
++
++@pytest.mark.asyncio
++async def test_execution_test_reports_missing_runtime_instead_of_text_success(monkeypatch):
++    with SQLiteStore(Path(':memory:')) as store:
++        service = ConnectionService(store)
++        service.save_settings({'execution': {
++            'channel': 'standard_api', 'provider': 'deepseek', 'model': 'deepseek-flash',
++            'base_url': 'https://api.deepseek.com',
++        }})
++        monkeypatch.setattr(
++            'phainon_agent.backend.connections.probe_runtime',
++            lambda executable: (_ for _ in ()).throw(
++                FileNotFoundError('未发现桌面版 DeepSeek Harness；该问题与模型 API 密钥无关。')),
++        )
++        result = await service.test_connection({
++            'target': 'execution', 'profile': {}, 'tools': True,
++        })
++        assert result['ok'] is False
++        assert result['checks']['runtime']['status'] == 'executable'
++        assert result['checks']['sdk']['status'] == 'not-tested'
++        assert result['checks']['tools']['status'] == 'not-tested'
++
++
++@pytest.mark.asyncio
++async def test_tool_probe_reports_approval_without_auto_approving():
++    class Driver:
++        async def run_turn(self, ref, request):
++            yield NormalizedEngineEvent('tool.started', request.turn_id, {})
++            yield NormalizedEngineEvent('approval.requested', request.turn_id, {
++                'approval_id': 'approval-1',
++            })
++
++    result = await _test_tools(Driver(), None)
++    assert result['ok'] is False and result['status'] == 'approval-required'
++    assert '不会自动放行' in result['detail']
++
++
++@pytest.mark.asyncio
++async def test_dsh_model_rows_keep_status_metadata_and_provider_placeholders():
++    class Driver:
++        async def list_models(self):
++            return [
++                ProviderModelInfo('native', 'model-a', name='模型 A', description='说明',
++                                  badge='beta', input_modalities=('text',),
++                                  display_name='原生线路', source='native', status='ok'),
++                ProviderModelInfo('empty', '', status='empty'),
++                ProviderModelInfo('missing', '', source='plugin-catalog',
++                                  source_version='1.8.0', registered=False,
++                                  status='not-registered'),
++                ProviderModelInfo('native', 'model-a'),
++            ]
++
++    rows = await list_dsh_models(Driver())
++    assert [(row['provider'], row['model']) for row in rows] == [
++        ('native', 'model-a'), ('empty', ''), ('missing', ''),
++    ]
++    assert rows[0]['name'] == '模型 A' and rows[0]['badge'] == 'beta'
++    assert rows[0]['input_modalities'] == ['text']
++    assert rows[1]['status'] == 'empty'
++    assert rows[2]['source'] == 'plugin-catalog' and rows[2]['registered'] is False
+diff --git a/tests/unit/test_connections_settings.py b/tests/unit/test_connections_settings.py
+index 2e8df7e..dfbbc9a 100644
+--- a/tests/unit/test_connections_settings.py
++++ b/tests/unit/test_connections_settings.py
+@@ -9,10 +9,12 @@ from secrets import compare_digest, token_urlsafe
+ import pytest
+ 
+ from phainon_agent.backend.connections import ConnectionService
++from phainon_agent.backend.connections_dsh import selection
+ from phainon_agent.backend.connections_http import _anthropic_messages
+-from phainon_agent.backend.settings import ApplicationSettings
++from phainon_agent.backend.settings import ApplicationSettings, ConnectionProfile, ConnectionSettings
+ from phainon_agent.backend.sidecar import Sidecar
+ from phainon_agent.core.dialogue import SystemTail
++from phainon_agent.core.execution import ModelSelection
+ from phainon_agent.storage.sqlite import SQLiteStore
+ 
+ 
+@@ -197,3 +199,23 @@ def test_windows_credential_migration_cleans_old_pages_and_resumes_after_busy_wa
+         cleared_blob_store = not store.get_connection_profile(profile)[1]
+         assert cleared_blob_store
+     assert not reopened()
++
++
++def test_shared_and_separate_bindings_preserve_api_and_subscription_routes():
++    standard = ConnectionProfile(channel='standard_api', provider='deepseek',
++                                 model='deepseek-flash', base_url='https://api.deepseek.com')
++    subscription = ConnectionProfile(channel='dsh_subscription', provider='codex-chatgpt',
++                                     model='gpt-5')
++    shared_api = ConnectionSettings(share_dialogue=True, dialogue=standard)
++    separate_api = ConnectionSettings(share_dialogue=False, execution=standard)
++    shared_subscription = ConnectionSettings(share_dialogue=True, dialogue=subscription)
++    separate_subscription = ConnectionSettings(share_dialogue=False, execution=subscription)
++    for settings in (shared_api, separate_api):
++        route = settings.binding('execution')
++        assert route.endpoint == 'https://api.deepseek.com'
++        assert selection(route, execution=True) == ModelSelection(
++            'phainon-standard-api', 'deepseek-flash')
++    for settings in (shared_subscription, separate_subscription):
++        route = settings.binding('execution')
++        assert route.provider == 'codex-chatgpt' and route.model == 'gpt-5'
++        assert selection(route, execution=True) == ModelSelection('codex-chatgpt', 'gpt-5')
+diff --git a/tests/unit/test_dialogue_drivers.py b/tests/unit/test_dialogue_drivers.py
+index 0e43a4a..97810e8 100644
+--- a/tests/unit/test_dialogue_drivers.py
++++ b/tests/unit/test_dialogue_drivers.py
+@@ -2,8 +2,11 @@ from collections.abc import AsyncIterator
+ 
+ import pytest
+ 
++from phainon_agent.core.execution import ModelSelection
++from phainon_agent.drivers.dialogue.dsh_bridge import DshBridgeDialogueModel, _frame_error
+ from phainon_agent.drivers.dialogue.openai_compatible import OpenAICompatibleDialogueModel
+ from phainon_agent.drivers.dialogue.structured import parse_controls, spoken_chunks
++from phainon_agent.drivers.execution.dsh_diagnostics import _StderrRing
+ 
+ 
+ def test_standard_api_requests_json_only_when_requested() -> None:
+@@ -87,3 +90,41 @@ async def test_spoken_chunks_yield_before_terminal_and_preserve_transport_failur
+     assert await anext(reply) == '到了'
+     with pytest.raises(RuntimeError, match='订阅流失败'):
+         await anext(reply)
++
++
++def test_unregistered_provider_error_is_visible_and_keeps_http_details() -> None:
++    error = _frame_error({
++        'type': 'error', 'code': 'PROVIDER_UNREGISTERED', 'provider': 'codex-chatgpt',
++        'message': '所选对话线路未在桌面 DSH 注册；请确认订阅插件已安装并在桌面端启用。',
++    })
++    assert '订阅插件' in str(error)
++    assert 'HTTP' not in str(error)
++    assert 'DSH 订阅对话失败：rate-limited（HTTP 429）' in str(
++        _frame_error({'type': 'error', 'code': 'rate-limited', 'status': 429}))
++
++
++class _EofProcess:
++    returncode = 1
++    stdout = None
++
++    def __init__(self) -> None:
++        self.stdout = _EofStdout()
++
++    async def wait(self) -> int:
++        return self.returncode
++
++
++class _EofStdout:
++    async def readline(self) -> bytes:
++        return b''
++
++
++async def test_bridge_eof_reports_exit_code_and_redacted_diagnostic() -> None:
++    model = DshBridgeDialogueModel(ModelSelection('codex-chatgpt', 'gpt-5'))
++    ring = _StderrRing({})
++    for raw in (b'Error: Authorization: Bearer secret', b'PHAINON_DSH_DIAGNOSTIC '
++                b'{"phase":"runtime-boot","code":"boot-failed"}'):
++        ring._record(raw, len(raw))
++    model._ring = ring
++    with pytest.raises(RuntimeError, match=r'退出：1，诊断：phase=runtime-boot'):
++        await model._frame(_EofProcess())
+diff --git a/tests/unit/test_dsh_sdk_diagnostics.py b/tests/unit/test_dsh_sdk_diagnostics.py
+index 6cacd45..69128d4 100644
+--- a/tests/unit/test_dsh_sdk_diagnostics.py
++++ b/tests/unit/test_dsh_sdk_diagnostics.py
+@@ -1,10 +1,272 @@
++import hashlib
+ import json
++import subprocess
+ from pathlib import Path
++from types import SimpleNamespace
++
++import pytest
+ 
+ from phainon_agent.core.execution import EngineSessionRef, ModelSelection, TaskRequest
+-from phainon_agent.drivers.execution.dsh_diagnostics import _StderrRing
++from phainon_agent.drivers.execution.dsh_diagnostics import (
++    _StderrRing, primary_diagnostic, public_startup_diagnostic, public_stderr,
++)
++from phainon_agent.drivers.execution.dsh_rpc import DshProtocolError, DshRouteError, _Rpc, _parse_catalog
++from phainon_agent.drivers.execution.dsh_sdk import _check_server_info
+ from phainon_agent.drivers.execution.dsh_turn import _Turn, _permission, _sandbox_diagnostic
+ 
++_ROOT = Path(__file__).resolve().parents[2]
++_DSH = _ROOT / 'runtimes' / 'dsh'
++
++
++def _lf_sha256(path: Path) -> str:
++    return hashlib.sha256(path.read_text(encoding='utf-8').replace('\r\n', '\n').encode()).hexdigest()
++
++
++def test_manifest_declares_rc5_range_plugin_catalog_and_bundle_hashes():
++    manifest = json.loads((_DSH / 'manifest.json').read_text(encoding='utf-8'))
++    assert set(manifest['packages']) == {
++        '@deepseek-ai/dsh', '@deepseek-ai/dsh-base', '@deepseek-ai/dsh-sdk-app',
++        '@deepseek-ai/dsh-sdk-jsonrpc-server', '@deepseek-ai/dsh-sdk-protocol',
++        '@deepseek-ai/dsh-experimental-auto-review',
++    }
++    assert set(manifest['packages'].values()) == {'0.2.2-rc.5'}
++    assert manifest['packageRange'] == '>=0.2.2-rc.5 <0.3.0-0'
++    assert manifest['minimumPackages'] == {'@eddyskywalker/dsh-chatgpt-subscription': '1.8.0'}
++    catalog = manifest['pluginCatalog']
++    assert catalog['package'] == '@eddyskywalker/dsh-chatgpt-subscription'
++    assert catalog['version'] == '1.8.0'
++    assert len(catalog['providers']) == 29
++    assert len(set(catalog['providers'])) == 29
++    assert manifest['serverInfo'] == {'name': 'deepseek-harness-sdk-runtime', 'version': '0.0.1'}
++    for relative, expected in manifest['bundledBridgeSha256'].items():
++        assert _lf_sha256(_DSH / relative) == expected, relative
++
++
++def test_desktop_sdk_pure_contract_keeps_provider_rows_and_isolates_catalog():
++    script = r'''
++import assert from 'node:assert/strict';
++const mod = await import(process.argv[1]);
++const rows = [
++  { id: 'llm-pi-ai', config: { providers: { desktop: { api: 'openai-completions' } } } },
++  { id: 'permission' },
++  { insert: [{ id: 'llm-other', name: '@x/dsh-llm-y' }, { id: 'app-shell', name: 'x' }] },
++  { insert: [{ id: 'dsh-chatgpt-subscription',
++    name: '@eddyskywalker/dsh-chatgpt-subscription/config' }] },
++];
++assert.deepEqual(mod.selectProviderPatches(rows, { includeSubscription: false }).map(
++  row => row.id ?? row.insert.map(entry => entry.id)),
++  ['llm-pi-ai', ['llm-other']]);
++assert.deepEqual(mod.selectProviderPatches(rows, { includeSubscription: true })[1].insert.map(
++  entry => entry.id), ['llm-other']);
++assert.deepEqual(mod.selectProviderPatches(rows, { includeSubscription: true })[2].insert.map(
++  entry => entry.id), ['dsh-chatgpt-subscription']);
++assert.deepEqual(mod.subscriptionConfig({ __jsExpr: 'base()' }),
++  { __jsExpr: '({...(base()), syncAgentPresets: false})' });
++assert.match(mod.mergePiAiConfig({ __jsExpr: 'base()' }, { standard: { api: 'x' } }).__jsExpr,
++  /providers/);
++const entries = mod.mergeCatalogEntries({
++  native: [{ id: 'native', name: '原生' }],
++  configurable: [{ provider: 'configurable', displayName: '可配置' }],
++  expected: ['plugin-only'], catalogVersion: '1.8.0',
++});
++assert.deepEqual(entries.map(entry => [entry.provider, entry.source, entry.registered, entry.status]), [
++  ['native', 'native', true, 'ok'],
++  ['configurable', 'configurable', false, 'not-registered'],
++  ['plugin-only', 'plugin-catalog', false, 'not-registered'],
++]);
++const catalog = await mod.listCatalog([
++  { provider: 'ok', registered: true },
++  { provider: 'broken', registered: true },
++  { provider: 'missing', registered: false, status: 'not-registered' },
++], provider => {
++  if (provider === 'broken') throw new Error('account-token-should-not-leak');
++  return [{ id: 'model', tools: 'unsupported', inputModalities: ['text'] }];
++}, 100);
++assert.equal(catalog[0].status, 'ok');
++assert.deepEqual(catalog[0].models[0], { id: 'model', tools: 'unsupported', inputModalities: ['text'] });
++assert.equal(catalog[1].status, 'error');
++assert.equal(catalog[1].models.length, 0);
++assert.equal(catalog[2].status, 'not-registered');
++const failedCatalog = mod.readConfigurableProviders(() => {
++  throw new Error('listConfigurableProviders unavailable');
++});
++assert.deepEqual(failedCatalog.providers, []);
++assert.equal(failedCatalog.catalogError,
++  '可配置线路目录读取失败：listConfigurableProviders unavailable');
++assert.deepEqual(mod.readConfigurableProviders(() => [{ provider: 'configurable' }]), {
++  providers: [{ provider: 'configurable' }], catalogError: null,
++});
++assert.match(mod.readConfigurableProviders(() => ({})).catalogError,
++  /^可配置线路目录读取失败：可配置线路目录返回非数组$/);
++process.stdout.write('ok');
++'''
++    node = subprocess.run(['node', '--version'], capture_output=True, text=True)
++    if node.returncode:
++        pytest.skip('Node.js 不可用')
++    result = subprocess.run(
++        ['node', '--input-type=module', '-e', script, (_DSH / 'desktop-sdk.mjs').as_uri()],
++        capture_output=True, text=True, timeout=30,
++    )
++    assert result.returncode == 0, result.stderr
++    assert result.stdout == 'ok'
++
++
++def test_desktop_sdk_version_range_accepts_verified_and_newer_02_versions():
++    script = r'''
++import assert from 'node:assert/strict';
++const mod = await import(process.argv[1]);
++const range = '>=0.2.2-rc.5 <0.3.0-0';
++const verified = '0.2.2-rc.5';
++const label = '0.2.x（不低于 0.2.2-rc.5）';
++assert.equal(mod.dshRangeLabel(range), label);
++assert.equal(mod.dshVersionStatus(verified, verified, range), 'verified');
++for (const actual of ['0.2.2-rc.6', '0.2.2-rc.10', '0.2.2', '0.2.3-alpha.4',
++                      '0.2.3', '0.2.4', '0.2.9']) {
++  assert.equal(mod.dshVersionStatus(actual, verified, range), 'unverified', actual);
++  assert.deepEqual(mod.dshVersionWarning('@deepseek-ai/dsh', actual, verified, range), {
++    code: 'version-unverified', package: '@deepseek-ai/dsh',
++    verified, actual, range,
++  });
++  assert.deepEqual(mod.dshVersionWarning('@deepseek-ai/dsh', actual, verified, range, label), {
++    code: 'version-unverified', package: '@deepseek-ai/dsh',
++    verified, actual, range, rangeLabel: label,
++  });
++}
++assert.equal(mod.dshVersionWarning('@deepseek-ai/dsh', verified, verified, range), null);
++assert.equal(mod.dshVersionWarning('@deepseek-ai/dsh', '0.2.2-rc.4', verified, range), null);
++for (const actual of ['0.2.2-rc.3', '0.2.2-rc.4']) {
++  assert.equal(mod.dshVersionStatus(actual, verified, range), 'too-old', actual);
++}
++for (const actual of ['0.3.0-alpha.1', '0.3.0-beta.1', '0.3.0-rc.1', '0.3.0', '0.3.1', '1.0.0']) {
++  assert.equal(mod.dshVersionStatus(actual, verified, range), 'out-of-range', actual);
++}
++assert.equal(mod.dshVersionStatus('not-a-version', verified, range), 'invalid');
++assert.equal(mod.dshVersionStatus(verified, verified, 'bad-range'), 'invalid');
++assert.equal(mod.compareDshVersions('0.2.2-rc.10', '0.2.2-rc.5'), 1);
++assert.equal(mod.compareDshVersions('0.2.2', '0.2.2-rc.5'), 1);
++assert.equal(mod.compareDshVersions('0.2.3-alpha.4', '0.2.2-rc.5'), 1);
++assert.equal(mod.compareDshVersions('0.2.2-rc.5', '0.2.2-rc.5'), 0);
++assert.equal(mod.compareDshVersions('0.2.2-rc.5', '0.2.2'), -1);
++assert.equal(mod.parseDshVersion('0.2.2-rc.05'), null);
++process.stdout.write('ok');
++'''
++    node = subprocess.run(['node', '--version'], capture_output=True, text=True)
++    if node.returncode:
++        pytest.skip('Node.js 不可用')
++    result = subprocess.run(
++        ['node', '--input-type=module', '-e', script, (_DSH / 'desktop-sdk.mjs').as_uri()],
++        capture_output=True, text=True, timeout=30,
++    )
++    assert result.returncode == 0, result.stderr
++    assert result.stdout == 'ok'
++
++
++def test_parse_catalog_keeps_empty_unregistered_and_native_metadata():
++    payload = {
++        'schema': 2,
++        'providers': [
++            {'provider': 'native', 'displayName': '原生线路', 'registered': True, 'status': 'ok',
++             'models': [{'id': 'model-a', 'name': '模型 A', 'description': '说明', 'badge': 'beta',
++                         'tools': 'unsupported', 'inputModalities': ['text']}]},
++            {'provider': 'empty', 'registered': True, 'status': 'empty', 'models': []},
++            {'provider': 'missing', 'source': 'plugin-catalog', 'sourceVersion': '1.8.0',
++             'registered': False, 'status': 'not-registered', 'models': []},
++            {'provider': 'broken', 'registered': True, 'status': 'error',
++             'error': '目录读取失败', 'models': []},
++        ],
++    }
++    rows = _parse_catalog(payload)
++    assert [(row.provider, row.model) for row in rows] == [
++        ('native', 'model-a'), ('empty', ''), ('missing', ''), ('broken', ''),
++    ]
++    native = rows[0]
++    assert native.name == '模型 A' and native.badge == 'beta'
++    assert native.input_modalities == ('text',)
++    assert native.tools == 'unsupported' and native.registered is True
++    assert rows[1].status == 'empty'
++    assert rows[2].source == 'plugin-catalog' and rows[2].source_version == '1.8.0'
++    assert rows[2].registered is False and rows[2].status == 'not-registered'
++    assert rows[3].status == 'error' and rows[3].error == '目录读取失败'
++    legacy = _parse_catalog([{'provider': 'legacy', 'models': ['m1', 'm2']}])
++    assert [(row.provider, row.model, row.tools) for row in legacy] == [
++        ('legacy', 'm1', 'unknown'), ('legacy', 'm2', 'unknown'),
++    ]
++    with pytest.raises(DshProtocolError):
++        _parse_catalog({'schema': 1, 'providers': []})
++
++
++def test_parse_catalog_keeps_configurable_catalog_error_as_synthetic_row():
++    payload = {
++        'schema': 2,
++        'providers': [{'provider': 'native', 'registered': True, 'status': 'ok', 'models': []}],
++        'catalogError': '可配置线路目录读取失败：listConfigurableProviders is unavailable',
++    }
++    rows = _parse_catalog(payload)
++    assert [(row.provider, row.model) for row in rows] == [('native', ''), ('catalog-error', '')]
++    error_row = rows[-1]
++    assert error_row.display_name == '可配置线路目录'
++    assert error_row.source == 'configurable'
++    assert error_row.registered is False and error_row.status == 'error'
++    assert error_row.error == '可配置线路目录读取失败：listConfigurableProviders is unavailable'
++
++
++def test_server_info_mismatch_reports_expected_and_actual_without_process_eof():
++    with pytest.raises(DshProtocolError, match='serverInfo 身份不匹配.*要求 deepseek-harness-sdk-runtime.*实际 other-runtime'):
++        _check_server_info({'name': 'other-runtime', 'version': '0.0.1'})
++    with pytest.raises(DshProtocolError, match='serverInfo 协议版本不匹配.*要求 0.0.1.*实际 0.0.2'):
++        _check_server_info({'name': 'deepseek-harness-sdk-runtime', 'version': '0.0.2'})
++    with pytest.raises(DshProtocolError, match='serverInfo 协议版本不匹配.*实际 未知'):
++        _check_server_info({'name': 'deepseek-harness-sdk-runtime', 'version': 'not-a-version'})
++    _check_server_info({'name': 'deepseek-harness-sdk-runtime', 'version': '0.0.1'})
++
++
++def test_route_diagnostic_and_process_error_keep_safe_phase_context():
++    line = (b'PHAINON_DSH_DIAGNOSTIC {"phase":"route-check","code":"plugin-unavailable",'
++            b'"package":"@eddyskywalker/dsh-chatgpt-subscription","expected":"1.8.0",'
++            b'"actual":"1.7.0","provider":"codex-chatgpt","model":"gpt-5"}')
++    ring = _StderrRing({})
++    ring._record(line, len(line))
++    assert ring.snapshot() == (
++        'phase=route-check code=plugin-unavailable '
++        'package=@eddyskywalker/dsh-chatgpt-subscription expected=1.8.0 actual=1.7.0 '
++        'provider=codex-chatgpt model=gpt-5',
++    )
++    assert public_startup_diagnostic(line) == ring.snapshot()[0]
++    assert public_startup_diagnostic(b'not-a-diagnostic') is None
++    label = '0.2.x（不低于 0.2.2-rc.5）'
++    warning = ('PHAINON_DSH_DIAGNOSTIC {"phase":"version-check","code":"version-unverified",'
++               '"package":"@deepseek-ai/dsh","verified":"0.2.2-rc.5","actual":"0.2.2-rc.10",'
++               f'"range":">=0.2.2-rc.5 <0.3.0-0","rangeLabel":"{label}"}}').encode()
++    warning_ring = _StderrRing({})
++    warning_ring._record(warning, len(warning))
++    assert warning_ring.snapshot() == (
++        'phase=version-check code=version-unverified package=@deepseek-ai/dsh '
++        f'verified=0.2.2-rc.5 actual=0.2.2-rc.10 range=>=0.2.2-rc.5 <0.3.0-0 rangeLabel={label}',
++    )
++    assert primary_diagnostic(warning_ring.snapshot()) is None
++    assert primary_diagnostic(ring.snapshot()) == ring.snapshot()[0]
++    assert public_stderr('Authorization: Bearer secret\n读取 profile 失败') == (
++        'stderr: 身份验证上下文已保护', 'stderr: 配置上下文已保护',
++    )
++
++    rpc = object.__new__(_Rpc)
++    rpc.process = SimpleNamespace(returncode=1)
++    rpc.ring = ring
++    error = rpc.process_error('DSH SDK 进程已退出')
++    assert error.returncode == 1
++    assert 'phase=route-check' in str(error)
++
++
++def test_route_error_exposes_provider_model_and_rpc_details():
++    from phainon_agent.drivers.execution.dsh_rpc import DshRpcError
++    cause = DshRpcError('initialize', {'code': -32000, 'message': 'provider/model 未注册'})
++    error = DshRouteError('codex-chatgpt', 'gpt-5', cause)
++    assert error.code == 'DSH_ROUTE_ERROR'
++    assert error.details() == {
++        'provider': 'codex-chatgpt', 'model': 'gpt-5',
++        'method': 'initialize', 'code': -32000, 'message': 'provider/model 未注册',
++    }
++
+ 
+ def test_stderr_ring_preserves_readable_errors_while_redacting_secrets() -> None:
+     ring = _StderrRing({"DASHSCOPE_API_KEY": "dashscope-live-secret-999"})

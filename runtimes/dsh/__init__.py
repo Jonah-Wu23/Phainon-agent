@@ -44,7 +44,10 @@ def _desktop_executable(env: dict[str, str]) -> Path:
         executable = Path(candidate).resolve()
         if executable.is_file() and (executable.parent / "resources" / "app.asar").is_file():
             return executable
-    raise FileNotFoundError("未发现桌面版 DeepSeek Harness；请打开已安装的 DSH，或在设置中选择 EXE。")
+    raise FileNotFoundError(
+        "未发现桌面版 DeepSeek Harness；请打开已安装的 DSH，或在设置中选择 EXE。"
+        "该问题与模型 API 密钥无关。"
+    )
 
 
 def _node_path(path: Path) -> Path:
@@ -63,11 +66,12 @@ def desktop_sdk_launch(
     patch_files: Iterable[Path | str] = (),
     list_models: bool = False,
     dialogue: bool = False,
+    probe: bool = False,
     executable: Path | str | None = None,
     dotenv_path: Path | str | None = None,
 ) -> tuple[list[str], dict[str, str]]:
-    if list_models and dialogue:
-        raise ValueError('DSH 启动只能选择模型列表或订阅对话中的一种模式。')
+    if sum((list_models, dialogue, probe)) > 1:
+        raise ValueError('DSH 启动只能选择模型列表、订阅对话或版本探测中的一种模式。')
     env = os.environ.copy()
     settings_path = Path(dotenv_path).resolve(strict=True) if dotenv_path is not None else _DOTENV
     settings = dotenv_values(settings_path, interpolate=False)
@@ -101,8 +105,11 @@ def desktop_sdk_launch(
         DSH_PROFILE_DIR=str(state / "profiles" / "phainon-sdk"),
         DSH_TELEMETRY_DISABLED="1",
         PHAINON_DSH_STATE_DIR=str(state),
+        # rc.5 会拒绝仓库 .env 中的 DSH_HOME 等启动层变量；桥接进程在隔离目录启动，
+        # 工作目录仅通过 initialize/session 参数传入，不改变会话项目。
+        PHAINON_DSH_BRIDGE_CWD=str(state / "bridge"),
     )
-    mode = "dialogue" if dialogue else "models" if list_models else "serve"
+    mode = "dialogue" if dialogue else "models" if list_models else "probe" if probe else "serve"
     if dialogue:
         env['DSH_PROFILE_DIR'] = str(state / 'profiles' / 'phainon-dialogue')
     return [str(executable), str(_ROOT / "desktop-sdk.mjs"), mode,

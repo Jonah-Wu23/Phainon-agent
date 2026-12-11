@@ -39,6 +39,17 @@ class CardSummary(TypedDict):
 class DshModel(TypedDict):
     provider: str
     model: str
+    display_name: NotRequired[str]
+    name: NotRequired[str]
+    description: NotRequired[str]
+    badge: NotRequired[str]
+    input_modalities: NotRequired[list[str]]
+    source: NotRequired[str]
+    source_version: NotRequired[str]
+    registered: NotRequired[bool]
+    status: NotRequired[str]
+    tools: NotRequired[str]
+    error: NotRequired[str]
 
 
 def _summary(card_id: str, card: CharacterCard) -> CardSummary:
@@ -256,6 +267,27 @@ class CharacterLibrary:
                 **stage}
 
 
+def _dsh_model(entry: Any) -> DshModel:
+    row: DshModel = {"provider": entry.provider, "model": entry.model}
+    for key in ("display_name", "name", "description", "badge", "source", "source_version",
+                "status", "tools", "error"):
+        value = getattr(entry, key, None)
+        if isinstance(value, str) and value:
+            row[key] = value
+    if getattr(entry, "input_modalities", ()):
+        row["input_modalities"] = list(entry.input_modalities)
+    if isinstance(getattr(entry, "registered", None), bool):
+        row["registered"] = entry.registered
+    return row
+
+
 async def list_dsh_models(driver: ExecutionDriver) -> list[DshModel]:
-    models = {(entry.provider, entry.model) for entry in await driver.list_models()}
-    return [{"provider": provider, "model": model} for provider, model in sorted(models)]
+    seen: set[tuple[str, str]] = set()
+    rows: list[DshModel] = []
+    for entry in await driver.list_models():
+        key = (entry.provider, entry.model)
+        if key in seen:
+            continue
+        seen.add(key)
+        rows.append(_dsh_model(entry))
+    return rows

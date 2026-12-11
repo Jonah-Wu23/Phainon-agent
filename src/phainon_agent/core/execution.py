@@ -64,6 +64,17 @@ class TaskAmendment:
 class ProviderModelInfo:
     provider: str
     model: str
+    name: str | None = None
+    description: str | None = None
+    badge: str | None = None
+    input_modalities: tuple[str, ...] = ()
+    display_name: str | None = None
+    source: str = "native"
+    source_version: str | None = None
+    registered: bool = True
+    status: str = "ok"
+    tools: str = "unknown"
+    error: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
