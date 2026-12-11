@@ -30,7 +30,8 @@ $build = @(
     '--onedir', '--console', '--noupx', '--noconfirm', '--name', $name,
     '--specpath', $work, '--workpath', $work, '--distpath', $dist,
     '--paths', (Join-Path $root 'src'), '--paths', $root,
-    '--hidden-import', 'phainon_agent.config'
+    '--hidden-import', 'phainon_agent.config',
+    '--exclude-module', 'IPython'
 )
 Push-Location -LiteralPath $work
 $previousCache = $env:PYINSTALLER_CONFIG_DIR
