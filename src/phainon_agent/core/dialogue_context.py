@@ -92,7 +92,8 @@ def context_message(
 ) -> str:
     now = datetime.now().astimezone()
     project = memory_context.project.resolve().name or '当前项目'
-    parts = [f'你们正在聊的项目是「{project}」。当地时间是{now:%Y年%m月%d日 %H:%M}。']
+    date = f'{now.year:04d}年{now.month:02d}月{now.day:02d}日'
+    parts = [f'你们正在聊的项目是「{project}」。当地时间是{date} {now:%H:%M}。']
     if store is not None and conversation_id is not None:
         if results := store.recent_work_results(conversation_id):
             parts.append('最近的工作笺，从早到晚：' + ''.join(results))
