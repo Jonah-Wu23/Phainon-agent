@@ -432,6 +432,7 @@ export function App() {
             unresolvedPermissionDiagnostic={diagnostics.some(item => !repaired.has(item.diagnostic_id))}
             onOpenError={openFailure} connectionError={connectionError} /> : null}
           <LetterComposer
+            openVoice={() => openPreferences('voice')}
             conversationId={activeId}
             characterName={characterName}
             draft={draft}

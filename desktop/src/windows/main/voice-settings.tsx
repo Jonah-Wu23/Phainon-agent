@@ -1,6 +1,6 @@
 import { Eye, EyeOff } from 'lucide-react';
-import { useState } from 'react';
-import { errorText, request, voiceErrorText } from '../../shared/protocol';
+import { useEffect, useRef, useState } from 'react';
+import { errorText, onSidecarEvent, request, voiceErrorText } from '../../shared/protocol';
 import type { StageRequest } from '../../shared/protocol';
 import type { DesktopState, StudioRole } from './settings-state';
 
@@ -21,26 +21,49 @@ export function VoicePreviewButton({ params, disabled, label, onStart }: {
   params: Required<StageRequest>; disabled?: boolean; label: string; onStart?: () => void;
 }) {
   const [phase, setPhase] = useState<'idle' | 'playing' | 'stopping'>('idle');
+  const current = useRef<string | undefined>(undefined);
+  const [listening, setListening] = useState(false);
   const [notice, setNotice] = useState<{ text: string; error?: boolean }>();
+
+  useEffect(() => {
+    let active = true;
+    const bound = onSidecarEvent(frame => {
+      if (!active || frame.event !== 'voice.preview.state' || frame.payload.playback_id !== current.current) return;
+      const { state, error } = frame.payload;
+      if (state === 'playing' || state === 'synthesizing') return;
+      current.current = undefined;
+      setPhase('idle');
+      setNotice(error ? { text: voiceErrorText(error), error: true }
+        : { text: state === 'completed' ? '试听已播放。' : '已停止试听。' });
+    });
+    void bound.then(() => { if (active) setListening(true); }, cause => setNotice({text:errorText(cause),error:true}));
+    return () => {
+      active = false;
+      void bound.then(unlisten => unlisten(), cause => console.error(errorText(cause)));
+      if (current.current) void request('settings.voice.preview.stop', {playback_id:current.current})
+        .catch(cause => console.error(voiceErrorText(cause)));
+    };
+  }, []);
 
   async function start() {
     onStart?.();
     setNotice(undefined);
     setPhase('playing');
     try {
-      const { played } = await request('settings.voice.preview', params);
-      setNotice({ text: played ? '试听已播放。' : '已停止试听。' });
+      current.current = crypto.randomUUID();
+      await request('settings.voice.preview', { ...params, playback_id: current.current });
     } catch (cause) {
+      current.current = undefined;
       setNotice({ text: voiceErrorText(cause), error: true });
-    } finally {
       setPhase('idle');
     }
   }
 
   async function stop() {
+    if (!current.current) return;
     setPhase('stopping');
     try {
-      await request('settings.voice.preview.stop', {});
+      await request('settings.voice.preview.stop', { playback_id: current.current });
     } catch (cause) {
       setNotice({ text: voiceErrorText(cause), error: true });
       setPhase(current => current === 'stopping' ? 'playing' : current);
@@ -48,11 +71,14 @@ export function VoicePreviewButton({ params, disabled, label, onStart }: {
   }
 
   return <>
-    <button type="button" className="button quiet" disabled={phase === 'stopping' || (phase === 'idle' && disabled)}
+    <button type="button" className="button quiet" disabled={!listening || phase === 'stopping' || (phase === 'idle' && disabled)}
       onClick={() => { void (phase === 'idle' ? start() : stop()); }}>
-      {phase === 'idle' ? label : phase === 'stopping' ? '正在停止试听' : '停止试听'}
+      {phase === 'idle' ? notice?.error ? '重新试听' : label : phase === 'stopping' ? '正在停止试听' : '停止试听'}
     </button>
-    {notice ? <p role={notice.error ? 'alert' : 'status'}>{notice.text}</p> : null}
+    {notice ? <p role={notice.error ? 'alert' : 'status'}>{notice.text}
+      {notice.error && <button className="button quiet" type="button" onClick={() => void navigator.clipboard.writeText(notice.text)
+        .catch(cause => setNotice({text: notice.text + ' · ' + errorText(cause), error:true}))}>复制诊断</button>}
+    </p> : null}
   </>;
 }
 

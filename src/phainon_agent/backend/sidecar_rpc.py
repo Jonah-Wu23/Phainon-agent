@@ -3,6 +3,9 @@ from dataclasses import asdict
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import TYPE_CHECKING
+from uuid import UUID
+
+from phainon_agent.voice.contracts import voice_diagnostic
 
 if TYPE_CHECKING:
     from phainon_agent.backend.sidecar import Sidecar
@@ -42,8 +45,8 @@ async def dispatch(sidecar: 'Sidecar', method, p, *, guard=None):
         await sidecar.voice_session().probe_local()
         return {'reachable': True}
     if method == 'settings.voice.preview.stop':
-        sidecar.voice_session().stop_preview()
-        return {'accepted': True}
+        task = sidecar.voice_session().stop_preview(str(UUID(p['playback_id'])))
+        return {'accepted': task is not None}
     if method in ('settings.voice.bind', 'settings.voice.preview', 'settings.voice.enroll'):
         character = sidecar.library.resolve_character(p['character_id'], p.get('timeline_id'))
         character_id, timeline = p['character_id'], character.timeline_id
@@ -67,7 +70,17 @@ async def dispatch(sidecar: 'Sidecar', method, p, *, guard=None):
             return {'preferences': saved.public(), 'voice_id': voice_id}
         if method == 'settings.voice.bind':
             return sidecar.desktop_preferences.set_voice(character_id, timeline, p['voice']).public()
-        return {'played': await sidecar.voice_session().preview(character_id, timeline)}
+        playback_id = str(UUID(p['playback_id']))
+
+        def notify(state, error):
+            signal = {'state': state, 'playback_id': playback_id}
+            if error is not None:
+                signal['error'] = {key: sidecar.redact_error(value)
+                                   for key, value in voice_diagnostic('preview', error).items()}
+            sidecar.events.preview(signal)
+
+        sidecar.voice_session().start_preview(character_id, timeline, playback_id, notify)
+        return {'playback_id': playback_id}
     if method == 'settings.connections.get':
         return sidecar.connections.get_settings()
     if method == 'settings.connections.save':

@@ -72,7 +72,7 @@ export function SettingsView({ firstPage, timeline, characterId, connected, conn
             {page === 'voice' ? <VoicePage desktop={desktop} role={role} connected={connected} /> : null}
             {page === 'remote' ? <RemoteSettings connected={connected} /> : null}
             {page === 'stage' ? <StagePage desktop={desktop} partnerLocation={partnerLocation} /> : null}
-            {page === 'update' ? <DesktopUpdatePage update={update} drafts={drafts} /> : null}
+            {page === 'update' ? <DesktopUpdatePage update={update} drafts={drafts} close={close} /> : null}
           </div>
         </section>
       </div>

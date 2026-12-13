@@ -21,9 +21,11 @@ def desktop_setup_path(configured: str, environ: Mapping[str, str]) -> Path:
     return path
 
 
-def open_connection_destination(destination: Literal['download', 'desktop'], configured: str) -> None:
+def open_connection_destination(destination: Literal['download', 'desktop', 'plugin'], configured: str) -> None:
     if destination == 'download':
         os.startfile(_OFFICIAL_DOWNLOAD)
+    elif destination == 'plugin':
+        os.startfile('https://github.com/Aa728848/dsh-chatgpt-subscription#readme')
     elif destination == 'desktop':
         program = desktop_setup_path(configured, os.environ)
         os.startfile(str(program), cwd=str(program.parent))

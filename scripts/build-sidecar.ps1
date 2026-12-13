@@ -31,6 +31,7 @@ $build = @(
     '--specpath', $work, '--workpath', $work, '--distpath', $dist,
     '--paths', (Join-Path $root 'src'), '--paths', $root,
     '--hidden-import', 'phainon_agent.config',
+    '--additional-hooks-dir', (Join-Path $PSScriptRoot 'freeze-hooks'),
     '--exclude-module', 'IPython'
 )
 Push-Location -LiteralPath $work

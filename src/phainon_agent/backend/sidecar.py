@@ -54,6 +54,17 @@ class Sidecar:
         if self.updating:
             raise ValueError('白厄即将重启安装更新，请稍后重试。')
 
+    def installation_blocker(self):
+        if self.tasks:
+            return '还有对话、执行或审批未结束，请完成后再安装。'
+        if self.repairing:
+            return '正在修复项目权限，请等待修复结束。'
+        if self.voice and self.voice.busy:
+            return '请先结束录音、自动聆听或播放，再安装更新。'
+        if self.remote and self.remote.active_requests:
+            return '正在处理远程请求，请稍后安装。'
+        return None
+
     async def refresh_route(self):
         async with self.route_lock:
             if self.route_pending and not self.tasks and not self.repairing:
@@ -325,7 +336,6 @@ class Sidecar:
             self.output({'id': rid, 'error': error})
 
     async def run(self):
-        previews = set()
         try:
             while line := await asyncio.to_thread(sys.stdin.buffer.readline):
                 rid = None
@@ -333,8 +343,9 @@ class Sidecar:
                     r = json.loads(line)
                     rid = r['id']
                     if r['method'] == 'app.update.prepare':
-                        if self.tasks or self.repairing:
-                            self.output({'id': rid, 'error': {'code': 'UPDATE_BUSY', 'message': '还有对话、执行或审批未结束，请完成后再安装。'}})
+                        reason = self.installation_blocker()
+                        if reason:
+                            self.output({'id': rid, 'error': {'code': 'UPDATE_BUSY', 'message': reason}})
                             continue
                         self.updating = True
                         self.output({'id': rid, 'result': {'status': 'ready'}})
@@ -347,12 +358,7 @@ class Sidecar:
                         self.output({'id': rid, 'result': {'status': 'closing'}})
                         break
                     method, params = r['method'], r.get('params', {})
-                    if method == 'settings.voice.preview':
-                        task = asyncio.create_task(self._reply(rid, method, params), name='rpc:voice-preview')
-                        previews.add(task)
-                        task.add_done_callback(previews.discard)
-                    else:
-                        await self._reply(rid, method, params)
+                    await self._reply(rid, method, params)
                 except Exception as exc:
                     self.output({'id': rid, 'error': {'code': type(exc).__name__,
                                                       'message': self.redact_error(str(exc))}})
@@ -361,7 +367,6 @@ class Sidecar:
                 await self.remote.close()
             if self.voice:
                 await self.voice.aclose()
-            await asyncio.gather(*previews)
             await self.turn_tasks.aclose()
             if self.engine:
                 await self.engine.aclose()

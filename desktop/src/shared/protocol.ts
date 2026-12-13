@@ -181,6 +181,7 @@ interface Payloads {
   'voice.asr.partial': { text: string };
   'voice.asr.final': { text: string };
   'voice.playback.state': { state: VoicePlaybackState; message_id: string };
+  'voice.preview.state': { playback_id: string; state: 'synthesizing' | 'playing' | 'stopped' | 'completed' | 'failed'; error?: RpcError };
   'voice.failed': { phase: string; code: string; message: string; stage?: string; request_id?: string };
 }
 
@@ -203,8 +204,8 @@ interface Methods extends LibraryMethods {
   'settings.desktop.get': [Record<string, never>, DesktopPreferences];
   'settings.desktop.save': [PreferencePatch, DesktopPreferences];
   'settings.voice.bind': [Required<StageRequest> & { voice: string }, DesktopPreferences];
-  'settings.voice.preview': [Required<StageRequest>, { played: boolean }];
-  'settings.voice.preview.stop': [Record<string, never>, { accepted: true }];
+  'settings.voice.preview': [Required<StageRequest> & { playback_id: string }, { playback_id: string }];
+  'settings.voice.preview.stop': [{ playback_id: string }, { accepted: boolean }];
   'settings.voice.probe_local': [Record<string, never>, { reachable: true }];
   'settings.voice.probe_cloud': [Record<string, never>, { reachable: true }];
   'settings.voice.enroll': [VoiceEnrollmentRequest, { preferences: DesktopPreferences; voice_id: string }];
@@ -213,7 +214,7 @@ interface Methods extends LibraryMethods {
   'settings.connections.models': [Probe, DshModelRoute[]];
   'settings.connections.test': [Probe, ConnectionTestResult];
   'settings.connections.probe': [{ dsh_exe?: string }, DshProbeResult];
-  'settings.connections.open_destination': [{ destination: 'download' | 'desktop'; dsh_exe?: string }, { opened: true }];
+  'settings.connections.open_destination': [{ destination: 'download' | 'desktop' | 'plugin'; dsh_exe?: string }, { opened: true }];
   'library.stage.assets': [StageRequest, StageAssets];
   'library.theme.set': [{ character_id: string; theme: Record<string, string> | null }, StageAssets];
   'library.outfits.import': [{ character_id: string; path: string; outfit_id?: string }, string];
@@ -241,6 +242,7 @@ interface Methods extends LibraryMethods {
   'voice.vad.stop': [VoiceSession, { state: 'idle' }];
   'voice.tts.set': [VoiceSession & { enabled: boolean }, { enabled: boolean }];
   'voice.playback.stop': [VoiceSession, { state: 'idle' }];
+  'voice.playback.retry': [VoiceSession & { message_id: string }, { accepted: true }];
 }
 
 export function request<K extends keyof Methods>(method: K, params: Methods[K][0]): Promise<Methods[K][1]> {

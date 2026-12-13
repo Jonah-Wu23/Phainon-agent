@@ -14,15 +14,25 @@ $source = Get-Item -LiteralPath (Join-Path $root $Release.path)
 $dir = Join-Path $root 'desktop/src-tauri/target/phase6-medium'
 if (![IO.Directory]::Exists($dir)) {
     [void][IO.Directory]::CreateDirectory($dir)
-    icacls $dir /setintegritylevel '(OI)(CI)M' | Out-Null
 }
+function Assert-DeliveryIntegrity([string]$Path) {
+    $labels = icacls.exe $Path
+    if ($labels -match 'S-1-16-(0|4096)\b|Low Mandatory Level|Untrusted Mandatory Level|低强制级别|不受信任的强制级别') {
+        throw '导出目录或安装包的完整性过低，请从普通 Windows 用户的构建目录导出。'
+    }
+}
+Assert-DeliveryIntegrity $dir
 $destination = Join-Path $dir $source.Name
 $staged = Join-Path $dir ([IO.Path]::GetRandomFileName())
 try {
     # 同卷直接移动会保留构建产物的低完整性标签，导致 NSIS 写不了用户的临时目录。
-    [IO.File]::Copy($source.FullName, $staged)
+    $inputFile = [IO.File]::OpenRead($source.FullName)
+    try {
+        $outputFile = [IO.File]::Open($staged, [IO.FileMode]::CreateNew, [IO.FileAccess]::Write)
+        try { $inputFile.CopyTo($outputFile) } finally { $outputFile.Dispose() }
+    } finally { $inputFile.Dispose() }
     if ((Get-FileHash -Algorithm SHA256 -LiteralPath $staged).Hash -ine $Release.sha256) { throw '交付副本与构建清单的 SHA-256 不一致。' }
-    icacls $staged /setintegritylevel M | Out-Null
+    Assert-DeliveryIntegrity $staged
     [IO.File]::Move($staged, $destination, $true)
 } finally {
     [IO.File]::Delete($staged)

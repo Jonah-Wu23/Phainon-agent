@@ -63,6 +63,7 @@ def _qr(address: str, code: str) -> str:
 class RemoteService:
     def __init__(self, sidecar: 'Sidecar') -> None:
         self.sidecar = sidecar
+        self.active_requests = 0
         self.devices = RemoteDevices(sidecar.store)
         self.event_view = RemoteEventView(sidecar.connections)
         self.tunnel = QuickTunnel(self.changed)
@@ -211,7 +212,15 @@ class RemoteService:
                             scheme = forwarded
                     if origin != f'{scheme}://{request.host}':
                         raise web.HTTPForbidden(text='只接受当前信笺页面的请求')
-                response = await handler(request)
+                if self.sidecar.updating:
+                    raise web.HTTPServiceUnavailable(text='桌面端正在安装更新。')
+                # 常驻事件订阅随远程服务一起关闭，其他请求须先完成。
+                active = request.path != '/remote/events'
+                self.active_requests += int(active)
+                try:
+                    response = await handler(request)
+                finally:
+                    self.active_requests -= int(active)
             except web.HTTPException as exc:
                 response = web.json_response({'code': exc.status, 'message': exc.text}, status=exc.status)
             except (ValueError, EOFError, wave.Error) as exc:

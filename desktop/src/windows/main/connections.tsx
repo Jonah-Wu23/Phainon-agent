@@ -36,7 +36,7 @@ const SOURCE_LABELS: Record<string, string> = {
   'standard-api': '标准 API',
 };
 const STATUS_LABELS: Record<string, string> = {
-  ok: '目录正常', empty: '目录为空', error: '目录读取失败', 'not-registered': '未注册',
+  ok: '目录正常', empty: '目录为空', error: '目录读取失败', timeout: '目录读取超时', 'not-registered': '未注册',
 };
 function checkSummary(result: ConnectionTestResult) {
   const checks = Object.entries(result.checks)
@@ -223,7 +223,10 @@ export function ConnectionSettingsPanel({ onSaved, footer }: { onSaved: () => vo
       <p><small>所有编程执行（标准 API、本地模型或订阅线路）都依赖本机桌面 DSH；共用只复用模型连接。标准 HTTP 角色对话不依赖 DSH。</small></p>
       <label>DSH 路径<input value={settings.dsh_exe} placeholder="留空时自动查找" onChange={event => setDshPath(event.target.value)} /></label>
       <div className="preferences-actions preferences-connection-actions">
-        <button type="button" className="button quiet" onClick={() => void probeRuntime()}>探测安装与版本</button>
+        <button type="button" className="button quiet" onClick={() => void probeRuntime()}>重新检测</button>
+        {probe?.ready && !probe.plugin?.available && <button type="button" className="button connection-link" onClick={() => void perform('正在打开插件说明…', async () => {
+          await request('settings.connections.open_destination', { destination: 'plugin' });
+        })}><ExternalLink size={13} />查看插件安装方法</button>}
         <button type="button" className="button connection-link" onClick={() => void perform('正在选择便携目录…', async () => {
           const path = await open({ title: '选择 DSH 便携目录', directory: true, multiple: false }); if (path) setDshPath(path);
         })}><FolderOpen size={14} />选择便携目录</button>
@@ -233,11 +236,11 @@ export function ConnectionSettingsPanel({ onSaved, footer }: { onSaved: () => vo
         <button type="button" className="button connection-link" onClick={() => void perform('正在打开桌面版 DSH…', async () => {
           await request('settings.connections.open_destination', { destination: 'desktop', dsh_exe: probe?.path ?? settings.dsh_exe });
           setNotice({ text: '已请求打开桌面版 DSH。请前往「设置 → 订阅服务」管理授权。' });
-        })}><ExternalLink size={13} />打开桌面版 DSH</button>
+        })}><ExternalLink size={13} />{probe?.plugin?.version && !probe.plugin.available ? '打开 DSH 更新插件' : '打开 DSH 管理订阅'}</button>
         <button type="button" className="button connection-link" onClick={() => void perform('正在打开下载页…', async () => {
           await request('settings.connections.open_destination', { destination: 'download' });
           setNotice({ text: '已请求在浏览器中打开 DeepSeek 官方下载页。' });
-        })}><ExternalLink size={13} />官方下载安装</button>
+        })}><ExternalLink size={13} />{probe?.stage === 'version' && !probe.ready ? '更新 DSH' : '官方下载安装'}</button>
       </div>
       {probe ? <details className="connection-channel"><summary>安装路径与版本详情</summary>
         <small>{probe.path ? '路径：' + probe.path : '未找到可执行文件'}</small>

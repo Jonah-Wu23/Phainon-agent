@@ -55,6 +55,9 @@ class SidecarEvents:
     def signal(self, event, payload):
         self.publish(self._frame('remote', event, payload))
 
+    def preview(self, payload):
+        self.output(self._frame('voice', 'voice.preview.state', {'conversation_id': '', **payload}))
+
     def publish(self, frame):
         self.output(frame)
         for queue in self.listeners:

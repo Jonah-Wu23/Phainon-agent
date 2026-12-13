@@ -32,14 +32,21 @@ class VoiceSession:
         self._play_owner: str | None = None
         self._play_task: asyncio.Task | None = None
         self._preview_task: asyncio.Task | None = None
+        self._preview_id: str | None = None
         self._play_lock = asyncio.Lock()
         self._tts: set[str] = set()
+        self._failed_speech: dict[str, tuple[str, CharacterSpeech]] = {}
 
     def using_conversation(self, cid: str) -> bool:
         return cid in (self._ptt_owner, self._vad_owner, self._play_owner)
 
+    @property
+    def busy(self) -> bool:
+        return any((self._ptt_owner, self._vad_owner, self._play_owner, self._preview_task))
+
     def forget_conversation(self, cid: str) -> None:
         self._tts.discard(cid)
+        self._failed_speech.pop(cid, None)
 
     def _local(self) -> LocalSpeech | None:
         if self._preferences is None:
@@ -129,10 +136,14 @@ class VoiceSession:
         speech = VoicePolicy.for_event(event, payload)
         if speech is None or not VoicePolicy.audible(speech.text):
             return
+        await self._start_speech(ctx, payload['message_id'], speech)
+
+    async def _start_speech(self, ctx: 'ConversationContext', message_id: str, speech: CharacterSpeech) -> None:
+        cid = ctx.conversation_id
         await self._stop_preview()
         await self._stop_playback()
+        self._failed_speech.pop(cid, None)
         self._play_owner = cid
-        message_id = payload['message_id']
         started = False
 
         async def playback_state(state: str) -> None:
@@ -162,6 +173,7 @@ class VoiceSession:
                     on_energy=lip_sync,
                 )
             except Exception as error:
+                self._failed_speech[cid] = (message_id, speech)
                 await self._failed(ctx, 'playback', error)
             finally:
                 if runtime is not None:
@@ -180,7 +192,7 @@ class VoiceSession:
     def stream_remote(self, ctx: 'ConversationContext', text: str):
         return self._voice().speak(CharacterSpeech(text), voice_id=self._voice_id(ctx.character_id, ctx.timeline_id))
 
-    async def preview(self, character_id: str, timeline_id: str) -> bool:
+    def start_preview(self, character_id: str, timeline_id: str, playback_id: str, notify: Callable) -> None:
         from phainon_agent.voice.devices import Speaker
 
         async def play() -> None:
@@ -189,6 +201,7 @@ class VoiceSession:
             async def started() -> None:
                 nonlocal played
                 played = True
+                notify('playing', None)
 
             try:
                 async with asyncio.timeout(40):
@@ -204,20 +217,26 @@ class VoiceSession:
         if (self._play_lock.locked() or self._ptt_owner or self._vad_owner or self._play_owner
                 or self._preview_task is not None):
             raise ValueError('正在使用语音，结束后可试听。')
+        def finished(task: asyncio.Task) -> None:
+            if self._preview_task is task:
+                self._preview_task = None
+                self._preview_id = None
+            if task.cancelled():
+                notify('stopped', None)
+            elif (error := task.exception()) is not None:
+                notify('failed', error)
+            else:
+                notify('completed', None)
+
         task = asyncio.create_task(play(), name='voice:preview')
         self._preview_task = task
-        try:
-            await task
-            return True
-        except asyncio.CancelledError:
-            caller = asyncio.current_task()
-            if caller and caller.cancelling():
-                raise
-            return False
-        finally:
-            self._preview_task = None
+        self._preview_id = playback_id
+        task.add_done_callback(finished)
+        notify('synthesizing', None)
 
-    def stop_preview(self) -> asyncio.Task | None:
+    def stop_preview(self, playback_id: str | None = None) -> asyncio.Task | None:
+        if playback_id is not None and playback_id != self._preview_id:
+            return None
         task = self._preview_task
         if task is not None and not task.cancelling():
             task.cancel()
@@ -242,6 +261,15 @@ class VoiceSession:
                     if self._play_owner == cid:
                         await self._stop_playback()
             return {'enabled': enabled}
+        if method == 'voice.playback.retry':
+            async with self._play_lock:
+                failed = self._failed_speech.get(cid)
+                if not failed or failed[0] != params['message_id']:
+                    raise ValueError('这条对白已不在待重试列表中。')
+                if self._ptt_owner or self._play_owner or self._preview_task:
+                    raise ValueError('请先结束当前录音或播放。')
+                await self._start_speech(ctx, *failed)
+            return {'accepted': True}
         if method == 'voice.playback.stop':
             async with self._play_lock:
                 if self._play_owner == cid:

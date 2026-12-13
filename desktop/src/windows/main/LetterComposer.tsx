@@ -6,6 +6,7 @@ import { VoiceControls } from './voice';
 export { PERMISSIONS } from './PermissionStamp';
 
 interface Props {
+  openVoice?: () => void;
   conversationId?: string; characterName: string; draft: string; setDraft: (text: string) => void;
   permission?: PermissionPreset; connected: boolean; busy: ReadonlySet<string>; running: boolean;
   direct: boolean; queued: boolean; settingsOpen: boolean; shortcut?: 'off' | 'F8' | 'F9' | 'F10';
@@ -14,7 +15,7 @@ interface Props {
 }
 
 export function LetterComposer({ conversationId, characterName, draft, setDraft, permission, connected, busy, running,
-  direct, queued, settingsOpen, shortcut, choosePermission, voice, mobile, chooseRecipient, send, cancel }: Props) {
+  direct, queued, settingsOpen, shortcut, choosePermission, voice, mobile, chooseRecipient, send, cancel, openVoice }: Props) {
   const name = characterName || '白厄';
   const hasDraft = !!draft.trim();
   const canSend = !!conversationId && connected && !busy.has('send') && !busy.has('run-input') && hasDraft;
@@ -42,7 +43,7 @@ export function LetterComposer({ conversationId, characterName, draft, setDraft,
       {permission && <PermissionStamp permission={permission} running={running} disabled={!connected || busy.has('permission')} choose={choosePermission} />}
       {running && <small className="composer-status" role="status">{cue}</small>}
       <div className="composer-actions">
-        {voice ?? (conversationId ? <VoiceControls key={conversationId} conversationId={conversationId} shortcut={shortcut}
+        {voice ?? (conversationId ? <VoiceControls key={conversationId} conversationId={conversationId} shortcut={shortcut} openVoice={openVoice}
           enabled={connected && !busy.has('send') && !settingsOpen} /> : null)}
         {running && <button type="button" className="button quiet cancel" disabled={!connected || busy.has('cancel')} onClick={cancel}>
           <Square size={11} />停止</button>}

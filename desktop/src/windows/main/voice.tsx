@@ -5,7 +5,7 @@ import { errorText, onSidecarEvent, request, voiceErrorText } from '../../shared
 import type { DesktopPreferences, VoiceInputState, VoicePlaybackState } from '../../shared/protocol';
 import './voice.css';
 
-type Props = { conversationId: string; enabled: boolean; shortcut?: DesktopPreferences['ptt_key'] };
+type Props = { conversationId: string; enabled: boolean; shortcut?: DesktopPreferences['ptt_key']; openVoice?: () => void };
 type Hold = { key: string | number; start: Promise<unknown> };
 type Toggle = 'vad' | 'tts';
 
@@ -14,7 +14,8 @@ const INPUT_LABEL: Record<VoiceInputState, string> = {
   speech_started: '正在识别语音', speech_ended: '正在整理转写',
 };
 
-export function VoiceControls({ conversationId, enabled, shortcut }: Props) {
+export function VoiceControls({ conversationId, enabled, shortcut, openVoice }: Props) {
+  const messageId = useRef('');
   const [input, setInput] = useState<VoiceInputState>('idle');
   const [playback, setPlayback] = useState<VoicePlaybackState>('idle');
   const [heard, setHeard] = useState('');
@@ -59,6 +60,7 @@ export function VoiceControls({ conversationId, enabled, shortcut }: Props) {
           setHeard('');
           break;
         case 'voice.playback.state':
+          messageId.current = frame.payload.message_id;
           setPlayback(frame.payload.state);
           if (frame.payload.state === 'synthesizing') setPlaybackError('');
           break;
@@ -208,7 +210,14 @@ export function VoiceControls({ conversationId, enabled, shortcut }: Props) {
         <Square size={15} aria-hidden="true" />
       </button>}
     </div>
-    {error || playbackError ? <p className="voice-error" role="alert">{error || playbackError}</p>
+    {error || playbackError ? <p className="voice-error" role="alert">{error || playbackError}
+      {!error && playbackError && playback === 'idle' && <button type="button" onClick={() => {
+        void request('voice.playback.retry', { conversation_id: conversationId, message_id: messageId.current })
+          .catch(cause => setPlaybackError(voiceErrorText(cause)));
+      }}>重新朗读</button>}
+      {openVoice && <button type="button" onClick={openVoice}>检查语音设置</button>}
+      <button type="button" onClick={() => void navigator.clipboard.writeText(error || playbackError).catch(cause => setError(errorText(cause)))}>复制诊断</button>
+    </p>
       : <span className="voice-caption" role="status">{heard || label}</span>}
   </div>;
 }

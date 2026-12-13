@@ -60,6 +60,7 @@ fn error(code: &str, message: impl std::fmt::Display) -> RpcError {
 fn upstream_error(code: &str, err: tauri_plugin_updater::Error) -> RpcError {
     match err {
         tauri_plugin_updater::Error::Reqwest(err) => error(code, err.without_url()),
+        tauri_plugin_updater::Error::ReleaseNotFound => error("UPDATE_FEED_UNAVAILABLE", "未能从 GitHub 读取桌面更新清单，请稍后重新检查。"),
         tauri_plugin_updater::Error::SignatureUtf8(_) => error(code, "发布清单的签名无法解码为 UTF-8。"),
         err => error(code, err),
     }
