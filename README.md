@@ -7,7 +7,7 @@
 <p align="center">给白厄写封信，和他一起完成事情。</p>
 
 <p align="center">
-  <a href="https://github.com/Jonah-Wu23/Phainon-agent/releases/tag/v0.1.2"><img src="https://img.shields.io/badge/version-v0.1.2-E8B25C" alt="Version 0.1.2" /></a>
+  <a href="https://github.com/Jonah-Wu23/Phainon-agent/releases/tag/v0.1.3"><img src="https://img.shields.io/badge/version-v0.1.3-E8B25C" alt="Version 0.1.3" /></a>
   <img src="https://img.shields.io/badge/platform-Windows%20x64%20%7C%20Android-2F5D50" alt="Windows x64 | Android" />
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-5B6C8F" alt="Apache License 2.0" /></a>
   <a href="https://jonah-wu23.github.io/Phainon-agent/"><img src="https://img.shields.io/badge/site-jonah--wu23.github.io-E8B25C" alt="Product site" /></a>
@@ -15,7 +15,7 @@
 
 <p align="center">
   <a href="https://jonah-wu23.github.io/Phainon-agent/">项目介绍网站</a> ·
-  <a href="https://github.com/Jonah-Wu23/Phainon-agent/releases/download/v0.1.2/Phainon_0.1.2_x64-setup.exe">Windows 安装包</a> ·
+  <a href="https://github.com/Jonah-Wu23/Phainon-agent/releases/download/v0.1.3/Phainon_0.1.3_x64-setup.exe">Windows 安装包</a> ·
   <a href="https://github.com/Jonah-Wu23/Phainon-agent/releases/download/v0.1.2/Phainon_0.1.2_android.apk">Android 远程端</a> ·
   <a href="CHANGELOG.md">变更记录</a> ·
   <a href="docs/README.md">文档总索引</a>
@@ -33,14 +33,14 @@
 
 ## 安装与首次运行
 
-当前版本为 0.1.2（[变更记录](CHANGELOG.md)），安装包发布于 [Releases](https://github.com/Jonah-Wu23/Phainon-agent/releases)，不随 Git 源码分发。
+Windows 桌面端已更新至 [0.1.3](https://github.com/Jonah-Wu23/Phainon-agent/releases/tag/v0.1.3)，Android 远程端继续使用 0.1.2。详细更新见[变更记录](CHANGELOG.md)。
 
 | 平台               | 安装包                                                       | 大小      | SHA-256                                                      |
 | :----------------- | :----------------------------------------------------------- | :-------- | :----------------------------------------------------------- |
-| Windows 10/11 x64  | [`Phainon_0.1.2_x64-setup.exe`](https://github.com/Jonah-Wu23/Phainon-agent/releases/download/v0.1.2/Phainon_0.1.2_x64-setup.exe) | 247.97 MB | `1aae4ca85e58385af8c94fcf1ed7a5ef9443a26a3c4577c63220d98633503efd` |
+| Windows 10/11 x64  | [`Phainon_0.1.3_x64-setup.exe`](https://github.com/Jonah-Wu23/Phainon-agent/releases/download/v0.1.3/Phainon_0.1.3_x64-setup.exe) | 794.20 MB | `5b5e616bf5891112fdee4deb677f347da9c4c59a971152ed9715c75150336d4d` |
 | Android 8.0 及以上 | [`Phainon_0.1.2_android.apk`](https://github.com/Jonah-Wu23/Phainon-agent/releases/download/v0.1.2/Phainon_0.1.2_android.apk) | 1.85 MB   | `15805197051d225a87f860ce80aaf2ab0bcdde4af9f7a338783669338ffe886a` |
 
-Windows 端双击 `Phainon_0.1.2_x64-setup.exe` 安装后即可启动 Phainon。安装包自带 Python Sidecar、双时间线官图和情绪头像、白厄与卡厄斯兰那的 3D 模型与动作、白厄参考语音，以及麦田小屋、奇美拉和手机页面，运行时无需安装 Python、Node.js 或 Rust。两个安装包均未购买商业代码签名证书，若遇到 Windows SmartScreen 或手机管家提示未知来源，按提示确认即可。
+Windows 端双击 `Phainon_0.1.3_x64-setup.exe` 安装后即可启动 Phainon。安装包自带 Python Sidecar、双时间线官图和情绪头像、白厄与卡厄斯兰那的 3D 模型与动作、白厄参考语音，以及麦田小屋、奇美拉和手机页面，运行时无需安装 Python、Node.js 或 Rust。两个安装包均未购买商业代码签名证书，若遇到 Windows SmartScreen 或手机管家提示未知来源，按提示确认即可。
 
 首次启动后，点击信纸上的「准备第一封信」可打开本地项目目录并进入连接设置，也可按需调整图库、3D 模型和声音，或用自选图库覆盖内置官图。角色对话支持服务商的标准 API 与本地模型；编程执行复用本机已安装的兼容桌面版 DeepSeek Harness，也可在设置里的「连接」页为它配置标准 API。第三方订阅适配依赖用户自行安装并配置的兼容插件，独立于服务商官方 API，兼容版本见 [DSH 清单](runtimes/dsh/manifest.json)。
 
@@ -77,7 +77,7 @@ Android 端安装 `Phainon_0.1.2_android.apk` 后，先在电脑打开设置里�
 
 角色大脑（`DialogueModel`）负责第一人称人格装配、世界书注入、长期记忆、委派决策与语音低延迟对话，默认直连标准 API，同时通过极简 DSH 订阅转发桥支持「无 API Key 仅用订阅套餐」的场景。
 
-编程执行大脑（`ExecutionDriver`）以隔离进程运行的 `DshSdkDriver` 面向桌面版 DSH 运行时：免重复登录复用 `desktop` profile 的 `dsh-chatgpt-subscription` 15 条订阅线路与标准 API，原生对齐含 `auto-review` 在内的四档权限，经轻量插件支持 `/steer` 中途插入纠偏与 `/cancel` 优雅取消，并保留 `ExecutionDriver` 抽象口供后续按需扩展。
+编程执行大脑（`ExecutionDriver`）通过独立进程中的 `DshSdkDriver` 连接桌面版 DSH，支持从 `0.2.2-rc.5` 起的 `0.2.x` 版本。执行时可使用标准 API，也可复用 `desktop` 配置中的登录状态，接入第三方插件 `dsh-chatgpt-subscription` v1.8.0 提供的 29 条订阅线路。权限沿用 DSH 原生四档设置，包括 `auto-review`。任务执行期间可用 `/steer` 补充指令，或用 `/cancel` 取消任务。
 
 ### 统一状态与视觉事件流
 
