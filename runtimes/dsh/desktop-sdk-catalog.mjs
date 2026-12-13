@@ -132,7 +132,7 @@ async function withTimeout(promise, timeoutMs) {
     return await Promise.race([
       promise,
       new Promise((_, reject) => {
-        timer = setTimeout(() => reject(new Error('模型目录读取超时')), timeoutMs);
+        timer = setTimeout(() => reject(Object.assign(new Error('模型目录读取超时'), {code:'CATALOG_TIMEOUT'})), timeoutMs);
       }),
     ]);
   } finally {
@@ -163,13 +163,20 @@ export async function listCatalog(entries, listModels, timeoutMs = 8000, priorit
     const started = performance.now();
     try {
       // 插件首次读取账号与远端目录共享请求。慢线路仍等待同一次请求，避免重复登录。
-      const request = Promise.resolve().then(() => listModels(entry.provider));
+      const read = () => Promise.resolve().then(() => listModels(entry.provider));
+      const request = read().catch(async error => {
+        const code = error?.cause?.code ?? error?.code;
+        if (!['ECONNRESET', 'EAI_AGAIN', 'ETIMEDOUT', 'UND_ERR_CONNECT_TIMEOUT'].includes(code)) throw error;
+        process.stderr.write(`catalog-retry ${safeId(entry.provider)} ${code} ${safeError(error)}\n`);
+        await new Promise(resolve => setTimeout(resolve, 300));
+        return read();
+      });
       const models = await withTimeout(request, entry.provider === priority ? 25000 : timeoutMs);
       if (!Array.isArray(models)) throw new Error('模型目录返回非数组');
       const rows = models.map(publicModel).filter(Boolean);
       return { ...entry, models: rows, status: rows.length ? 'ok' : 'empty' };
     } catch (error) {
-      return { ...entry, models: [], status: 'error', error: safeError(error) };
+      return { ...entry, models: [], status: error.code === 'CATALOG_TIMEOUT' ? 'timeout' : 'error', error: safeError(error) };
     } finally {
       if (process.env.PHAINON_CATALOG_TIMING === '1')
         process.stderr.write(`catalog ${safeId(entry.provider)} ${Math.round(performance.now()-started)}ms\n`);

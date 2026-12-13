@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { errorText } from '../../shared/protocol';
 import './desktop-update.css';
 
-type Offer = { version: string; notes: string | null; ready: boolean };
+type Offer = { version: string; notes: string | null; ready: boolean; bytes: number | null };
 type Progress = { bytes: number; total: number | null; verifying: boolean };
 type Operation = 'check' | 'download' | 'install';
 const DAILY_CHECK = 24 * 60 * 60 * 1000;
@@ -17,6 +17,9 @@ export function useDesktopUpdate() {
   const [progress, setProgress] = useState<Progress>();
   const [failure, setFailure] = useState<string>();
   const running = useRef(false);
+  const [automatic, setAutomatic] = useState(() => localStorage.getItem('phainon.update.auto') !== 'off');
+  const [later, setLater] = useState<string>();
+  const [paused, setPaused] = useState(false);
 
   const start = useCallback(async (kind: Operation, work: () => Promise<void>) => {
     if (running.current) return;
@@ -30,8 +33,10 @@ export function useDesktopUpdate() {
 
   const check = useCallback(() => start('check', async () => {
     localStorage.setItem(LAST_CHECK_KEY, String(Date.now()));
-    setOffer(await invoke<Offer | null>('update_check'));
-  }), [start]);
+    const next = await invoke<Offer | null>('update_check');
+    if (next?.version !== offer?.version) { setProgress(undefined); setPaused(false); }
+    setOffer(next);
+  }), [start, offer?.version]);
 
   useEffect(() => {
     if (!isTauri()) return;
@@ -45,21 +50,23 @@ export function useDesktopUpdate() {
   }, []);
 
   useEffect(() => {
-    if (!version) return;
+    if (!version || !automatic) return;
     function checkIfDue() {
       if (!running.current && Date.now() - Number(localStorage.getItem(LAST_CHECK_KEY)) >= DAILY_CHECK) void check();
     }
     checkIfDue();
     const timer = window.setInterval(checkIfDue, 60 * 1000);
     return () => window.clearInterval(timer);
-  }, [check, version]);
+  }, [check, version, automatic]);
 
   function download() {
     return start('download', async () => {
       setProgress(undefined);
+      setPaused(false);
       const channel = new Channel<Progress>();
       channel.onmessage = setProgress;
-      await invoke('update_download', { progress: channel });
+      const complete = await invoke<boolean>('update_download', { progress: channel });
+      if (!complete) { setPaused(true); return; }
       setOffer(current => current && { ...current, ready: true });
     });
   }
@@ -70,17 +77,28 @@ export function useDesktopUpdate() {
     });
   }
 
-  return { version, offer, operation, progress, failure, check, download, install };
+  function toggle(value: boolean) {
+    localStorage.setItem('phainon.update.auto', value ? 'on' : 'off');
+    setAutomatic(value);
+  }
+  async function pause() {
+    try { await invoke('update_pause'); }
+    catch (cause) { setFailure(errorText(cause)); }
+  }
+  return { version, offer, operation, progress, failure, check, download, install,
+    automatic, toggle, pause, paused, later, setLater };
 }
 
 export type DesktopUpdateState = ReturnType<typeof useDesktopUpdate>;
 
 export function UpdateLetter({ update, open }: { update: DesktopUpdateState; open: () => void }) {
-  if (!update.offer) return null;
+  if (!update.offer || (update.later === update.offer.version && update.operation !== 'download' && !update.offer.ready)) return null;
   return <div className="update-letter">
     <Mail size={19} aria-hidden="true" />
-    <div><strong>白厄的更新信笺</strong><small>{update.offer.ready ? `版本 ${update.offer.version} 已准备安装` : `版本 ${update.offer.version} 已送达`}</small></div>
-    <button type="button" className="button quiet" onClick={open}>拆阅</button>
+    <div><strong>新版来信 · {update.offer.version}</strong><small>{update.offer.ready ? '已验证，等待安装' :
+      update.progress?.verifying ? '正在验证签名' : update.progress ? (update.paused ? '已暂停 · ' : '') + megabytes(update.progress.bytes) + (update.progress.total ? ' / ' + megabytes(update.progress.total) : '') : '查看本次更新'}</small></div>
+    {!update.operation && !update.offer.ready && <button type="button" className="button quiet" onClick={() => update.setLater(update.offer?.version)}>稍后提醒</button>}
+    <button type="button" className="button primary" onClick={open}>拆阅来信</button>
   </div>;
 }
 
@@ -91,12 +109,13 @@ export function DesktopUpdatePage({ update, drafts }: { update: DesktopUpdateSta
   const downloading = operation === 'download';
   const status = operation === 'check' ? '正在检查更新' : operation === 'install' ? '正在保存进度并准备重启'
     : downloading ? progress?.verifying ? '正在验证安装包签名' : '正在下载更新'
-    : offer?.ready ? '签名已验证，可以安装' : offer === null ? '已是最新版本' : undefined;
+    : offer?.ready ? '签名已验证，可以安装' : update.paused ? '已暂停，下载进度已保存' : offer === null ? '已是最新版本' : undefined;
 
   return <section className="preferences-group update-page" aria-label="桌面软件更新">
     {version ? <p>当前版本 <strong>{version}</strong></p> : <p>桌面版本暂不可读。</p>}
     {offer ? <><h3>版本 {offer.version}</h3>{offer.notes ? <div className="update-notes">{offer.notes}</div> : null}</> : null}
-    {downloading && progress && !progress.verifying ? <div className="update-progress">
+    <label><input type="checkbox" checked={update.automatic} onChange={e => update.toggle(e.target.checked)} /> 每天自动检查更新</label>
+    {(downloading || update.paused) && progress && !progress.verifying ? <div className="update-progress">
       <progress aria-label="下载进度" max={progress.total ?? undefined} value={progress.total ? progress.bytes : undefined} />
       <span>{megabytes(progress.bytes)}{progress.total ? ` / ${megabytes(progress.total)}` : ''}</span>
     </div> : null}
@@ -105,7 +124,8 @@ export function DesktopUpdatePage({ update, drafts }: { update: DesktopUpdateSta
     <div className="preferences-actions update-actions">
       <button type="button" className="button quiet" disabled={!!operation || !version} onClick={() => void update.check()}><RotateCw size={15} />检查更新</button>
       {offer ? offer.ready ? <button type="button" className="button primary" disabled={!!operation} onClick={() => void update.install(drafts)}>重启并安装</button>
-        : <button type="button" className="button primary" disabled={!!operation} onClick={() => void update.download()}><Download size={16} />{failure ? '继续下载' : '下载更新'}</button> : null}
+        : downloading ? <button type="button" className="button primary" disabled={progress?.verifying} onClick={() => void update.pause()}>暂停下载</button>
+        : <button type="button" className="button primary" disabled={!!operation} onClick={() => void update.download()}><Download size={16} />{failure || update.paused ? '继续下载' : '下载更新'}{offer.bytes ? ' · ' + megabytes(offer.bytes) : ''}</button> : null}
     </div>
   </section>;
 }

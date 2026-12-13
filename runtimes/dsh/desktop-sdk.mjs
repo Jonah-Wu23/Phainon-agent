@@ -25,6 +25,13 @@ const appBoot = '@deepseek-ai/dsh-app-boot';
 const profilePatch = fileURLToPath(new URL('./profiles/phainon-sdk/cordis.patch.yml', import.meta.url));
 
 export async function run(mode = 'serve', patchFiles = []) {
+  let last = performance.now();
+  const timing = phase => {
+    const now = performance.now();
+    if (process.env.PHAINON_CATALOG_TIMING === '1')
+      process.stderr.write(`dsh ${phase} ${Math.round(now-last)}ms\n`);
+    last = now;
+  };
   const { DSH_HOME, DSH_INSTALL_DIR, DSH_PROFILE, DSH_PROFILE_DIR } = process.env;
   let diagnostic = { phase: 'version-check', code: 'version-mismatch' };
   const warnings = [];
@@ -245,6 +252,7 @@ export async function run(mode = 'serve', patchFiles = []) {
     }
 
     diagnostic = { phase: 'runtime-boot', code: 'boot-failed' };
+    timing('startup');
     const { ctx, shutdown } = await runProfile({
       environment: loadLayeredEnv(DSH_PROFILE),
       profile: DSH_PROFILE,
@@ -254,6 +262,7 @@ export async function run(mode = 'serve', patchFiles = []) {
     });
 
     await ctx.loader.await();
+    timing('registration');
     const providers = ctx.llm.listProviders();
     const permissions = new Set(ctx.permissionPresets.catalog().options.map(({ value }) => value));
     const missingPermissions = ['read-only', 'workspace-write', 'danger-full-access', 'auto']
@@ -312,12 +321,14 @@ export async function run(mode = 'serve', patchFiles = []) {
         });
         const catalog = await listCatalog(entries, id => ctx.llm.listModels(id), 8000,
           process.env.PHAINON_CATALOG_PROVIDER || 'codex-chatgpt');
+        timing('catalog');
         process.stdout.write(`${JSON.stringify({
           schema: 2, providers: catalog, plugin,
           ...(catalogError ? { catalogError } : {}),
         })}\n`);
       } finally {
         await shutdown.shutdown(0);
+        timing('shutdown');
       }
     } else if (mode !== 'serve') {
       try { await shutdown.shutdown(1); } catch { /* 主错误为未知模式 */ }

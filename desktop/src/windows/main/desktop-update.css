@@ -14,7 +14,16 @@
 .update-letter > div { display: flex; flex: 1; flex-wrap: wrap; align-items: baseline; gap: 4px 9px; }
 .update-letter strong { font-family: var(--font-source-han-serif-sc, serif); }
 .update-letter small { color: var(--ink-2); }
-.update-letter .button { flex: none; }
+.update-letter .button { flex: none; min-height: 48px; }
+.update-letter { flex-wrap: wrap; background: linear-gradient(115deg, color-mix(in srgb, var(--gold-dawn) 17%, transparent), transparent 65%), var(--paper-deep); }
+.update-letter > div { min-width: 9rem; }
+.update-actions .primary { min-height: 48px; }
+@media (prefers-reduced-motion: no-preference) {
+  .update-letter { animation: letter-open .32s ease-out; }
+  .update-progress progress::-webkit-progress-value { transition: width .2s ease-out; }
+  .update-page:has(.update-actions .primary) h3 { animation: letter-open .24s ease-out; }
+}
+@keyframes letter-open { from { opacity: 0; transform: translateY(-5px); } }
 .update-page { grid-column: 1 / -1; display: grid; gap: 14px; }
 .update-notes {
   max-height: 16rem;

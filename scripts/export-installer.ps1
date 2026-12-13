@@ -37,5 +37,6 @@ foreach ($field in 'updateSignature', 'updateManifest') {
 }
 $json = $Release | ConvertTo-Json
 $json | Set-Content -LiteralPath $ManifestPath -Encoding utf8
+$json | Set-Content -LiteralPath (Join-Path $dir 'release-manifest.json') -Encoding utf8
 Write-Host "可直接双击的安装包：$destination"
 $json

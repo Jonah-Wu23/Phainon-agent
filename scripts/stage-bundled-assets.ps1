@@ -119,7 +119,10 @@ try {
         throw "白厄参考语音的 RIFF/WAVE 文件头无效：$($voice.Name)"
     }
 } finally { $stream.Dispose() }
-$null = Get-PlainItem (Split-Path $destination -Parent)
+$resources = Split-Path $destination -Parent
+$null = Get-PlainItem (Split-Path $resources -Parent)
+if (!(Test-Path -LiteralPath $resources)) { New-Item -ItemType Directory -Path $resources | Out-Null }
+$null = Get-PlainItem $resources
 if (Test-Path -LiteralPath $destination) {
     $old = Get-PlainItem $destination
     $null = @(Asset-Files $old)

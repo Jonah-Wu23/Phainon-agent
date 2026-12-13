@@ -1,6 +1,7 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use memmap2::Mmap;
 use reqwest::{Client, Response, StatusCode, header, redirect};
@@ -18,6 +19,7 @@ const MAX_BYTES: u64 = 2 * 1024 * 1024 * 1024;
 pub(crate) struct DesktopUpdater {
     cache: PathBuf,
     pending: Mutex<Option<PendingUpdate>>,
+    paused: AtomicBool,
 }
 
 struct PendingUpdate {
@@ -32,7 +34,7 @@ struct MappedPackage {
 
 impl DesktopUpdater {
     pub(crate) fn new(data: &Path) -> Self {
-        Self { cache: data.join("updates"), pending: Mutex::new(None) }
+        Self { cache: data.join("updates"), pending: Mutex::new(None), paused: AtomicBool::new(false) }
     }
 }
 
@@ -40,6 +42,7 @@ impl DesktopUpdater {
 pub(crate) struct Offer {
     version: String,
     notes: Option<String>,
+    bytes: Option<u64>,
     ready: bool,
 }
 
@@ -94,6 +97,7 @@ pub(crate) async fn update_check(app: AppHandle, window: WebviewWindow, state: S
     check_window(&window)?;
     let mut pending = state.pending.try_lock().map_err(|_| error("UPDATE_BUSY", "已有更新操作正在进行。"))?;
     let update = app.updater_builder().timeout(Duration::from_secs(20))
+        .version_comparator(|current, release| release.version.pre.is_empty() && release.version > current)
         .configure_client(|client| client.redirect(github_redirect())).build()
         .map_err(|err| upstream_error("UPDATE_CHECK", err))?
         .check().await.map_err(|err| upstream_error("UPDATE_CHECK", err))?;
@@ -107,18 +111,28 @@ pub(crate) async fn update_check(app: AppHandle, window: WebviewWindow, state: S
         return Err(error("UPDATE_URL", "发布清单中的 Windows 安装包链接与版本不匹配。"));
     }
     let ready = pending.as_ref().is_some_and(|old| old.ready && old.update.signature == update.signature && old.update.version == update.version);
-    let offer = Offer { version: update.version.clone(), notes: update.body.clone(), ready };
+    let bytes = update.raw_json.get("bytes").and_then(Value::as_u64);
+    let offer = Offer { version: update.version.clone(), notes: update.body.clone(), ready, bytes };
     *pending = Some(PendingUpdate { update, ready });
     Ok(Some(offer))
 }
 
 #[tauri::command]
-pub(crate) async fn update_download(window: WebviewWindow, state: State<'_, DesktopUpdater>, progress: Channel<Progress>) -> Result<(), RpcError> {
+pub(crate) fn update_pause(window: WebviewWindow, state: State<'_, DesktopUpdater>) -> Result<(), RpcError> {
+    check_window(&window)?;
+    state.paused.store(true, Ordering::Release);
+    Ok(())
+}
+
+#[tauri::command]
+pub(crate) async fn update_download(window: WebviewWindow, state: State<'_, DesktopUpdater>, progress: Channel<Progress>) -> Result<bool, RpcError> {
     check_window(&window)?;
     let mut pending = state.pending.try_lock().map_err(|_| error("UPDATE_BUSY", "已有更新操作正在进行。"))?;
     let pending = pending.as_mut().ok_or_else(|| error("UPDATE_MISSING", "请先检查更新。"))?;
     pending.ready = false;
-    let path = download(&state.cache, &pending.update, &progress).await?;
+    state.paused.store(false, Ordering::Release);
+    let path = download(&state.cache, &pending.update, &progress, &state.paused).await?;
+    if state.paused.load(Ordering::Acquire) { return Ok(false); }
     let update = pending.update.clone();
     let package = path.clone();
     let verified = tauri::async_runtime::spawn_blocking(move || {
@@ -130,7 +144,7 @@ pub(crate) async fn update_download(window: WebviewWindow, state: State<'_, Desk
         return Err(err);
     }
     pending.ready = true;
-    Ok(())
+    Ok(true)
 }
 
 #[tauri::command]
@@ -188,7 +202,7 @@ async fn save_drafts(path: &Path, drafts: &HashMap<String, String>) -> Result<()
     fs::rename(staged, path).await.map_err(io)
 }
 
-async fn download(cache: &Path, update: &Update, progress: &Channel<Progress>) -> Result<PathBuf, RpcError> {
+async fn download(cache: &Path, update: &Update, progress: &Channel<Progress>, paused: &AtomicBool) -> Result<PathBuf, RpcError> {
     let io = |err| error("UPDATE_CACHE", err);
     fs::create_dir_all(cache).await.map_err(io)?;
     let path = cache.join("installer.part");
@@ -229,6 +243,11 @@ async fn download(cache: &Path, update: &Update, progress: &Channel<Progress>) -
     let _ = progress.send(Progress { bytes, total, verifying: false });
     let mut reported = std::time::Instant::now();
     while let Some(chunk) = response.chunk().await.map_err(|err| error("UPDATE_DOWNLOAD", err.without_url()))? {
+        if paused.load(Ordering::Acquire) {
+            file.sync_all().await.map_err(io)?;
+            let _ = progress.send(Progress { bytes, total, verifying: false });
+            return Ok(path);
+        }
         bytes += chunk.len() as u64;
         if bytes > total.unwrap_or(MAX_BYTES) { return Err(error("UPDATE_SIZE", "下载字节数超出安装包长度。")); }
         file.write_all(&chunk).await.map_err(io)?;

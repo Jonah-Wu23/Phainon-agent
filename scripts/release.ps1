@@ -72,6 +72,7 @@ function Export-UpdateManifest([string]$OutputPath, [string]$Version, [IO.FileIn
     $feed = [ordered]@{
         version = $Version
         notes = $notes
+        bytes = $Installer.Length
         pub_date = [DateTimeOffset]::UtcNow.ToString('yyyy-MM-ddTHH:mm:ssZ')
         platforms = [ordered]@{
             'windows-x86_64' = [ordered]@{

@@ -87,6 +87,7 @@ class ConnectionService:
         self._dialogues: dict[int, DialogueModel] = {}
         self._executions: dict[DshSdkDriver, DshLaunch] = {}
         self._profiles: dict[int, ConnectionProfile] = {}
+        self._catalogs: dict[tuple[str, str], asyncio.Task[list[DshModel]]] = {}
 
     @property
     def current_pair(self) -> DriverPair | None:
@@ -205,11 +206,21 @@ class ConnectionService:
             if profile.channel == 'standard_api':
                 values = await list_standard_models(profile)
             else:
-                launch = DshLaunch(executable)
-                launch.catalog_provider = profile.provider
-                async with DshSdkDriver(launch=launch) as driver:
-                    values = await list_dsh_models(driver)
+                key = (executable, profile.provider)
+                job = self._catalogs.get(key)
+                if job is None:
+                    job = asyncio.create_task(self._read_catalog(*key))
+                    self._catalogs[key] = job
+                    job.add_done_callback(lambda _: self._catalogs.pop(key))
+                values = await asyncio.shield(job)
         return [self._safe_row(row, profile) for row in values]
+
+    @staticmethod
+    async def _read_catalog(executable: str, provider: str) -> list[DshModel]:
+        launch = DshLaunch(executable)
+        launch.catalog_provider = provider
+        async with DshSdkDriver(launch=launch) as driver:
+            return await list_dsh_models(driver)
 
     async def test_connection(self, params: dict) -> dict:
         profile, executable, target = self._draft(params)

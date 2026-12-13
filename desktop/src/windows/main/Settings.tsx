@@ -58,7 +58,7 @@ export function SettingsView({ firstPage, timeline, characterId, connected, conn
         <nav className="preferences-index" aria-label="设置目录">
           <span className="preferences-eyebrow">目录</span>
           {(Object.entries(PAGES) as [SettingsPageId, typeof selected][]).map(([id, item]) => <button type="button" key={id}
-            aria-current={page === id ? 'page' : undefined} onClick={() => setPage(id)}><item.icon size={16} aria-hidden="true" />{item.title}</button>)}
+            aria-current={page === id ? 'page' : undefined} onClick={() => setPage(id)}><item.icon size={16} aria-hidden="true" />{item.title}{id === 'update' && update.offer && ' · 新版'}</button>)}
         </nav>
         <section className="preferences-page" aria-labelledby="preferences-page-title">
           <header className="preferences-page-heading"><h2 id="preferences-page-title">{selected.title}</h2><p>{selected.lead}</p></header>

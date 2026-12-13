@@ -29,8 +29,8 @@
     ]
   },
   "bundledBridgeSha256": {
-    "desktop-sdk.mjs": "3c1b1c5912befc35832c4b5307748c63434863a684d89853ed2debf7ce6e303f",
-    "desktop-sdk-catalog.mjs": "d3a6a679701cc19886ee46215ecb8f425633a6cce6be8012ead6f77848d38d66",
+    "desktop-sdk.mjs": "aeef194e045d83ea1e0dc2635b606707ed15f87eb9bf8da64234d2db3c7ad6a7",
+    "desktop-sdk-catalog.mjs": "9ce6c25acc914dde696761838736cd300ad6f72228fd9088385c9d8a63e62889",
     "desktop-sdk-version.mjs": "c8ad067b76189fc8e965ab0b3b6473fab6241d16842a61992e5b574f2510fdf0",
     "dialogue-bridge.mjs": "096d2d3a07979c5abdc3f1dfc950a60c2c831201cd5c028edc3e7b7669b1ec24",
     "profiles/phainon-sdk/cordis.patch.yml": "1bb983d51dc6c26323b048fc34400150756202c3cbd99a1b9e5ac72c24882dab",
