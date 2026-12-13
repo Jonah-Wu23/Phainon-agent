@@ -115,7 +115,8 @@ def test_worldbook_selection_and_live_runtime_context_use_real_assets(tmp_path: 
     assert sum(len(entry.title) + len(entry.content) for entry in selected) <= 1800
     assert tmp_path.name in captured and str(tmp_path) not in captured
     assert 'permission_preset' not in captured and 'workspace' not in captured
-    assert datetime.now().astimezone().strftime('%Y年%m月%d日') in captured
+    today = datetime.now().astimezone()
+    assert f'{today:%Y}年{today:%m}月{today:%d}日' in captured
 
 
 def _imported_worldbook(entries, *, scan_depth=2):
