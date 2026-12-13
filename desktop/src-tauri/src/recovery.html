@@ -30,6 +30,7 @@
     <button id="retry">重新启动主窗口</button>
     <button id="logs" aria-controls="diagnostics" aria-expanded="false">查看脱敏崩溃日志</button>
     <button id="folder">打开日志目录</button>
+    <button id="update">下载桌面更新以修复安装</button>
     <button id="reset">备份并重置本机应用配置</button>
   </div>
   <output id="notice" aria-live="polite"></output>
@@ -58,6 +59,7 @@
     diagnostics.focus();
   });
   document.getElementById('folder').onclick = () => action(() => invoke('safe_open_logs'));
+  document.getElementById('update').onclick = () => action(() => invoke('safe_update'));
   document.getElementById('reset').onclick = () => {
     if (!window.confirm('会话与应用设置将移入备份。继续重置吗？')) return;
     void action(async () => { notice.textContent = await invoke('safe_reset'); });

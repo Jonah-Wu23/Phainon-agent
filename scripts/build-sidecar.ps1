@@ -2,7 +2,7 @@
 param([string]$Python = 'python')
 
 $ErrorActionPreference = 'Stop'
-$Python = (Get-Command $Python -CommandType Application).Source
+$Python = (Get-Command $Python -CommandType Application | Select-Object -First 1).Source
 $root = Split-Path $PSScriptRoot -Parent
 $tauri = Join-Path $root 'desktop/src-tauri'
 $name = 'phainon-agent-sidecar'

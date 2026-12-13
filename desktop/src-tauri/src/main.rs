@@ -142,7 +142,7 @@ fn main() {
         sidecar_status, sidecar_request, list_backdrops, configure_gallery, inspect_gallery,
         partner::stage_partner_open, partner::stage_partner_context, partner::stage_partner_update,
         partner::stage_partner_close, partner::stage_partner_pin, recovery::safe_logs,
-        recovery::safe_reset, recovery::safe_open_logs, recovery::safe_retry,
+        recovery::safe_reset, recovery::safe_open_logs, recovery::safe_retry, recovery::safe_update,
         recovery::main_window_ready, recovery::main_window_failed,
         updater::update_version, updater::update_check, updater::update_download, updater::update_install,
         updater::update_restore_drafts, updater::update_pause,

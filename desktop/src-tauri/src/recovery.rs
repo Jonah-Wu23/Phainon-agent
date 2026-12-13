@@ -257,9 +257,9 @@ pub(crate) fn page(request: tauri::http::Request<Vec<u8>>) -> tauri::http::Respo
 
 pub(crate) fn permitted(label: &str, command: &str) -> bool {
     match command {
-        "safe_logs" | "safe_reset" | "safe_open_logs" | "safe_retry" => label == LABEL,
+        "safe_logs" | "safe_reset" | "safe_open_logs" | "safe_retry" | "safe_update" => label == LABEL,
         "main_window_ready" | "main_window_failed" | "update_version" | "update_check"
-        | "update_download" | "update_install" | "update_restore_drafts" => label == MAIN_WINDOW,
+        | "update_download" | "update_pause" | "update_install" | "update_restore_drafts" => label == MAIN_WINDOW,
         _ => label != LABEL,
     }
 }
@@ -273,6 +273,15 @@ fn require_safe(state: &Recovery) -> Result<(), String> {
 pub(crate) fn safe_logs(state: State<'_, Recovery>) -> Result<String, String> {
     require_safe(&state)?;
     Ok(state.log.snapshot())
+}
+
+#[tauri::command]
+pub(crate) fn safe_update(state: State<'_, Recovery>) -> Result<(), String> {
+    require_safe(&state)?;
+    std::process::Command::new("explorer.exe")
+        .arg("https://github.com/Jonah-Wu23/Phainon-agent/releases")
+        .spawn().map_err(|error| error.to_string())?;
+    Ok(())
 }
 
 #[tauri::command]
