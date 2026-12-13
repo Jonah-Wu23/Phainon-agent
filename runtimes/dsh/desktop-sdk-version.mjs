@@ -54,11 +54,11 @@ function parseDshRange(value) {
   return lower && upper ? { lower, upper } : null;
 }
 
-// 上界使用 0.3.0-0，按语义化版本排除全部 0.3 预发布与正式版。
 export function dshRangeLabel(range) {
   const bounds = parseDshRange(range);
-  if (!bounds || bounds.upper.major !== 0 || bounds.upper.minor !== 3) return null;
-  return `0.2.x（不低于 ${bounds.lower.text}）`;
+  if (!bounds) return null;
+  const {lower, upper} = bounds;
+  return `${lower.major}.${lower.minor}.${upper.minor === lower.minor ? lower.patch : 'x'}（不低于 ${lower.text}）`;
 }
 
 export function dshVersionStatus(actual, verified, range) {

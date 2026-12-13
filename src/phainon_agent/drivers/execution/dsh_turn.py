@@ -2,7 +2,7 @@ import asyncio
 import json
 import re
 from collections import deque
-from dataclasses import asdict, dataclass, field
+from dataclasses import dataclass, field
 from typing import Any
 
 from phainon_agent.core.execution import (
@@ -333,6 +333,14 @@ class _Turn:
 
 
 @dataclass(slots=True)
+class _NativeTurn:
+    start: JsonObject
+    message_ids: set[str] = field(default_factory=set)
+    frames: list[tuple[str, JsonObject]] = field(default_factory=list)
+    ended: bool = False
+
+
+@dataclass(slots=True)
 class _Session:
     ref: EngineSessionRef
     rpc: _Rpc
@@ -342,6 +350,8 @@ class _Session:
     used_turn_ids: set[str] = field(default_factory=set)
     child_turns: dict[str, _Turn] = field(default_factory=dict)
     native: _Turn | None = None
+    open_native_turn: int | None = None
+    unclaimed_turns: dict[int, _NativeTurn] = field(default_factory=dict)
     watcher: asyncio.Task[None] | None = None
     failure: DshSdkError | None = None
 
@@ -380,69 +390,86 @@ def _settle(
         del session.turns[turn.request.turn_id]
 
 
-def _consume(
-    sessions: dict[str, _Session], rpc: _Rpc, children: dict[str, str], method: str,
-    params: JsonObject, rpc_id: RpcId | None,
-) -> JsonObject | None:
-    if rpc_id is not None and method != "approval/request":
-        return {"error": {"code": -32601, "message": "Unsupported SDK host request"}}
-    if method in ("subagent.started", "subagent.finished"):
-        parent = _str(params, "parentSessionId")
-        source = _str(params, "childSessionId")
-        root = children.get(parent, parent)
-        children[source] = root
-    elif method in ("session.event", "session.delta", "approval/request"):
-        source = _str(params, "sessionId")
-        root = children.get(source, source)
-    else:
-        return None
-    session = sessions.get(root)
-    if session is None or session.rpc is not rpc:
-        return {"result": {"outcome": "cancelled"}} if rpc_id is not None else None
-    event = _object(params.get("event"), "session.event") if method == "session.event" else None
-    kind = event.get("type") if event is not None else None
-    if source == root and kind == "turn/start":
-        session.native = next((t for t in session.turns.values() if t.native_turn is None), None)
-    if source == root and kind == "permission/preset":
-        assert event is not None
-        session.state = _permission(_str(event["data"], "preset"))
-        if session.native is not None:
-            session.native.emit("permission.changed", root, **asdict(session.state))
-    turn = session.native if source == root else session.child_turns.get(source)
-    if method in ("subagent.started", "subagent.finished") and turn is None:
-        turn = session.native if parent == root else session.child_turns.get(parent)
-    if source != root and turn is None and kind == "turn/start":
-        turn = session.native
-        if turn is not None:
-            session.child_turns[source] = turn
-            turn.descendants.add(source)
-    if turn is None:
-        # 审批只交给持有该会话和执行回合的调用方，孤立请求保持关闭。
-        return {"result": {"outcome": "cancelled"}} if rpc_id is not None else None
-    if rpc_id is not None:
-        turn.approve(source, rpc_id, params)
-    elif event is not None:
-        turn.feed_event(source, event)
-        if source == root and kind == "turn/end":
-            session.native = None
+def _deliver_root(session: _Session, turn: _Turn, method: str, params: JsonObject) -> None:
+    root = session.ref.session_id
+    if method == "session.event":
+        turn.feed_event(root, params)
+        if params["type"] == "turn/end":
+            if session.native is turn:
+                session.native = None
             _settle(session, turn)
-    elif method == "session.delta" and source == root:
+    elif method == "session.delta":
         delta_kind = _str(params, "kind")
         if delta_kind not in ("text", "reasoning"):
             raise DshProtocolError("DSH 模型增量类型无效")
-        turn.emit("assistant.delta" if delta_kind == "text" else "assistant.thinking", source,
+        turn.emit("assistant.delta" if delta_kind == "text" else "assistant.thinking", root,
                   delta=_str(params, "delta"))
-    elif method == "subagent.started":
-        session.child_turns[source] = turn
-        turn.descendants.add(source)
-        turn.start_subagent(source, parent, params)
-    elif method == "subagent.finished":
-        turn.announce_subagent(source)
-        session.child_turns.pop(source, None)
-        turn.descendants.discard(source)
-        turn.emit("subagent.completed", source, subagent_id=source, parent_session_id=parent,
-                  provider=_str(params, "provider"), stop_reason=_str(params, "stopReason"),
-                  ok=_str(params, "status") == "ok",
-                  summary=_text(params.get("lastAssistantMessage", [])))
-        _settle(session, turn)
-    return None
+
+
+def _bind_native_turn(session: _Session, native_turn: int, pending: _NativeTurn) -> None:
+    for turn in session.turns.values():
+        if turn.native_turn is not None or turn.prompt_id not in pending.message_ids:
+            continue
+        del session.unclaimed_turns[native_turn]
+        if not pending.ended:
+            session.native = turn
+        turn.feed_event(session.ref.session_id, pending.start)
+        if not isinstance(turn.request, WorkspaceToolReplay):
+            turn.logged_message_id = turn.prompt_id
+            turn.message_claimed.set()
+        for method, params in pending.frames:
+            _deliver_root(session, turn, method, params)
+        return
+
+
+def _bind_prompt_receipt(session: _Session) -> None:
+    awaiting_receipt = any(turn.prompt_id is None for turn in session.turns.values())
+    for native_turn, pending in tuple(session.unclaimed_turns.items()):
+        _bind_native_turn(session, native_turn, pending)
+        if pending.ended and not awaiting_receipt:
+            session.unclaimed_turns.pop(native_turn, None)
+
+
+def _root_frame(session: _Session, method: str, params: JsonObject) -> None:
+    kind = params.get("type") if method == "session.event" else None
+    if kind == "turn/start":
+        data = _object(params.get("data"), "turn/start.data")
+        native_turn = data.get("turn")
+        if type(native_turn) is not int or native_turn < 1:
+            raise DshProtocolError("DSH turn/start 缺少有效的回合编号")
+        session.open_native_turn = native_turn
+        if any(turn.native_turn is None for turn in session.turns.values()):
+            session.unclaimed_turns[native_turn] = _NativeTurn(params)
+        return
+
+    native_turn = session.open_native_turn
+    if native_turn is None:
+        return
+    if kind == "turn/end":
+        session.open_native_turn = None
+    if session.native is not None:
+        _deliver_root(session, session.native, method, params)
+        return
+    pending = session.unclaimed_turns.get(native_turn)
+    if pending is None:
+        return
+
+    if method == "session.claimed" and params.get("turn") == native_turn:
+        pending.message_ids.add(_str(params, "messageId"))
+    elif kind == "user/message":
+        data = _object(params.get("data"), "user/message.data")
+        if data["source"]["kind"] == "user":
+            pending.message_ids.add(_str(data, "id"))
+    elif kind == _REPLAY_STARTED:
+        data = _object(params.get("data"), "tool replay")
+        pending.message_ids.add(_str(data, "messageId"))
+
+    pending.ended = kind == "turn/end"
+    awaiting_receipt = any(turn.prompt_id is None for turn in session.turns.values())
+    if pending.message_ids and method != "session.claimed":
+        pending.frames.append((method, params))
+    _bind_native_turn(session, native_turn, pending)
+    if not awaiting_receipt:
+        pending.frames.clear()
+    if pending.ended and (not pending.message_ids or not awaiting_receipt):
+        session.unclaimed_turns.pop(native_turn, None)

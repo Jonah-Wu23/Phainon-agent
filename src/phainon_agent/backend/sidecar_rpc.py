@@ -10,6 +10,7 @@ if TYPE_CHECKING:
 
 
 async def dispatch(sidecar: 'Sidecar', method, p, *, guard=None):
+    sidecar.require_running()
     if method == 'conversation.open':
         opened = sidecar.open(p)
         await sidecar.recover_verdicts(sidecar.contexts[opened['conversation_id']], opened['messages'])
@@ -40,6 +41,9 @@ async def dispatch(sidecar: 'Sidecar', method, p, *, guard=None):
     if method == 'settings.voice.probe_local':
         await sidecar.voice_session().probe_local()
         return {'reachable': True}
+    if method == 'settings.voice.preview.stop':
+        sidecar.voice_session().stop_preview()
+        return {'accepted': True}
     if method in ('settings.voice.bind', 'settings.voice.preview', 'settings.voice.enroll'):
         character = sidecar.library.resolve_character(p['character_id'], p.get('timeline_id'))
         character_id, timeline = p['character_id'], character.timeline_id
@@ -63,8 +67,7 @@ async def dispatch(sidecar: 'Sidecar', method, p, *, guard=None):
             return {'preferences': saved.public(), 'voice_id': voice_id}
         if method == 'settings.voice.bind':
             return sidecar.desktop_preferences.set_voice(character_id, timeline, p['voice']).public()
-        await sidecar.voice_session().preview(character_id, timeline)
-        return {'played': True}
+        return {'played': await sidecar.voice_session().preview(character_id, timeline)}
     if method == 'settings.connections.get':
         return sidecar.connections.get_settings()
     if method == 'settings.connections.save':

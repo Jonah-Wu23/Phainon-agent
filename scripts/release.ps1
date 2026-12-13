@@ -35,7 +35,52 @@ function Get-ReleaseVersion {
         $detail = ($versions.GetEnumerator() | ForEach-Object { "$($_.Key)=$($_.Value)" }) -join ', '
         throw "发版版本不一致：$detail"
     }
+    if ([string]::IsNullOrWhiteSpace($tauri.plugins.updater.pubkey) -or !$tauri.plugins.updater.requireSignedVersion) {
+        throw '发版配置缺少桌面更新公钥或签名版本验证。'
+    }
     return $log
+}
+
+function Invoke-SignedDesktopBuild {
+    $previousKey = [Environment]::GetEnvironmentVariable('TAURI_SIGNING_PRIVATE_KEY')
+    $previousPassword = [Environment]::GetEnvironmentVariable('TAURI_SIGNING_PRIVATE_KEY_PASSWORD')
+    try {
+        if ([string]::IsNullOrWhiteSpace($previousKey)) {
+            $keyPath = Join-Path ([Environment]::GetFolderPath('UserProfile')) 'PhainonSigning/desktop.key'
+            if (![IO.File]::Exists($keyPath)) { throw '缺少 Tauri 更新签名私钥。' }
+            $env:TAURI_SIGNING_PRIVATE_KEY = $keyPath
+            if ([string]::IsNullOrEmpty($previousPassword)) {
+                if (![IO.File]::Exists("$keyPath.dpapi")) { throw '缺少 Tauri 更新签名的 DPAPI 密码。' }
+                $encryptedPassword = [IO.File]::ReadAllText("$keyPath.dpapi")
+                $securePassword = ConvertTo-SecureString $encryptedPassword
+                $env:TAURI_SIGNING_PRIVATE_KEY_PASSWORD = [Net.NetworkCredential]::new('', $securePassword).Password
+            }
+        }
+        Push-Location desktop
+        try { npx --no-install tauri build --config src-tauri/tauri.bundle.conf.json --target x86_64-pc-windows-msvc --bundles nsis --ci }
+        finally { Pop-Location }
+    } finally {
+        $env:TAURI_SIGNING_PRIVATE_KEY = $previousKey
+        $env:TAURI_SIGNING_PRIVATE_KEY_PASSWORD = $previousPassword
+    }
+}
+
+function Export-UpdateManifest([string]$OutputPath, [string]$Version, [IO.FileInfo]$Installer, [IO.FileInfo]$Signature) {
+    $changelog = [IO.File]::ReadAllText((Join-Path $root 'CHANGELOG.md'))
+    $sections = $changelog -split '(?m)^##\s+', 3
+    $notes = ($sections[1] -replace '^[^\r\n]+', '').Trim()
+    $feed = [ordered]@{
+        version = $Version
+        notes = $notes
+        pub_date = [DateTimeOffset]::UtcNow.ToString('yyyy-MM-ddTHH:mm:ssZ')
+        platforms = [ordered]@{
+            'windows-x86_64' = [ordered]@{
+                signature = [IO.File]::ReadAllText($Signature.FullName).Trim()
+                url = "https://github.com/Jonah-Wu23/Phainon-agent/releases/download/v$Version/$($Installer.Name)"
+            }
+        }
+    }
+    $feed | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath $OutputPath -Encoding utf8
 }
 
 function Assert-Tree([string[]]$files) {
@@ -155,18 +200,21 @@ try {
     & (Join-Path $PSScriptRoot 'build-sidecar.ps1') -Python $SidecarPython
     Assert-FrozenResources
     $started = [DateTime]::UtcNow
-    Push-Location desktop
-    try { npx --no-install tauri build --config src-tauri/tauri.bundle.conf.json --target x86_64-pc-windows-msvc --bundles nsis --ci }
-    finally { Pop-Location }
+    Invoke-SignedDesktopBuild
     $installer = Get-Item -LiteralPath (Join-Path $output "Phainon_${version}_x64-setup.exe")
     if ($installer.LastWriteTimeUtc -lt $started.AddSeconds(-2) -or $installer.Length -lt 1MB) { throw '未找到这次构建生成的真实 NSIS 安装包。' }
+    $signature = Get-Item -LiteralPath "$($installer.FullName).sig"
+    if ($signature.LastWriteTimeUtc -lt $started.AddSeconds(-2) -or $signature.Length -eq 0) { throw '未找到本次构建生成的安装包签名。' }
     Assert-CleanMain
     if ((git rev-parse HEAD) -ne $commit) { throw '出包期间本地提交变化，须重新出包。' }
     $release = [ordered]@{
         version = $version; commit = $commit; path = [IO.Path]::GetRelativePath($root, $installer.FullName).Replace('\', '/')
         bytes = $installer.Length; sha256 = (Get-FileHash -LiteralPath $installer.FullName).Hash.ToLowerInvariant()
         voiceSample = $voiceResource
+        updateManifest = "$output/latest.json"
+        updateSignature = "$output/$($signature.Name)"
     }
+    Export-UpdateManifest -OutputPath (Join-Path $output 'latest.json') -Version $version -Installer $installer -Signature $signature
     & (Join-Path $PSScriptRoot 'export-installer.ps1') -ManifestPath $record -Release $release
 } finally {
     $env:TEMP = $oldTemp

@@ -1,6 +1,7 @@
 import { Eye, EyeOff } from 'lucide-react';
 import { useState } from 'react';
-import { errorText, request } from '../../shared/protocol';
+import { errorText, request, voiceErrorText } from '../../shared/protocol';
+import type { StageRequest } from '../../shared/protocol';
 import type { DesktopState, StudioRole } from './settings-state';
 
 export function VoiceSecretInput({ label, placeholder, value, shown, onChange, onToggle }: {
@@ -14,6 +15,45 @@ export function VoiceSecretInput({ label, placeholder, value, shown, onChange, o
       {shown ? <EyeOff size={16} aria-hidden="true" /> : <Eye size={16} aria-hidden="true" />}
     </button>
   </div>;
+}
+
+export function VoicePreviewButton({ params, disabled, label, onStart }: {
+  params: Required<StageRequest>; disabled?: boolean; label: string; onStart?: () => void;
+}) {
+  const [phase, setPhase] = useState<'idle' | 'playing' | 'stopping'>('idle');
+  const [notice, setNotice] = useState<{ text: string; error?: boolean }>();
+
+  async function start() {
+    onStart?.();
+    setNotice(undefined);
+    setPhase('playing');
+    try {
+      const { played } = await request('settings.voice.preview', params);
+      setNotice({ text: played ? '试听已播放。' : '已停止试听。' });
+    } catch (cause) {
+      setNotice({ text: voiceErrorText(cause), error: true });
+    } finally {
+      setPhase('idle');
+    }
+  }
+
+  async function stop() {
+    setPhase('stopping');
+    try {
+      await request('settings.voice.preview.stop', {});
+    } catch (cause) {
+      setNotice({ text: voiceErrorText(cause), error: true });
+      setPhase(current => current === 'stopping' ? 'playing' : current);
+    }
+  }
+
+  return <>
+    <button type="button" className="button quiet" disabled={phase === 'stopping' || (phase === 'idle' && disabled)}
+      onClick={() => { void (phase === 'idle' ? start() : stop()); }}>
+      {phase === 'idle' ? label : phase === 'stopping' ? '正在停止试听' : '停止试听'}
+    </button>
+    {notice ? <p role={notice.error ? 'alert' : 'status'}>{notice.text}</p> : null}
+  </>;
 }
 
 export function VoiceBinding({ role, desktop, active }: { role: StudioRole; desktop: DesktopState; active: boolean }) {
@@ -70,9 +110,9 @@ export function VoiceBinding({ role, desktop, active }: { role: StudioRole; desk
     <div className="preferences-actions">
       <button type="button" className="button primary" disabled={!voice.trim()} onClick={() => void bind(voice)}>绑定音色</button>
       {bound ? <button type="button" className="button quiet" onClick={() => void bind('')}>恢复默认音色</button> : null}
-      <button type="button" className="button quiet" disabled={!preferences?.voice_available || !preferences.voice_key_set || (!bound && !preferences.default_voice_set)} onClick={() => void act(async () => {
-        await request('settings.voice.preview', params); return '试听已播放。';
-      })}>试听已保存的音色</button>
+      <VoicePreviewButton params={params} label="试听已保存的音色"
+        disabled={!preferences?.voice_available || !preferences.voice_key_set || (!bound && !preferences.default_voice_set)}
+        onStart={() => { if (ownAttempt) enrollment.clear(); setNotice(undefined); }} />
     </div>
     {feedback ? <p role={feedback.error ? 'alert' : 'status'}>{feedback.text}</p> : null}
   </fieldset>;

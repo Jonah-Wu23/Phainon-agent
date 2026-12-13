@@ -28,6 +28,13 @@ try {
     [IO.File]::Delete($staged)
 }
 $Release['deliveryPath'] = [IO.Path]::GetRelativePath($root, $destination).Replace([IO.Path]::DirectorySeparatorChar, [char]'/')
+foreach ($field in 'updateSignature', 'updateManifest') {
+    if (!$Release.Contains($field)) { continue }
+    $artifact = Get-Item -LiteralPath (Join-Path $root $Release[$field])
+    $exportedArtifact = Join-Path $dir $artifact.Name
+    [IO.File]::Copy($artifact.FullName, $exportedArtifact, $true)
+    $Release["${field}DeliveryPath"] = [IO.Path]::GetRelativePath($root, $exportedArtifact).Replace([IO.Path]::DirectorySeparatorChar, [char]'/')
+}
 $json = $Release | ConvertTo-Json
 $json | Set-Content -LiteralPath $ManifestPath -Encoding utf8
 Write-Host "可直接双击的安装包：$destination"

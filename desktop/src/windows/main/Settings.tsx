@@ -1,5 +1,5 @@
 import { open } from '@tauri-apps/plugin-dialog';
-import { ArrowLeft, Cable, Film, Images, Mic, Palette, ScanLine, Settings2, Smartphone } from 'lucide-react';
+import { ArrowDownToLine, ArrowLeft, Cable, Film, Images, Mic, Palette, ScanLine, Settings2, Smartphone } from 'lucide-react';
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { errorText, request } from '../../shared/protocol';
 import type { PhainonTimeline, PreferencePatch, TimelineId } from '../../shared/protocol';
@@ -12,8 +12,10 @@ import { inspectGallery } from './settings-state';
 import type { DesktopState, StudioRole } from './settings-state';
 import type { PartnerLocation } from '../stage-3d/easel/useStagePartner';
 import { StudioPage } from './settings-studio';
-import { VoiceBinding, VoiceSecretInput } from './voice-settings';
+import { VoiceBinding, VoicePreviewButton, VoiceSecretInput } from './voice-settings';
 import { RemoteSettings } from './RemoteSettings';
+import { DesktopUpdatePage } from './DesktopUpdate';
+import type { DesktopUpdateState } from './DesktopUpdate';
 import './settings.css';
 
 const PAGES = {
@@ -23,14 +25,16 @@ const PAGES = {
   voice: { title: '声音', icon: Mic, lead: '调整听写、朗读与录音按键。' },
   remote: { title: '远程', icon: Smartphone, lead: '查看手机能否连接这台电脑上的白厄。' },
   stage: { title: '舞台', icon: Film, lead: '调整画架用电、信纸光色和界面动效。' },
+  update: { title: '软件更新', icon: ArrowDownToLine, lead: '查看版本、下载并安装白厄的桌面更新。' },
 } as const;
 export type SettingsPageId = keyof typeof PAGES;
 
 export function SettingsView({ firstPage, timeline, characterId, connected, connectionError, desktop, partnerLocation, close, canStart,
-  onCard, onTimeline, onAssets, onConnections }: {
+  onCard, onTimeline, onAssets, onConnections, update, drafts }: {
   firstPage: SettingsPageId; timeline: TimelineId; characterId: string; connected: boolean; connectionError?: string;
   desktop: DesktopState; partnerLocation: PartnerLocation; close: () => void; canStart: boolean; onCard: (card: CardSummary) => void;
   onTimeline: (id: PhainonTimeline) => void; onAssets: () => void; onConnections: () => void;
+  update: DesktopUpdateState; drafts: Record<string, string>;
 }) {
   const [page, setPage] = useState(firstPage);
   const dialog = useRef<HTMLDialogElement>(null);
@@ -58,8 +62,8 @@ export function SettingsView({ firstPage, timeline, characterId, connected, conn
         </nav>
         <section className="preferences-page" aria-labelledby="preferences-page-title">
           <header className="preferences-page-heading"><h2 id="preferences-page-title">{selected.title}</h2><p>{selected.lead}</p></header>
-          {!connected && connectionError ? <p role="alert" className="preferences-service-error">{connectionError}</p> : null}
-          {desktop.error ? <p role="alert" className="preferences-service-error">{desktop.error} <button className="button quiet" onClick={desktop.retry}>重试读取设置</button></p> : null}
+          {page !== 'update' && !connected && connectionError ? <p role="alert" className="preferences-service-error">{connectionError}</p> : null}
+          {page !== 'update' && desktop.error ? <p role="alert" className="preferences-service-error">{desktop.error} <button className="button quiet" onClick={desktop.retry}>重试读取设置</button></p> : null}
           <div className="preferences-grid" data-page={page}>
             {page === 'studio' ? <StudioPage current={role} desktop={desktop}
               connected={connected} canStart={canStart} onStart={onCard} onTimeline={onTimeline} onAssets={onAssets} /> : null}
@@ -68,6 +72,7 @@ export function SettingsView({ firstPage, timeline, characterId, connected, conn
             {page === 'voice' ? <VoicePage desktop={desktop} role={role} connected={connected} /> : null}
             {page === 'remote' ? <RemoteSettings connected={connected} /> : null}
             {page === 'stage' ? <StagePage desktop={desktop} partnerLocation={partnerLocation} /> : null}
+            {page === 'update' ? <DesktopUpdatePage update={update} drafts={drafts} /> : null}
           </div>
         </section>
       </div>
@@ -245,9 +250,8 @@ function VoicePage({ desktop, role, connected }: { desktop: DesktopState; role: 
         })}>检测连通</button> : null}
         {local && <><button type="button" className="button quiet" disabled={dirty} onClick={() => void act(async () => {
           await request('settings.voice.probe_local', {}); return '两项本地语音接口均可连接。';
-        })}>检测连接</button><button type="button" className="button quiet" disabled={dirty} onClick={() => void act(async () => {
-          await request('settings.voice.preview', { character_id: role.id, timeline_id: role.timeline }); return '试听已播放。';
-        })}>试听</button></>}
+        })}>检测连接</button><VoicePreviewButton params={{ character_id: role.id, timeline_id: role.timeline }}
+          label="试听" disabled={dirty} /></>}
       </div>
       {status}
     </fieldset>

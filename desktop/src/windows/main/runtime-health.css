@@ -1,0 +1,7 @@
+.runtime-health { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,230px),1fr)); gap:16px; margin:12px 0 18px; }
+.runtime-health > div { display:grid; align-content:start; gap:6px; padding:5px 14px; border-inline-start:3px solid var(--accent); overflow-wrap:anywhere; }
+.runtime-health strong { display:flex; align-items:center; justify-content:space-between; gap:6px; font-size:16px; }
+.runtime-health small { color:var(--ink-2); line-height:1.6; }
+.runtime-health [data-problem=true] { border-color:var(--bad); }
+.runtime-health [data-problem=true] span { color:var(--bad); }
+.letter-topbar .runtime-alert { font-size:13px; color:var(--bad); background:transparent; border:1px solid currentColor; padding:5px 9px; cursor:pointer; }

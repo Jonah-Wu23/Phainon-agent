@@ -1,5 +1,6 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { SetStateAction } from 'react';
+import { invoke, isTauri } from '@tauri-apps/api/core';
 import { flushSync } from 'react-dom';
 import type { LightPreference, TimelineId } from '../../shared/protocol';
 import type { Direction } from './EaselBrush.worker';
@@ -18,6 +19,16 @@ export function useEaselPaper(onConversationChange: () => void, preference: Ligh
   const [shown, setShown] = useState(initial);
   const [light, setLight] = useState(initial.timeline);
   const [drafts, setDrafts] = useState<Record<string, string>>({});
+  const restoring = useRef<Promise<Record<string, string>>>(null);
+  useEffect(() => {
+    if (!isTauri()) return;
+    let active = true;
+    restoring.current ??= invoke('update_restore_drafts');
+    void restoring.current.then(restored => {
+      if (active) setDrafts(current => ({ ...restored, ...current }));
+    }, cause => { if (active) console.error('更新草稿恢复失败', cause); });
+    return () => { active = false; };
+  }, []);
   const view = useRef<ViewTransition>(null);
   const latest = useRef(initial);
   const commit = (next: Selection) => {
@@ -77,6 +88,7 @@ export function useEaselPaper(onConversationChange: () => void, preference: Ligh
     sweep,
     draft: shown.id ? drafts[shown.id] ?? '' : '',
     setDraft,
+    drafts,
     forgetDraft: (id: string) => setDrafts(values => {
       const next = { ...values };
       delete next[id];

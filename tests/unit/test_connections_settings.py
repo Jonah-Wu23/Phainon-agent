@@ -107,7 +107,7 @@ def test_execution_route_id_persists_and_only_tracks_the_effective_binding(tmp_p
         draft, _, _ = service._draft({'target': 'execution', 'profile': {'model': 'deepseek-reasoner'}})
         assert draft.model == 'deepseek-reasoner' and service.execution_route_id() == shared
         service.save_settings({'dsh_exe': str(tmp_path)})
-        assert service.execution_route_id() != shared
+        assert service.execution_route_id() == shared
 
 
 @pytest.mark.skipif(sys.platform != 'win32', reason='使用 Windows 当前用户的真实 DPAPI')

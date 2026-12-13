@@ -18,6 +18,7 @@ from phainon_agent.core.execution import EngineSessionRef, ModelSelection, Norma
 from phainon_agent.core.orchestrator import ConversationContext, Orchestrator
 from phainon_agent.drivers.execution.dsh_sdk import DshProcessError
 from phainon_agent.storage.sqlite import SQLiteStore
+from phainon_agent.voice.contracts import voice_diagnostic
 
 
 class Sidecar:
@@ -36,6 +37,7 @@ class Sidecar:
         self.route_pending = False
         self.route_lock = asyncio.Lock()
         self.repairing = set()
+        self.updating = False
         self.engine = None
         self.voice = None
         self.remote = None
@@ -47,6 +49,10 @@ class Sidecar:
     @property
     def tasks(self):
         return self.turn_tasks.active
+
+    def require_running(self):
+        if self.updating:
+            raise ValueError('白厄即将重启安装更新，请稍后重试。')
 
     async def refresh_route(self):
         async with self.route_lock:
@@ -71,13 +77,12 @@ class Sidecar:
                 and previous.dialogue is pair.dialogue):
             return previous
         changed_route = ctx.execution_route_id and ctx.execution_route_id != route_id
-        incompatible_driver = (
-            (previous is not None and previous.execution is not pair.execution)
-            or (ctx.engine_session is not None and ctx.engine_session.driver_id != pair.execution.driver_id)
-        )
+        replaced_driver = previous is not None and previous.execution is not pair.execution
+        incompatible_driver = ctx.engine_session is not None and ctx.engine_session.driver_id != pair.execution.driver_id
+        if changed_route or replaced_driver or incompatible_driver:
+            ctx._engine_ready = False
         if changed_route or incompatible_driver:
             ctx.engine_session = None
-            ctx._engine_ready = False
             ctx.model_override = None
         if ctx.execution_route_id != route_id or incompatible_driver:
             ctx.execution_route_id = route_id
@@ -141,7 +146,10 @@ class Sidecar:
     async def emit(self, ctx, event, payload):
         cid = ctx.conversation_id
         payload = {**payload, 'conversation_id': cid}
-        if event in ('execution.followup.failed', 'conversation.failed', 'character.verdict.failed', 'voice.failed') and 'message' in payload:
+        if event == 'voice.failed':
+            payload = {key: (self.redact_error(value) if key in ('message', 'code', 'request_id') else value)
+                       for key, value in payload.items()}
+        elif event in ('execution.followup.failed', 'conversation.failed', 'character.verdict.failed') and 'message' in payload:
             payload['message'] = self.redact_error(payload['message'])
         frame = self.events.persist(cid, event, payload)
         if frame is None:
@@ -173,6 +181,7 @@ class Sidecar:
         await self.refresh_route()
         if guard is not None:
             guard()
+        self.require_running()
         slot = ('message', uuid4().hex) if cid in self.tasks else None
         self.turn_tasks.start(ctx, slot, self.orchestrator(ctx).send, text, history=lambda: self.history(ctx))
         return {'accepted':True}
@@ -300,28 +309,59 @@ class Sidecar:
             raise ValueError(message)
         self.turn_tasks.start(ctx, turn_id, engine.followup, turn_id, text, history=self.history(ctx))
 
+    async def _reply(self, rid, method, params):
+        try:
+            result = await self.dispatch(method, params)
+            self.output({'id': rid, 'result': result})
+        except Exception as exc:
+            if method == 'settings.voice.preview':
+                error = {key: self.redact_error(value)
+                         for key, value in voice_diagnostic('preview', exc).items()}
+            else:
+                message = str(exc)
+                if isinstance(exc, DshProcessError):
+                    message = '\n'.join((message, f'returncode={exc.returncode}', *exc.stderr))
+                error = {'code': type(exc).__name__, 'message': self.redact_error(message)}
+            self.output({'id': rid, 'error': error})
+
     async def run(self):
+        previews = set()
         try:
             while line := await asyncio.to_thread(sys.stdin.buffer.readline):
                 rid = None
                 try:
                     r = json.loads(line)
                     rid = r['id']
+                    if r['method'] == 'app.update.prepare':
+                        if self.tasks or self.repairing:
+                            self.output({'id': rid, 'error': {'code': 'UPDATE_BUSY', 'message': '还有对话、执行或审批未结束，请完成后再安装。'}})
+                            continue
+                        self.updating = True
+                        self.output({'id': rid, 'result': {'status': 'ready'}})
+                        continue
+                    if r['method'] == 'app.update.cancel':
+                        self.updating = False
+                        self.output({'id': rid, 'result': {'status': 'cancelled'}})
+                        continue
                     if r['method'] == 'app.shutdown':
-                        self.output({'id':rid,'result':{'status':'closing'}})
+                        self.output({'id': rid, 'result': {'status': 'closing'}})
                         break
-                    result = await self.dispatch(r['method'],r.get('params',{}))
-                    self.output({'id':rid,'result':result})
+                    method, params = r['method'], r.get('params', {})
+                    if method == 'settings.voice.preview':
+                        task = asyncio.create_task(self._reply(rid, method, params), name='rpc:voice-preview')
+                        previews.add(task)
+                        task.add_done_callback(previews.discard)
+                    else:
+                        await self._reply(rid, method, params)
                 except Exception as exc:
-                    message = str(exc)
-                    if isinstance(exc, DshProcessError):
-                        message = '\n'.join((message, f'returncode={exc.returncode}', *exc.stderr))
-                    self.output({'id':rid,'error':{'code':type(exc).__name__,'message':self.redact_error(message)}})
+                    self.output({'id': rid, 'error': {'code': type(exc).__name__,
+                                                      'message': self.redact_error(str(exc))}})
         finally:
             if self.remote:
                 await self.remote.close()
             if self.voice:
                 await self.voice.aclose()
+            await asyncio.gather(*previews)
             await self.turn_tasks.aclose()
             if self.engine:
                 await self.engine.aclose()

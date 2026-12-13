@@ -1,23 +1,26 @@
 [package]
 name = "phainon-desktop"
-version = "0.1.3"
+version = "0.1.4"
 edition = "2024"
-rust-version = "1.88"
+rust-version = "1.94"
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
 fs2 = "0.4.3"
+memmap2 = "0.9"
+reqwest = { version = "0.13", default-features = false, features = ["native-tls", "system-proxy"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 tauri = { version = "2", features = [] }
 tauri-plugin-dialog = "2"
-tokio = { version = "1", features = ["sync", "time"] }
+tauri-plugin-updater = { version = "=2.14.1", default-features = false, features = ["native-tls", "system-proxy"] }
+tokio = { version = "1", features = ["fs", "io-util", "sync", "time"] }
 
 [target.'cfg(windows)'.dependencies]
 percent-encoding = "2"
-webview2-com = "0.38"
-windows = { version = "0.61", features = ["Win32_Foundation", "Win32_System_Com"] }
-windows-core = "0.61"
+webview2-com = "0.39"
+windows = { version = "0.62", features = ["Win32_Foundation", "Win32_System_Com"] }
+windows-core = "0.62"
 windows-sys = { version = "0.61", features = ["Wdk_Foundation", "Wdk_Storage_FileSystem", "Win32_Foundation", "Win32_Security", "Win32_Storage_FileSystem", "Win32_System_IO", "Win32_System_JobObjects", "Win32_System_Registry", "Win32_System_Threading", "Win32_UI_WindowsAndMessaging"] }

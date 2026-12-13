@@ -56,7 +56,7 @@ export type PreferencePatch = Partial<Pick<DesktopPreferences,
   'gallery_dir' | 'backdrops' | 'power_saver' | 'partner_active_during_work' | 'theme' | 'motion' | 'ptt_key' | 'vad_threshold'
   | 'voice_provider' | 'sensevoice_url' | 'gpt_sovits_url' | 'voice_reference_audio' | 'voice_reference_text'
   | 'dashscope_base_url'>> & { dashscope_api_key?: string; clear_dashscope_api_key?: boolean };
-type StageRequest = { character_id: string; timeline_id?: TimelineId };
+export type StageRequest = { character_id: string; timeline_id?: TimelineId };
 export type VoiceEnrollmentSource = { source: 'bundled_phainon'; path?: never } | { source: 'file'; path: string };
 type VoiceEnrollmentRequest = Required<StageRequest> & VoiceEnrollmentSource & { apply_both_timelines?: boolean };
 type ScopedAssetUrl = `phainon-asset://localhost/${'characters' | 'bundled' | 'backdrops'}/${string}`;
@@ -105,6 +105,7 @@ export interface DshProbeWarning {
   range?: string; rangeLabel?: string;
 }
 export interface DshProbeResult {
+  node?: { version: string; required: string }; supported?: string;
   found: boolean; path: string; stage: string; ready: boolean;
   compatibility?: 'verified' | 'unverified' | 'incompatible' | 'unknown';
   version?: Record<string, string>; verified?: Record<string, string> | null;
@@ -180,7 +181,7 @@ interface Payloads {
   'voice.asr.partial': { text: string };
   'voice.asr.final': { text: string };
   'voice.playback.state': { state: VoicePlaybackState; message_id: string };
-  'voice.failed': { phase: string; code: string; message: string };
+  'voice.failed': { phase: string; code: string; message: string; stage?: string; request_id?: string };
 }
 
 type Envelope = { kind: 'event'; stream_id: string; sequence: number; channel: string; timestamp: string; storage_cursor: number };
@@ -202,7 +203,8 @@ interface Methods extends LibraryMethods {
   'settings.desktop.get': [Record<string, never>, DesktopPreferences];
   'settings.desktop.save': [PreferencePatch, DesktopPreferences];
   'settings.voice.bind': [Required<StageRequest> & { voice: string }, DesktopPreferences];
-  'settings.voice.preview': [Required<StageRequest>, { played: true }];
+  'settings.voice.preview': [Required<StageRequest>, { played: boolean }];
+  'settings.voice.preview.stop': [Record<string, never>, { accepted: true }];
   'settings.voice.probe_local': [Record<string, never>, { reachable: true }];
   'settings.voice.probe_cloud': [Record<string, never>, { reachable: true }];
   'settings.voice.enroll': [VoiceEnrollmentRequest, { preferences: DesktopPreferences; voice_id: string }];
@@ -262,4 +264,17 @@ export function errorText(error: unknown): string {
     return 'code' in error && typeof error.code === 'string' ? `${error.message} · ${error.code}` : error.message;
   }
   return '请求未完成。';
+}
+
+const VOICE_STAGE: Record<string, string> = {
+  connect: '连接百炼', send_text: '提交合成文本', first_audio: '接收首段音频',
+  stream_audio: '接收后续音频', preview: '试听',
+};
+
+export function voiceErrorText(error: unknown): string {
+  const message = errorText(error);
+  if (!error || typeof error !== 'object') return message;
+  const stage = 'stage' in error && typeof error.stage === 'string' ? VOICE_STAGE[error.stage] : undefined;
+  const requestId = 'request_id' in error && typeof error.request_id === 'string' ? error.request_id : undefined;
+  return [stage, message, requestId && `请求 ID ${requestId}`].filter(Boolean).join(' · ');
 }

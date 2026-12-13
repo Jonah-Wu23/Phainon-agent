@@ -2,7 +2,7 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { installToolReplay } from './tool-replay.mjs';
+import { installToolReplay, toolReplayWakeSource } from './tool-replay.mjs';
 
 const desktop = createRequire(join(process.env.DSH_INSTALL_DIR, 'package.json'));
 const load = name => import(pathToFileURL(desktop.resolve(name)));
@@ -10,7 +10,17 @@ const { HarnessSdkJsonRpcServer, Config } = await load('@deepseek-ai/dsh-sdk-jso
 const { JsonRpcLineTransport } = await load('@deepseek-ai/dsh-sdk-protocol');
 const { parseCommand } = await load('@deepseek-ai/dsh-commands');
 const { createUserMessage, createToolResultMessage } = await load('@deepseek-ai/dsh-llm');
-const { appendPluginRecord } = await load('@deepseek-ai/dsh-session');
+const { Context } = await load('@deepseek-ai/cordis');
+const sessionStoreName = '@deepseek-ai/dsh-session-store';
+let sessionStorePath;
+try {
+  sessionStorePath = desktop.resolve(sessionStoreName);
+} catch (error) {
+  if (error.code !== 'MODULE_NOT_FOUND') throw error;
+}
+const sessionStore = sessionStorePath === undefined ? {} : await import(pathToFileURL(sessionStorePath));
+const resumePermissionMode = typeof sessionStore.appendPluginRecord === 'function';
+const { appendPluginRecord } = resumePermissionMode ? sessionStore : await load('@deepseek-ai/dsh-session');
 export { Config };
 export const name = 'phainon-sdk-control';
 export const inject = [
@@ -34,6 +44,11 @@ export function apply(ctx, config) {
     const { type, text } = frame.chunk;
     if (type === 'text-delta' || type === 'reasoning-delta') {
       wire.notify('session.delta', { sessionId: agent.id, kind: type === 'text-delta' ? 'text' : 'reasoning', delta: text });
+    }
+  });
+  ctx.on('agent/inbox/claimed', ({ agent, message, turn }) => {
+    if (message.source.kind === 'user' || message.source.kind === toolReplayWakeSource) {
+      wire.notify('session.claimed', { sessionId: agent.id, messageId: message.id, turn });
     }
   });
 
@@ -130,7 +145,7 @@ export function apply(ctx, config) {
     }
   }
 
-  const root = ctx.root.fiber;
+  const root = (Context.root === undefined ? ctx.root : ctx[Context.root]).fiber;
   let exiting = false;
   wire.onRequest(async (method, params) => {
     if (method === 'initialize') await ctx.loader.await();
@@ -160,6 +175,9 @@ export function apply(ctx, config) {
       return { lastTurn, openTurnStartSeq, status: agent.status };
     }
     const result = await server.handleRequest(method, params);
+    if (method === 'initialize') {
+      return { ...result, phainonCapabilities: { resumePermissionMode } };
+    }
     if (method === 'shutdown' && !exiting) {
       exiting = true;
       setImmediate(async () => {

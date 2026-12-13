@@ -3,8 +3,8 @@ import { isDeepStrictEqual } from 'node:util';
 
 const started = 'plugin:phainon-sdk-control/tool-replay-started';
 const completed = 'plugin:phainon-sdk-control/tool-replay-completed';
-const wakeSource = 'phainon-tool-replay';
-const workspacePreparation = /^Error: sandbox-local: windows-acl workspace grant failed(?: and its cleanup also failed)?: /;
+export const toolReplayWakeSource = 'phainon-tool-replay';
+const workspacePreparation = /^(?:Error: )?sandbox-local: windows-acl workspace grant failed(?: and its cleanup also failed)?: /;
 
 function originalWorkspaceCall(session, turn, callId) {
   let cwd = session.header.cwd;
@@ -20,8 +20,9 @@ function originalWorkspaceCall(session, turn, callId) {
       original = { cwd, name: data.name, arguments: data.arguments };
     }
     if (event.type === 'tool/result' && data.turn === turn && data.message.toolCallId === callId) {
+      const content = data.message.content.filter(block => block.type === 'text').map(block => block.text).join('');
       prepared = data.message.isError === true && data.error?.code === 'SANDBOX_PREPARATION_FAILED'
-        && workspacePreparation.test(data.message.content.filter(block => block.type === 'text').map(block => block.text).join(''));
+        && [data.error.reason, content].some(text => typeof text === 'string' && workspacePreparation.test(text));
     }
   }
   if (!original?.cwd || !prepared || !['pwsh', 'bash'].includes(original.name)) {
@@ -54,11 +55,11 @@ export function installToolReplay(ctx, { appendPluginRecord, createUserMessage, 
     const replay = pending.get(agent);
     if (!replay) {
       const decision = await next();
-      if (decision.kind !== 'enter' || !decision.messages.some(message => message.source.kind === wakeSource)) {
+      if (decision.kind !== 'enter' || !decision.messages.some(message => message.source.kind === toolReplayWakeSource)) {
         return decision;
       }
       // 崩溃恢复时，已失效的控制唤醒保持在模型上下文之外。
-      return { ...decision, messages: decision.messages.filter(message => message.source.kind !== wakeSource) };
+      return { ...decision, messages: decision.messages.filter(message => message.source.kind !== toolReplayWakeSource) };
     }
     if (replay.claimed || step !== 1 || messages.length !== 1 || messages[0].id !== replay.messageId) {
       throw new Error('精准重放回合需要独占原生待处理消息');
@@ -123,7 +124,7 @@ export function installToolReplay(ctx, { appendPluginRecord, createUserMessage, 
       }
       requireWorkspaceWrite(agent);
       const original = originalWorkspaceCall(agent.session, nativeTurn, callId);
-      const message = createUserMessage({ content: [], source: { kind: wakeSource } });
+      const message = createUserMessage({ content: [], source: { kind: toolReplayWakeSource } });
       const call = { type: 'tool-call', id: randomUUID(), name: original.name, arguments: original.arguments };
       const replay = {
         cwd: original.cwd, messageId: message.id, originalTurn: nativeTurn, originalCallId: callId,

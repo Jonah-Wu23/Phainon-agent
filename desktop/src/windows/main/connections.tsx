@@ -2,6 +2,7 @@ import { open } from '@tauri-apps/plugin-dialog';
 import { ExternalLink, FolderOpen, RefreshCw } from 'lucide-react';
 import { useEffect, useId, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { RuntimeHealth, useRuntimeHealth, inspectRuntime } from './runtime-health';
 import { errorText, request } from '../../shared/protocol';
 import type {
   ConnectionChannel, ConnectionProfile, ConnectionSettings, ConnectionTarget,
@@ -17,7 +18,7 @@ type Models = Partial<Record<ConnectionTarget, DshModelRoute[]>>;
 type Notice = { text: string; error?: boolean };
 
 // 分类取自订阅插件的供应线路指南，未知线路仅显示本机目录提供的标识。
-const NONPUBLIC_ROUTES = new Set(['claude-subscription', 'aws-quick', 'workbuddy-subscription', 'qoder']);
+const NONPUBLIC_ROUTES = new Set(['claude-subscription', 'aws-quick', 'workbuddy-subscription', 'qoder', 'codearts']);
 const SUBSCRIPTION_ROUTES = new Set(['codex-chatgpt', 'kimi-code', 'minimax-code', 'glm-coding-plan',
   'step-code', 'command-code', 'cline-pass', 'opendesign', 'qianwen-token-plan']);
 function routeRisk(provider: string) {
@@ -68,7 +69,7 @@ export function ConnectionSettingsPanel({ onSaved, footer }: { onSaved: () => vo
   const [keys, setKeys] = useState<Keys>({});
   const [models, setModels] = useState<Models>({});
   const [directory, setDirectory] = useState<DshModelRoute[]>();
-  const [probe, setProbe] = useState<DshProbeResult>();
+  const [probe, setProbe] = useRuntimeHealth(!!draft, draft?.dsh_exe);
   const [pending, setPending] = useState('');
   const busy = !!pending;
   const [notice, setNotice] = useState<Notice>();
@@ -115,6 +116,7 @@ export function ConnectionSettingsPanel({ onSaved, footer }: { onSaved: () => vo
       dialogue: profile('dialogue'), execution: profile('execution'),
     });
     setSaved(result); setDraft(result); setKeys({}); setModels({}); onSaved();
+    window.dispatchEvent(new Event('phainon-runtime-changed'));
     setNotice({ text: effective_after_active_turn ? '已保存，当前回合结束后生效。' : '连接设置已保存。' });
   }
   function getModels(target: ConnectionTarget) {
@@ -139,7 +141,7 @@ export function ConnectionSettingsPanel({ onSaved, footer }: { onSaved: () => vo
   }
   function probeRuntime() {
     return perform('正在探测本机 DSH…', async () => {
-      const result = await request('settings.connections.probe', { dsh_exe: settings.dsh_exe });
+      const result = await inspectRuntime(settings.dsh_exe);
       setProbe(result);
       if (!result.ready) throw result.error ?? new Error('桌面 DSH 尚未就绪。');
       setNotice({
@@ -216,7 +218,8 @@ export function ConnectionSettingsPanel({ onSaved, footer }: { onSaved: () => vo
       </div> : null}</div>
     </fieldset>
     <fieldset disabled={busy}>
-      <legend>编程执行运行时</legend>
+      <legend>运行环境</legend>
+      <RuntimeHealth probe={probe} />
       <p><small>所有编程执行（标准 API、本地模型或订阅线路）都依赖本机桌面 DSH；共用只复用模型连接。标准 HTTP 角色对话不依赖 DSH。</small></p>
       <label>DSH 路径<input value={settings.dsh_exe} placeholder="留空时自动查找" onChange={event => setDshPath(event.target.value)} /></label>
       <div className="preferences-actions preferences-connection-actions">
@@ -236,10 +239,10 @@ export function ConnectionSettingsPanel({ onSaved, footer }: { onSaved: () => vo
           setNotice({ text: '已请求在浏览器中打开 DeepSeek 官方下载页。' });
         })}><ExternalLink size={13} />官方下载安装</button>
       </div>
-      {probe ? <div className="connection-channel" role="status">
+      {probe ? <details className="connection-channel"><summary>安装路径与版本详情</summary>
         <small>{probe.path ? '路径：' + probe.path : '未找到可执行文件'}</small>
         <small>{probeStatus(probe)}</small>
-        {probe.range ? <small>核心包支持范围：{probe.rangeLabel ?? '0.2.x（不低于 0.2.2-rc.5）'}（{probe.range}）{probe.compatibility === 'unverified' ? ' · 高于验证基线，仅供参考' : probe.compatibility === 'incompatible' ? ' · 已阻断' : ''}</small> : null}
+        {probe.range ? <small>当前兼容范围 {probe.range} · 推荐版本 {probe.supported}</small> : null}
         {probe.version ? <small>核心版本：{versionList(probe.version)}</small> : null}
         {probe.version && new Set(Object.values(probe.version)).size > 1
           ? <small>核心包版本不一致：各包已分别检查，高于基线的包会单独给出未验证提示。</small> : null}
@@ -247,9 +250,9 @@ export function ConnectionSettingsPanel({ onSaved, footer }: { onSaved: () => vo
           const pkg = (warning.package ?? '未知包').replace('@deepseek-ai/', '');
           return `${pkg} 实际 ${warning.actual ?? '未知'}（基线 ${warning.verified ?? '未知'}，范围 ${warning.rangeLabel ?? warning.range ?? probe.rangeLabel ?? probe.range ?? '未声明'}）`;
         }).join('；')}。已放行，但该版本未经本项目验证。</small> : null}
-        {probe.plugin ? <small>订阅插件：{probe.plugin.available ? '可用 ' + (probe.plugin.version ?? '版本未知') : (probe.plugin.error ?? '不可用')}{probe.plugin.minimum ? '（基线 ' + probe.plugin.minimum + '）' : ''}{probe.plugin.dshRange ? '；插件自身声明 DSH ' + probe.plugin.dshRange + '（仅提示，不阻断）' : ''}</small> : null}
+        {probe.plugin?.dshRange ? <small>插件要求 DSH {probe.plugin.dshRange}</small> : null}
         {probe.error ? <small role="alert">{probe.error.message}</small> : null}
-      </div> : null}
+      </details> : null}
     </fieldset>
     <div className="preferences-connections-grid">
       <section className="connection-channel" aria-labelledby="connection-standard-title">

@@ -1,6 +1,7 @@
 {
   "build": { "beforeBuildCommand": null },
   "bundle": {
+    "createUpdaterArtifacts": true,
     "resources": {
       "resources/sidecar/phainon-agent-sidecar/": "sidecar/",
       "../dist/mobile/": "mobile/",

@@ -12,7 +12,7 @@ const REPEAT_WINDOW: Duration = Duration::from_secs(30);
 const BOOT_TIMEOUT: Duration = Duration::from_secs(20);
 
 #[derive(PartialEq, Eq, Clone, Copy)]
-enum Phase { Idle, Checking, Opening, Running, Safe, Stopped }
+enum Phase { Idle, Checking, Opening, Running, Installing, Safe, Stopped }
 
 struct Current {
     generation: u64,
@@ -37,7 +37,23 @@ impl Recovery {
     }
 
     pub(crate) fn bridge(&self) -> Option<Arc<Bridge>> {
-        self.current.lock().unwrap().bridge.clone()
+        let current = self.current.lock().unwrap();
+        if current.phase == Phase::Installing { return None; }
+        current.bridge.clone()
+    }
+
+    pub(crate) fn begin_install(&self) -> Result<Arc<Bridge>, RpcError> {
+        let mut current = self.current.lock().unwrap();
+        if current.phase != Phase::Running {
+            return Err(RpcError::new("UPDATE_BUSY", "白厄尚未就绪，请稍后再安装。"));
+        }
+        let bridge = current.bridge.clone().ok_or_else(|| RpcError::new("SIDECAR_DISCONNECTED", "Sidecar 尚未连接。"))?;
+        current.phase = Phase::Installing;
+        Ok(bridge)
+    }
+
+    pub(crate) fn installing(&self) -> bool {
+        self.current.lock().unwrap().phase == Phase::Installing
     }
 
     pub(crate) fn stop(&self) {
@@ -48,6 +64,21 @@ impl Recovery {
         };
         if let Some(bridge) = bridge { bridge.shutdown(); }
     }
+}
+
+pub(crate) fn cancel_install(app: &AppHandle, restart: bool) {
+    let state = app.state::<Recovery>();
+    {
+        let mut current = state.current.lock().unwrap();
+        if current.phase != Phase::Installing { return; }
+        let restart = restart || !current.bridge.as_ref().is_some_and(|bridge| bridge.status().connected);
+        if !restart {
+            current.phase = Phase::Running;
+            return;
+        }
+        current.phase = Phase::Idle;
+    }
+    on_main(app.clone(), start);
 }
 
 pub(crate) fn start(app: &AppHandle) {
@@ -227,7 +258,8 @@ pub(crate) fn page(request: tauri::http::Request<Vec<u8>>) -> tauri::http::Respo
 pub(crate) fn permitted(label: &str, command: &str) -> bool {
     match command {
         "safe_logs" | "safe_reset" | "safe_open_logs" | "safe_retry" => label == LABEL,
-        "main_window_ready" | "main_window_failed" => label == MAIN_WINDOW,
+        "main_window_ready" | "main_window_failed" | "update_version" | "update_check"
+        | "update_download" | "update_install" | "update_restore_drafts" => label == MAIN_WINDOW,
         _ => label != LABEL,
     }
 }

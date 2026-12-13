@@ -162,6 +162,12 @@ class ConnectionService:
                               'message': 'DSH 就绪探测返回了无效结果。'}}
         warnings = _probe_warnings(payload.get('warnings'))
         compatibility = payload.get('compatibility')
+        node = payload.get('node')
+        details = {'node': node, 'supported': payload.get('supported')} if node else {}
+        if compatibility == 'incompatible':
+            return {**details, 'found': True, 'path': raw['path'], 'stage': 'version',
+                    'version': payload['core'], 'ready': False, 'compatibility': compatibility,
+                    'error': {'code': 'DSH_VERSION', 'message': payload['reason']}}
         if warnings:
             compatibility = 'unverified'
         elif compatibility not in ('verified', 'unverified'):
@@ -169,7 +175,7 @@ class ConnectionService:
         return {
             'found': True, 'path': raw['path'], 'stage': 'ready', 'ready': True,
             'compatibility': compatibility,
-            'version': payload['core'],
+            **details, 'version': payload['core'],
             'verified': _probe_versions(payload.get('verified')),
             'range': payload.get('range') if isinstance(payload.get('range'), str) else None,
             'rangeLabel': (payload.get('rangeLabel')
@@ -199,7 +205,9 @@ class ConnectionService:
             if profile.channel == 'standard_api':
                 values = await list_standard_models(profile)
             else:
-                async with DshSdkDriver(launch=DshLaunch(executable)) as driver:
+                launch = DshLaunch(executable)
+                launch.catalog_provider = profile.provider
+                async with DshSdkDriver(launch=launch) as driver:
                     values = await list_dsh_models(driver)
         return [self._safe_row(row, profile) for row in values]
 

@@ -21,6 +21,12 @@ mod windows_proxy;
 pub struct RpcError {
     pub code: Value,
     pub message: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub phase: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stage: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub request_id: Option<String>,
 }
 
 impl RpcError {
@@ -28,6 +34,9 @@ impl RpcError {
         Self {
             code: Value::String(code.into()),
             message: message.into(),
+            phase: None,
+            stage: None,
+            request_id: None,
         }
     }
 }
@@ -126,18 +135,32 @@ impl Bridge {
         if let Some(mut input) = self.relay.lock().unwrap().input.take() {
             let _ = write_frame(&mut input, "shutdown", "app.shutdown", json!({}));
         }
+        let _ = self.wait_for_shutdown(Duration::from_secs(3));
+    }
+
+    pub fn finish_update_shutdown(&self) -> Reply {
+        let sent = self.relay.lock().unwrap().input.take().ok_or_else(disconnected)
+            .and_then(|mut input| write_frame(&mut input, "shutdown", "app.shutdown", json!({})));
+        let result = self.wait_for_shutdown(Duration::from_secs(15));
+        sent.and(result)
+    }
+
+    fn wait_for_shutdown(&self, timeout: Duration) -> Reply {
         let Some(mut process) = self.process.lock().unwrap().take() else {
-            return;
+            return Ok(Value::Null);
         };
-        let deadline = Instant::now() + Duration::from_secs(3);
+        let deadline = Instant::now() + timeout;
         while Instant::now() < deadline {
-            if !matches!(process.child.try_wait(), Ok(None)) {
-                return;
+            match process.child.try_wait() {
+                Ok(Some(status)) if status.success() => return Ok(Value::Null),
+                Ok(Some(status)) => return Err(RpcError::new("SIDECAR_SHUTDOWN", status.to_string())),
+                Ok(None) => thread::sleep(Duration::from_millis(25)),
+                Err(error) => return Err(RpcError::new("SIDECAR_SHUTDOWN", error.to_string())),
             }
-            thread::sleep(Duration::from_millis(25));
         }
-        let _ = process.child.kill();
-        let _ = process.child.wait();
+        process.child.kill().and_then(|()| process.child.wait())
+            .map_err(|error| RpcError::new("SIDECAR_SHUTDOWN", error.to_string()))?;
+        Err(RpcError::new("SIDECAR_SHUTDOWN_TIMEOUT", "白厄未能正常退出，安装未启动。"))
     }
 }
 

@@ -6,9 +6,11 @@ const secretEnvPattern = /TOKEN|SECRET|AUTH|KEY|CREDENTIAL|PASSWORD|PASSWD|COOKI
 
 // 透传 Provider 配置及 Loader 表达式，预设同步由独立 profile 管理。
 export function subscriptionConfig(config) {
+  const isolation = { syncAgentPresets: false, progressUpdates: false, advisorFeatureEnabled: false,
+    advisorEnabled: false, planModePipeline: false, mediaTools: false, noAnswerResume: false };
   return typeof config?.__jsExpr === 'string'
-    ? { __jsExpr: `({...(${config.__jsExpr}), syncAgentPresets: false})` }
-    : { ...config, syncAgentPresets: false };
+    ? { __jsExpr: `({...(${config.__jsExpr}), ...${JSON.stringify(isolation)}})` }
+    : { ...config, ...isolation };
 }
 
 export function isProviderId(id) {
@@ -23,9 +25,10 @@ export function selectProviderPatches(rows, { includeSubscription = true } = {})
       const insert = row.insert.filter(entry => {
         const id = typeof entry?.id === 'string' ? entry.id : '';
         const name = typeof entry?.name === 'string' ? entry.name : '';
-        if (id === subscriptionId || name === subscription || name.startsWith(`${subscription}/`)) {
+        if (id === subscriptionId || name === subscription || name === `${subscription}/config`) {
           return includeSubscription;
         }
+        if (name.startsWith(`${subscription}/`)) return false;
         return isProviderId(id) || providerNamePattern.test(name);
       });
       if (insert.length) selected.push({ ...row, insert });
@@ -153,16 +156,25 @@ function publicModel(model) {
   return entry;
 }
 
-export async function listCatalog(entries, listModels, timeoutMs = 8000) {
-  return Promise.all(entries.map(async entry => {
+export async function listCatalog(entries, listModels, timeoutMs = 8000, priority = 'codex-chatgpt') {
+  const ordered = [...entries].sort((a,b) => Number(b.provider === priority) - Number(a.provider === priority));
+  const rows = await Promise.all(ordered.map(async entry => {
     if (!entry.registered) return entry;
+    const started = performance.now();
     try {
-      const models = await withTimeout(Promise.resolve().then(() => listModels(entry.provider)), timeoutMs);
+      // 插件首次读取账号与远端目录共享请求。慢线路仍等待同一次请求，避免重复登录。
+      const request = Promise.resolve().then(() => listModels(entry.provider));
+      const models = await withTimeout(request, entry.provider === priority ? 25000 : timeoutMs);
       if (!Array.isArray(models)) throw new Error('模型目录返回非数组');
       const rows = models.map(publicModel).filter(Boolean);
       return { ...entry, models: rows, status: rows.length ? 'ok' : 'empty' };
     } catch (error) {
       return { ...entry, models: [], status: 'error', error: safeError(error) };
+    } finally {
+      if (process.env.PHAINON_CATALOG_TIMING === '1')
+        process.stderr.write(`catalog ${safeId(entry.provider)} ${Math.round(performance.now()-started)}ms\n`);
     }
   }));
+  const byId = new Map(rows.map(row => [row.provider, row]));
+  return entries.map(entry => byId.get(entry.provider));
 }

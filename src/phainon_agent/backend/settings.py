@@ -230,7 +230,7 @@ class ApplicationSettings:
     def save(self, patch: dict) -> ConnectionSettings:
         previous, version = self._snapshot()
         settings = previous.merged(patch)
-        if settings.execution_key != previous.execution_key:
+        if settings.binding('execution') != previous.binding('execution'):
             version = uuid4().hex
         self._persist(settings, version)
         return settings

@@ -25,6 +25,8 @@ import { LetterComposer, PERMISSIONS } from './LetterComposer';
 import { useRemoteSelection } from './RemoteSettings';
 import { ConfirmDialog } from './ConfirmDialog';
 import { RecentConversation } from './RecentConversation';
+import { useRuntimeHealth } from './runtime-health';
+import { UpdateLetter, useDesktopUpdate } from './DesktopUpdate';
 
 const TIMELINES: Record<PhainonTimeline, { title: string; era: string }> = {
   pre34: { title: '哀丽秘榭', era: '3.4 前' },
@@ -59,10 +61,12 @@ export function App() {
   const followChat = useRef(true);
   const isConnected = state.status?.connected === true;
   const desktop = useDesktopPreferences(isConnected);
+  const update = useDesktopUpdate();
   const paper = useEaselPaper(() => {
     followChat.current = true;
   }, desktop.settings?.theme ?? 'timeline');
   const { id: activeId, timeline: activeTimeline } = paper.shown;
+  const [runtime] = useRuntimeHealth(isConnected && !!activeId);
   useRemoteSelection(activeId, activeTimeline, desktop.galleryKey, isConnected);
   const { draft, setDraft } = paper;
   const conversation = activeId ? state.conversations[activeId] : undefined;
@@ -363,6 +367,10 @@ export function App() {
         <LetterSession project={activeProjectName} title={conversationTitle} expanded={sideMenu === 'sessions'}
           onClick={() => toggleMenu('sessions')} />
         <div className="top-actions">
+          {runtime && (!runtime.ready || (runtime.plugin?.version && !runtime.plugin.available)) ?
+            <button className="runtime-alert" onClick={() => openPreferences('connections')}>
+              {runtime.ready ? '更新订阅插件' : '检查 DSH'}
+            </button> : null}
           <span className={isConnected ? 'connection connected' : 'connection'} title={connectionError} aria-label={connectionLabel}>
             <i /><span>{connectionLabel}</span>
           </span>
@@ -376,6 +384,7 @@ export function App() {
         </div>
       </header>
       <main className="conversation" aria-label="对话区">
+        <UpdateLetter update={update} open={() => openPreferences('update')} />
         {connectionError ? <div className="connection-error" role="alert"><CircleAlert size={16} />{connectionError}</div> : null}
         <LetterTranscript
           chat={chat}
@@ -483,7 +492,7 @@ export function App() {
         close={openRun ? () => setDetailRun(undefined) : undefined} /> : null}
     </div>
 
-    {preferencesPage ? <SettingsView firstPage={preferencesPage} timeline={activeTimeline} characterId={characterId}
+    {preferencesPage ? <SettingsView firstPage={preferencesPage} timeline={activeTimeline} characterId={characterId} update={update} drafts={paper.drafts}
       connected={isConnected} connectionError={connectionError} desktop={desktop} partnerLocation={partnerLocation} close={closePreferences}
       canStart={isConnected && !busy.has('project')} onCard={startCard} onTimeline={timeline => { closePreferences(); switchTimeline(timeline); }}
       onAssets={() => setAssetsRevision(revision => revision + 1)} onConnections={() => setModelChoice(null)} /> : null}

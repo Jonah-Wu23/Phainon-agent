@@ -43,10 +43,11 @@ from .dsh_rpc import (
     _str,
     _text_params,
 )
+from .dsh_events import _consume
 from .dsh_turn import (
     _APPROVAL_OUTCOMES,
+    _bind_prompt_receipt,
     _PERMISSIONS,
-    _consume,
     _permission,
     _Session,
     _settle,
@@ -173,6 +174,7 @@ class DshSdkDriver(ExecutionDriver):
             hello = _object(await rpc.call("initialize", params), "initialize result")
             info = _object(hello.get("serverInfo"), "serverInfo")
             _check_server_info(info)
+            rpc.negotiate_capabilities(hello)
         except BaseException as error:
             # 初始化异常仍为主错误，关闭失败单独附在同一次异常上。
             try:
@@ -219,11 +221,15 @@ class DshSdkDriver(ExecutionDriver):
             if session_id in self._sessions:
                 raise ValueError("DSH 会话已经打开")
             rpc = await self._connect(_Route(cwd, model, developer_instructions))
+            atomic_permission = stored_ref is not None and rpc.resume_permission_mode
             if stored_ref is not None:
-                await rpc.call("session/resume", {"sessionId": session_id})
+                params = {"sessionId": session_id}
+                if atomic_permission and permission_preset is not None:
+                    params["permissionMode"] = permission_preset
+                await rpc.call("session/resume", params)
             else:
                 await rpc.call("session/working-directory/get", {"sessionId": session_id})
-            if permission_preset is not None:
+            if permission_preset is not None and not atomic_permission:
                 await self._command(rpc, session_id, f"/permission {permission_preset}")
             state = await self._read_permission(rpc, session_id)
             if permission_preset is not None and state.preset != permission_preset:
@@ -375,10 +381,13 @@ class DshSdkDriver(ExecutionDriver):
             params = _text_params(session.ref.session_id, request.prompt)
             if expected is not None:
                 params["expectedTurn"] = expected
-        try:
-            receipt = _object(await session.rpc.call(method, params), f"{method} receipt")
+        def bind_receipt(result: Any) -> None:
+            receipt = _object(result, f"{method} receipt")
             turn.prompt_id = _str(receipt, "messageId")
+            _bind_prompt_receipt(session)
             turn.prompt_ready.set()
+        try:
+            await session.rpc.call(method, params, on_result=bind_receipt)
             _settle(session, turn)
             if not turn.settled.is_set() and session.watcher is None:
                 session.watcher = asyncio.create_task(self._watch(session))

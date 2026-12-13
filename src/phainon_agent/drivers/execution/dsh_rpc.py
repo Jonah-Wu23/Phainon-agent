@@ -128,16 +128,24 @@ class _Rpc:
         self.process = process
         self.consume = consume
         self.request_timeout = request_timeout
+        self.resume_permission_mode = False
         self.stdin = process.stdin
         assert self.stdin is not None and process.stdout is not None and process.stderr is not None
         self.ring = _StderrRing(env)
-        self._pending: dict[int, tuple[str, asyncio.Future[Any]]] = {}
+        self._pending: dict[int, tuple[str, asyncio.Future[Any], Callable[[Any], None] | None]] = {}
         self._next_id = 0
         self._write_lock = asyncio.Lock()
         self._failure: DshSdkError | None = None
         self._closing = False
         self._stderr = asyncio.create_task(self.ring.drain(process.stderr))
         self._reader = asyncio.create_task(self._read(process.stdout))
+
+    def negotiate_capabilities(self, hello: JsonObject) -> None:
+        capabilities = _object(hello.get("phainonCapabilities", {}), "phainonCapabilities")
+        resume_permission_mode = capabilities.get("resumePermissionMode", False)
+        if type(resume_permission_mode) is not bool:
+            raise DshProtocolError("DSH SDK 返回无效的恢复权限能力")
+        self.resume_permission_mode = resume_permission_mode
 
     def process_error(self, message: str) -> DshProcessError:
         stderr = self.ring.snapshot()
@@ -149,7 +157,7 @@ class _Rpc:
     def _fail(self, error: DshSdkError) -> None:
         if self._failure is None:
             self._failure = error
-        for _, future in self._pending.values():
+        for _, future, _ in self._pending.values():
             if not future.done():
                 future.set_exception(self._failure)
 
@@ -168,6 +176,7 @@ class _Rpc:
 
     async def call(
         self, method: str, params: JsonObject | None = None, *, wait: bool = False,
+        on_result: Callable[[Any], None] | None = None,
     ) -> Any:
         self._next_id += 1
         rpc_id = self._next_id
@@ -175,7 +184,7 @@ class _Rpc:
         message: JsonObject = {"id": rpc_id, "method": method}
         if params is not None:
             message["params"] = params
-        self._pending[rpc_id] = (method, future)
+        self._pending[rpc_id] = (method, future, on_result)
         try:
             async with asyncio.timeout(None if wait else self.request_timeout):
                 await self._send(message)
@@ -206,7 +215,7 @@ class _Rpc:
             return
         if type(rpc_id) is not int or rpc_id not in self._pending:
             return
-        method, future = self._pending[rpc_id]
+        method, future, on_result = self._pending[rpc_id]
         if future.done():
             return
         if "error" in frame and "result" not in frame:
@@ -214,6 +223,8 @@ class _Rpc:
             _str(error, "message")
             future.set_exception(DshRpcError(method, error))
         elif "result" in frame and "error" not in frame:
+            if on_result is not None:
+                on_result(frame["result"])
             future.set_result(frame["result"])
         else:
             raise DshProtocolError(f"DSH SDK 响应缺少唯一的 result 或 error：{method}")

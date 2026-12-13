@@ -14,6 +14,7 @@ mod recovery;
 mod recovery_data;
 mod sidecar;
 mod sidecar_log;
+mod updater;
 
 use serde_json::Value;
 use recovery::Recovery;
@@ -143,13 +144,17 @@ fn main() {
         partner::stage_partner_close, partner::stage_partner_pin, recovery::safe_logs,
         recovery::safe_reset, recovery::safe_open_logs, recovery::safe_retry,
         recovery::main_window_ready, recovery::main_window_failed,
+        updater::update_version, updater::update_check, updater::update_download, updater::update_install,
+        updater::update_restore_drafts,
     ];
     let app = tauri::Builder::default()
         .register_uri_scheme_protocol("phainon-recovery", |_, request| recovery::page(request))
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .setup(move |app| {
             app.manage(Recovery::new(setup.data_dir.clone()));
             app.manage(partner::PartnerState::new(&setup.data_dir));
+            app.manage(updater::DesktopUpdater::new(&setup.data_dir));
             #[cfg(windows)]
             setup.activation.listen(app.handle().clone());
             recovery::start(app.handle());
@@ -173,7 +178,7 @@ fn main() {
             ..
         } if label == MAIN_WINDOW || label == recovery::LABEL => {
             api.prevent_close();
-            handle.exit(0);
+            if !handle.state::<Recovery>().installing() { handle.exit(0); }
         }
         tauri::RunEvent::WindowEvent {
             label,

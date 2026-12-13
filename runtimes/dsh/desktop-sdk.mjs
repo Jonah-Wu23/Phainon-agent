@@ -35,9 +35,24 @@ export async function run(mode = 'serve', patchFiles = []) {
     const fromDesktop = createRequire(join(desktopDir, 'package.json'));
     const lock = JSON.parse(readFileSync(new URL('./manifest.json', import.meta.url), 'utf8'));
     diagnostic = { phase: 'version-check', code: 'package-missing', package: appBoot };
-    const { gte } = createRequire(fromInstall.resolve(`${appBoot}/package.json`))('semver');
-    const packageRange = typeof lock.packageRange === 'string' ? lock.packageRange : '';
-    if (!packageRange) throw new Error('DSH 清单缺少核心包支持范围');
+    const { gte, satisfies } = createRequire(fromInstall.resolve(`${appBoot}/package.json`))('semver');
+    const host = fromInstall('@deepseek-ai/dsh/package.json');
+    const matches = (v, range) => satisfies(v, range, { includePrerelease: true });
+    const policy = lock.runtimes.find(row => matches(host.version, row.range));
+    const node = { version: process.versions.node, required: host.engines?.node ?? policy?.node };
+    const supported = lock.runtimes.map(row => row.baseline).join(' 或 ');
+    const verified = Object.fromEntries(Object.keys(lock.packages).map(id => [id, policy?.baseline]));
+    function incompatible(reason) {
+      diagnostic = { phase: 'version-check', code: 'version-mismatch', package: host.name,
+        actual: host.version, expected: lock.runtimes.map(row => row.range).join(' || ') };
+      if (mode !== 'probe') throw new Error(reason);
+      process.stdout.write(JSON.stringify({core: {[host.name]:host.version}, node, supported,
+        compatibility: 'incompatible', reason}) + '\n');
+    }
+    if (!policy) return incompatible(`DSH ${host.version} 不受支持，请安装 ${supported}。`);
+    if (!matches(node.version, policy.node) || !matches(node.version, node.required))
+      return incompatible(`DSH 内置 Node ${node.version} 不满足 ${node.required}，请更新桌面版 DSH。`);
+    const packageRange = policy.range;
     const rangeLabel = dshRangeLabel(packageRange);
     const rangeText = rangeLabel ? `${rangeLabel}（${packageRange}）` : packageRange;
     const actualVersions = {};
@@ -81,11 +96,12 @@ export async function run(mode = 'serve', patchFiles = []) {
       }
     }
 
-    for (const [name, expected] of Object.entries(lock.packages)) {
+    for (const [name, expected] of Object.entries(verified)) {
       checkVersion(name, expected, () => fromInstall(`${name}/package.json`).version);
+      if (actualVersions[name] !== host.version) return incompatible(`DSH 核心包版本不一致，请重新安装 ${host.version}。`);
     }
 
-    const minimumPlugin = lock.minimumPackages?.[subscription] ?? null;
+    const minimumPlugin = policy.minimumPlugin;
     const plugin = {
       available: false, version: null, minimum: minimumPlugin,
       catalogVersion: lock.pluginCatalog?.version ?? null,
@@ -96,16 +112,27 @@ export async function run(mode = 'serve', patchFiles = []) {
       plugin.version = typeof packageBody.version === 'string' ? packageBody.version : null;
       plugin.dshRange = typeof packageBody.engines?.dsh === 'string' ? packageBody.engines.dsh : null;
       plugin.compatible = plugin.version !== null && (!minimumPlugin || gte(plugin.version, minimumPlugin));
-      plugin.available = plugin.compatible;
       if (!plugin.compatible) {
-        plugin.error = `订阅插件 ${plugin.version ?? '版本未知'} 低于本轮基线 ${minimumPlugin ?? '未声明'}`;
+        plugin.error = `请将订阅插件从 ${plugin.version ?? '未知版本'} 更新至 ${lock.pluginCatalog.version} 或更高版本`;
+      } else if (plugin.dshRange && !matches(host.version, plugin.dshRange)) {
+        plugin.error = `插件要求 DSH ${plugin.dshRange}，请更新订阅插件`;
+      } else if (packageBody.engines?.node && !matches(node.version, packageBody.engines.node)) {
+        plugin.error = `插件要求内置 Node ${packageBody.engines.node}，请更新 DSH`;
+      } else {
+        fromDesktop.resolve(subscription);
       }
+      plugin.available = plugin.compatible = !plugin.error;
     } catch (error) {
       plugin.error = ['MODULE_NOT_FOUND', 'ERR_MODULE_NOT_FOUND', 'ENOENT'].includes(error.code)
         ? '订阅插件未安装'
         : `订阅插件版本读取失败：${safeError(error)}`;
     }
 
+    if (mode === 'probe') {
+      process.stdout.write(JSON.stringify({core:actualVersions, verified, node, supported, range:packageRange,
+        rangeLabel, compatibility:warnings.length ? 'unverified' : 'verified', warnings, plugin}) + '\n');
+      return;
+    }
     diagnostic = { phase: 'profile-init', code: 'profile-unavailable' };
     const {
       initProfile, loadLayeredEnv, loadOverlayPatches, loadProfileDirectory,
@@ -124,19 +151,7 @@ export async function run(mode = 'serve', patchFiles = []) {
       throw new Error(profile.skippedBundles.map(({ packageName, reason }) => `${packageName}: ${reason}`).join('\n'));
     }
 
-    // 探针只校验版本、桌面 profile 与插件状态，不启动插件运行时不加载任何账号。
-    if (mode === 'probe') {
-      process.stdout.write(`${JSON.stringify({
-        core: actualVersions,
-        verified: lock.packages,
-        range: packageRange,
-        ...(rangeLabel ? { rangeLabel } : {}),
-        compatibility: warnings.length ? 'unverified' : 'verified',
-        warnings,
-        plugin,
-      })}\n`);
-      return;
-    }
+    if (process.env.PHAINON_DSH_REQUIRED_PROVIDER === 'phainon-standard-api') plugin.available = false;
 
     const desktopPatch = join(desktopDir, 'cordis.patch.yml');
     const providerPatches = existsSync(desktopPatch)
@@ -220,6 +235,10 @@ export async function run(mode = 'serve', patchFiles = []) {
     const sdkServer = sdkLayer?.patches.flatMap(({ insert }) => insert ?? [])
       .find(({ id }) => id === 'sdk-jsonrpc-server');
     if (!sdkServer) throw new Error('DSH SDK bundle 缺少 sdk-jsonrpc-server 插入行。');
+    const disabled = new Set(['mcp-manager', 'tool-cordis', 'cordis-host-runner']);
+    for (const entry of sdkLayer.patches.flatMap(row => row.insert ?? [])) {
+      if (disabled.has(entry.id)) entry.disabled = true;
+    }
     sdkServer.name = new URL('./plugins/phainon-sdk-control/index.mjs', import.meta.url).href;
     if (mode === 'models' || mode === 'dialogue') {
       profile.patches.push({ id: sdkServer.id, disabled: true });
@@ -291,7 +310,8 @@ export async function run(mode = 'serve', patchFiles = []) {
           native: providers, configurable, expected,
           catalogVersion: lock.pluginCatalog?.version ?? null,
         });
-        const catalog = await listCatalog(entries, id => ctx.llm.listModels(id));
+        const catalog = await listCatalog(entries, id => ctx.llm.listModels(id), 8000,
+          process.env.PHAINON_CATALOG_PROVIDER || 'codex-chatgpt');
         process.stdout.write(`${JSON.stringify({
           schema: 2, providers: catalog, plugin,
           ...(catalogError ? { catalogError } : {}),

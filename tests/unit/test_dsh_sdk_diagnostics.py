@@ -30,13 +30,13 @@ def test_manifest_declares_rc5_range_plugin_catalog_and_bundle_hashes():
         '@deepseek-ai/dsh-experimental-auto-review',
     }
     assert set(manifest['packages'].values()) == {'0.2.2-rc.5'}
-    assert manifest['packageRange'] == '>=0.2.2-rc.5 <0.3.0-0'
-    assert manifest['minimumPackages'] == {'@eddyskywalker/dsh-chatgpt-subscription': '1.8.0'}
+    assert {r['baseline']: r['minimumPlugin'] for r in manifest['runtimes']} == {
+        '0.2.2-rc.5': '1.8.0', '0.3.0-rc.1': '1.34.1'}
     catalog = manifest['pluginCatalog']
     assert catalog['package'] == '@eddyskywalker/dsh-chatgpt-subscription'
-    assert catalog['version'] == '1.8.0'
-    assert len(catalog['providers']) == 29
-    assert len(set(catalog['providers'])) == 29
+    assert catalog['version'] == '1.34.1'
+    assert 'codearts' in catalog['providers']
+    assert len(catalog['providers']) == len(set(catalog['providers'])) == 30
     assert manifest['serverInfo'] == {'name': 'deepseek-harness-sdk-runtime', 'version': '0.0.1'}
     for relative, expected in manifest['bundledBridgeSha256'].items():
         assert _lf_sha256(_DSH / relative) == expected, relative
@@ -60,8 +60,9 @@ assert.deepEqual(mod.selectProviderPatches(rows, { includeSubscription: true })[
   entry => entry.id), ['llm-other']);
 assert.deepEqual(mod.selectProviderPatches(rows, { includeSubscription: true })[2].insert.map(
   entry => entry.id), ['dsh-chatgpt-subscription']);
-assert.deepEqual(mod.subscriptionConfig({ __jsExpr: 'base()' }),
-  { __jsExpr: '({...(base()), syncAgentPresets: false})' });
+const isolated = mod.subscriptionConfig({ __jsExpr: 'base()' }).__jsExpr;
+assert.match(isolated, /"syncAgentPresets":false/);
+assert.match(isolated, /"progressUpdates":false/);
 assert.match(mod.mergePiAiConfig({ __jsExpr: 'base()' }, { standard: { api: 'x' } }).__jsExpr,
   /providers/);
 const entries = mod.mergeCatalogEntries({

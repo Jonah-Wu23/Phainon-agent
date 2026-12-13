@@ -57,7 +57,7 @@ impl ISequentialStream_Impl for FileStream_Impl {
             if SetFilePointerEx(handle, *position as i64, null_mut(), FILE_BEGIN) == 0
                 || ReadFile(handle, buffer.cast(), count_at_eof, &mut actual, null_mut()) == 0
             {
-                return Error::from_win32().code();
+                return Error::from_thread().code();
             }
             if !read.is_null() {
                 *read = actual;

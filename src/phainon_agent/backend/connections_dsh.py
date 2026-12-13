@@ -72,6 +72,7 @@ class DshLaunch:
         self._temp: TemporaryDirectory | None = None
         self._patch: Path | None = None
         self._key = ''
+        self.catalog_provider = ''
 
     def __call__(self, *, list_models: bool = False, dialogue: bool = False,
                  probe: bool = False) -> tuple[list[str], dict[str, str]]:
@@ -79,6 +80,8 @@ class DshLaunch:
         if path := _executable_path(self._executable):
             options['executable'] = path
         argv, env = desktop_sdk_launch(**options)
+        if list_models and self.catalog_provider:
+            env['PHAINON_CATALOG_PROVIDER'] = self.catalog_provider
         if self._profile is not None:
             if self._patch is None:
                 patch, self._key = _overlay(self._profile)
@@ -110,7 +113,9 @@ def probe_runtime(executable: str, *, timeout: float = 30.0) -> dict[str, Any]:
 
 def execution_launch(executable: str, profile: ConnectionProfile) -> DshLaunch:
     overlay = profile if profile.channel == 'standard_api' and profile.endpoint and profile.model else None
-    return DshLaunch(executable, overlay)
+    launch = DshLaunch(executable, overlay)
+    launch.catalog_provider = profile.provider
+    return launch
 
 
 def execution_driver(profile: ConnectionProfile, launch: DshLaunch) -> DshSdkDriver:

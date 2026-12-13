@@ -1,5 +1,5 @@
 {
-  "schema_version": 1,
+  "schema_version": 2,
   "target_distribution": "dsh-desktop",
   "source_profile": "desktop",
   "phase0_spike_verified": true,
@@ -11,13 +11,13 @@
     "@deepseek-ai/dsh-sdk-protocol": "0.2.2-rc.5",
     "@deepseek-ai/dsh-experimental-auto-review": "0.2.2-rc.5"
   },
-  "packageRange": ">=0.2.2-rc.5 <0.3.0-0",
-  "minimumPackages": {
-    "@eddyskywalker/dsh-chatgpt-subscription": "1.8.0"
-  },
+  "runtimes": [
+    { "baseline": "0.2.2-rc.5", "range": ">=0.2.2-rc.5 <0.3.0-0", "node": ">=24.9.0", "minimumPlugin": "1.8.0" },
+    { "baseline": "0.3.0-rc.1", "range": ">=0.3.0-rc.1 <0.3.1-0", "node": "^24.22.3 || >=26.13.1", "minimumPlugin": "1.34.1" }
+  ],
   "pluginCatalog": {
     "package": "@eddyskywalker/dsh-chatgpt-subscription",
-    "version": "1.8.0",
+    "version": "1.34.1",
     "source": "subscription-plugin-public-readme",
     "providers": [
       "codex-chatgpt", "claude-subscription", "claude-api", "chatgpt-api", "kimi-code",
@@ -25,17 +25,17 @@
       "qoder", "opendesign", "workbuddy-subscription", "qianwen-token-plan", "relayone",
       "sub2api", "ollama", "antigravity-acp", "aws-quick", "opencode-go", "copilot",
       "volcengine-ark", "qianfan-token-plan", "longcat", "xiaomi-mimo", "tencent-tokenhub",
-      "alibaba-token-plan", "opencode-zen", "grok"
+      "alibaba-token-plan", "opencode-zen", "grok", "codearts"
     ]
   },
   "bundledBridgeSha256": {
-    "desktop-sdk.mjs": "1fc8a488e2294b4a69262fa36e8ab6a0ee24a416e239c283cc7a98c01055601e",
-    "desktop-sdk-catalog.mjs": "744701a7fc41bde4c4eeb2a5f420ecd98b5030970361c37630fe66a30e68b60d",
-    "desktop-sdk-version.mjs": "c81609eed54f3d4bb32a23b34d66df4134898b250aab166af108f02222dcef4b",
+    "desktop-sdk.mjs": "3c1b1c5912befc35832c4b5307748c63434863a684d89853ed2debf7ce6e303f",
+    "desktop-sdk-catalog.mjs": "d3a6a679701cc19886ee46215ecb8f425633a6cce6be8012ead6f77848d38d66",
+    "desktop-sdk-version.mjs": "c8ad067b76189fc8e965ab0b3b6473fab6241d16842a61992e5b574f2510fdf0",
     "dialogue-bridge.mjs": "096d2d3a07979c5abdc3f1dfc950a60c2c831201cd5c028edc3e7b7669b1ec24",
     "profiles/phainon-sdk/cordis.patch.yml": "1bb983d51dc6c26323b048fc34400150756202c3cbd99a1b9e5ac72c24882dab",
-    "plugins/phainon-sdk-control/index.mjs": "2d2bce2d30904fd2ff8afd7b3b61b48b6cc99c9c7ad8f07a75e942b98ae57b65",
-    "plugins/phainon-sdk-control/tool-replay.mjs": "32b5cdee5d66c0efba7176e8f54e90250bb2f321421f60ab3522563845adcd5e"
+    "plugins/phainon-sdk-control/index.mjs": "f991c4dccc2cf49de3edf39586f471585738e59fa06bcb1e37d6d26e53f73481",
+    "plugins/phainon-sdk-control/tool-replay.mjs": "9ffdccb211066f51b4d97683227a3a78a04b890609826758f8a2eca29f9f6df3"
   },
   "serverInfo": {
     "name": "deepseek-harness-sdk-runtime",

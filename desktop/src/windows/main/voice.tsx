@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { KeyboardEvent, PointerEvent } from 'react';
-import { AudioLines, Mic, Volume2, VolumeX } from 'lucide-react';
-import { errorText, onSidecarEvent, request } from '../../shared/protocol';
+import { AudioLines, Mic, Square, Volume2, VolumeX } from 'lucide-react';
+import { errorText, onSidecarEvent, request, voiceErrorText } from '../../shared/protocol';
 import type { DesktopPreferences, VoiceInputState, VoicePlaybackState } from '../../shared/protocol';
 import './voice.css';
 
@@ -19,6 +19,7 @@ export function VoiceControls({ conversationId, enabled, shortcut }: Props) {
   const [playback, setPlayback] = useState<VoicePlaybackState>('idle');
   const [heard, setHeard] = useState('');
   const [error, setError] = useState('');
+  const [playbackError, setPlaybackError] = useState('');
   const [held, setHeld] = useState(false);
   const [settling, setSettling] = useState(false);
   const [switches, setSwitches] = useState({ vad: false, tts: false });
@@ -59,9 +60,11 @@ export function VoiceControls({ conversationId, enabled, shortcut }: Props) {
           break;
         case 'voice.playback.state':
           setPlayback(frame.payload.state);
+          if (frame.payload.state === 'synthesizing') setPlaybackError('');
           break;
         case 'voice.failed':
-          setError(frame.payload.message);
+          if (frame.payload.phase === 'playback') setPlaybackError(voiceErrorText(frame.payload));
+          else setError(errorText(frame.payload));
           break;
       }
     });
@@ -174,6 +177,14 @@ export function VoiceControls({ conversationId, enabled, shortcut }: Props) {
     }
   }
 
+  async function stopPlayback() {
+    try {
+      await request('voice.playback.stop', { conversation_id: conversationId });
+    } catch (cause) {
+      setPlaybackError(voiceErrorText(cause));
+    }
+  }
+
   const label = INPUT_LABEL[input] || (playback === 'synthesizing' ? '正在准备对白' : playback === 'playing' ? '白厄正在说话' : '');
   return <div className="voice-controls">
     <div className="voice-keys" role="group" aria-label="语音控制">
@@ -192,7 +203,12 @@ export function VoiceControls({ conversationId, enabled, shortcut }: Props) {
         title="朗读白厄对白" disabled={switching !== null} onClick={() => { void toggle('tts'); }}>
         {switches.tts ? <Volume2 size={15} aria-hidden="true" /> : <VolumeX size={15} aria-hidden="true" />}
       </button>
+      {playback !== 'idle' && <button type="button" className="voice-key" aria-label="停止本次朗读"
+        title="停止本次朗读" onClick={() => { void stopPlayback(); }}>
+        <Square size={15} aria-hidden="true" />
+      </button>}
     </div>
-    {error ? <p className="voice-error" role="alert">{error}</p> : <span className="voice-caption" role="status">{heard || label}</span>}
+    {error || playbackError ? <p className="voice-error" role="alert">{error || playbackError}</p>
+      : <span className="voice-caption" role="status">{heard || label}</span>}
   </div>;
 }

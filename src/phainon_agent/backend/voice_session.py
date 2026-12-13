@@ -4,7 +4,7 @@ from contextlib import aclosing
 from typing import TYPE_CHECKING, Any
 
 from phainon_agent.voice import VoiceEvent, VoicePolicy, VoiceRuntime
-from phainon_agent.voice.contracts import CharacterSpeech
+from phainon_agent.voice.contracts import CharacterSpeech, SynthesisError, voice_diagnostic
 from phainon_agent.voice.local_providers import LocalSpeech
 from phainon_agent.voice.runtime import cancel_task
 
@@ -31,6 +31,7 @@ class VoiceSession:
         self._vad_task: asyncio.Task | None = None
         self._play_owner: str | None = None
         self._play_task: asyncio.Task | None = None
+        self._preview_task: asyncio.Task | None = None
         self._play_lock = asyncio.Lock()
         self._tts: set[str] = set()
 
@@ -84,9 +85,7 @@ class VoiceSession:
             await self._input(ctx, event.type)
 
     async def _failed(self, ctx: 'ConversationContext', phase: str, error: Exception) -> None:
-        await self._emit(ctx, 'voice.failed', {
-            'phase': phase, 'code': type(error).__name__, 'message': str(error),
-        })
+        await self._emit(ctx, 'voice.failed', voice_diagnostic(phase, error))
 
     async def _listen(self, ctx: 'ConversationContext') -> None:
         try:
@@ -121,13 +120,16 @@ class VoiceSession:
 
     async def _on_conversation_event(self, ctx: 'ConversationContext', event: str, payload: dict) -> None:
         cid = ctx.conversation_id
-        if event == 'user.message' and self._play_owner == cid:
-            await self._stop_playback()
+        if event == 'user.message':
+            await self._stop_preview()
+            if self._play_owner == cid:
+                await self._stop_playback()
         if cid not in self._tts or self._ptt_owner is not None:
             return
         speech = VoicePolicy.for_event(event, payload)
         if speech is None or not VoicePolicy.audible(speech.text):
             return
+        await self._stop_preview()
         await self._stop_playback()
         self._play_owner = cid
         message_id = payload['message_id']
@@ -178,24 +180,52 @@ class VoiceSession:
     def stream_remote(self, ctx: 'ConversationContext', text: str):
         return self._voice().speak(CharacterSpeech(text), voice_id=self._voice_id(ctx.character_id, ctx.timeline_id))
 
-    async def preview(self, character_id: str, timeline_id: str) -> None:
+    async def preview(self, character_id: str, timeline_id: str) -> bool:
         from phainon_agent.voice.devices import Speaker
 
-        async with self._play_lock:
-            if self._ptt_owner or self._vad_owner or self._play_owner:
-                raise ValueError('正在录音、聆听或朗读，结束后可试听。')
+        async def play() -> None:
             played = False
 
             async def started() -> None:
                 nonlocal played
                 played = True
 
-            async with asyncio.timeout(30):
-                await Speaker().play(self._voice().speak(
-                    CharacterSpeech('这是一段音色试听。'), voice_id=self._voice_id(character_id, timeline_id),
-                ), started)
+            try:
+                async with asyncio.timeout(40):
+                    await Speaker().play(self._voice().speak(
+                        CharacterSpeech('这是一段音色试听。'),
+                        voice_id=self._voice_id(character_id, timeline_id),
+                    ), started)
+            except TimeoutError as error:
+                raise SynthesisError('preview', 'TTS_PREVIEW_TIMEOUT', '等待音色试听结束超时。') from error
             if not played:
-                raise RuntimeError('语音服务没有返回试听音频。')
+                raise SynthesisError('first_audio', 'TTS_EMPTY_AUDIO', '语音服务没有返回试听音频。')
+
+        if (self._play_lock.locked() or self._ptt_owner or self._vad_owner or self._play_owner
+                or self._preview_task is not None):
+            raise ValueError('正在使用语音，结束后可试听。')
+        task = asyncio.create_task(play(), name='voice:preview')
+        self._preview_task = task
+        try:
+            await task
+            return True
+        except asyncio.CancelledError:
+            caller = asyncio.current_task()
+            if caller and caller.cancelling():
+                raise
+            return False
+        finally:
+            self._preview_task = None
+
+    def stop_preview(self) -> asyncio.Task | None:
+        task = self._preview_task
+        if task is not None and not task.cancelling():
+            task.cancel()
+        return task
+
+    async def _stop_preview(self) -> None:
+        if (task := self.stop_preview()) is not None:
+            await asyncio.gather(task, return_exceptions=True)
 
     async def dispatch(self, ctx: 'ConversationContext', method: str, params: dict) -> dict:
         cid = ctx.conversation_id
@@ -218,7 +248,7 @@ class VoiceSession:
                     await self._stop_playback()
             return {'state': 'idle'}
         if method == 'voice.vad.start':
-            if self._ptt_owner or self._vad_owner:
+            if self._ptt_owner or self._vad_owner or self._preview_task is not None:
                 raise RuntimeError('麦克风已用于其他语音输入')
             self._voice()
             self._vad_owner = cid
@@ -235,6 +265,7 @@ class VoiceSession:
             try:
                 await self._stop_vad()
                 async with self._play_lock:
+                    await self._stop_preview()
                     await self._stop_playback()
                 await self._voice().start_ptt(lambda event: self._event(ctx, event))
             except BaseException:
@@ -270,6 +301,7 @@ class VoiceSession:
         finally:
             try:
                 async with self._play_lock:
+                    await self._stop_preview()
                     await self._stop_playback()
             finally:
                 if self._runtime is not None:
