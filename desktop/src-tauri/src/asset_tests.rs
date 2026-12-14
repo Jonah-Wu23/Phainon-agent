@@ -2,6 +2,7 @@ use std::fs::{self, File};
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use super::*;
@@ -10,13 +11,15 @@ struct Fixture(PathBuf);
 
 impl Fixture {
     fn create() -> Self {
+        static NEXT_FIXTURE: AtomicUsize = AtomicUsize::new(0);
+        let sequence = NEXT_FIXTURE.fetch_add(1, Ordering::Relaxed);
         let nonce = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .unwrap()
             .as_nanos();
         let root = Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("target")
-            .join(format!("m22-assets-{}-{nonce}", std::process::id()));
+            .join(format!("m22-assets-{}-{nonce}-{sequence}", std::process::id()));
         fs::create_dir_all(root.join("drawings/clean")).unwrap();
         fs::create_dir(root.join("outside")).unwrap();
         for name in [
