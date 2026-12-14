@@ -34,7 +34,7 @@ function options({ provider, model, reasoningEffort, messages }) {
   return { provider, model, reasoningEffort, messages: history, system: initial.join('\n\n'), tools: [] };
 }
 
-export async function serveDialogue(llm) {
+export async function serveDialogue(llm, plugin, catalog) {
   const registered = new Set(llm.listProviders().map(({ id }) => id));
   const builtin = new Set(['deepseek-official']);
   const input = createInterface({ input: process.stdin, crlfDelay: Infinity });
@@ -47,7 +47,9 @@ export async function serveDialogue(llm) {
       if (!registered.has(provider) && !builtin.has(provider)) {
         await send({
           type: 'error', code: 'PROVIDER_UNREGISTERED', provider, model,
-          message: '所选对话线路未在桌面 DSH 注册；请确认订阅插件已安装并在桌面端启用。',
+          message: catalog.includes(provider) && plugin.error
+            ? `订阅插件 ${plugin.version ?? ''} 不可用。${plugin.error}`
+            : '所选对话线路未在桌面 DSH 注册，请在桌面端检查该线路是否启用。',
         });
         continue;
       }

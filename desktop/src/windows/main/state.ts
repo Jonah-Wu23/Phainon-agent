@@ -99,7 +99,10 @@ function updateConversation(current: Conversation, frame: SidecarEvent, historic
     const terminal = edit.phase === 'completed' || edit.phase === 'failed' || edit.phase === 'cancelled';
     const approvals = terminal ? Object.fromEntries(Object.entries(current.approvals).filter(([, item]) => item.turn_id !== id))
       : current.approvals;
-    return { ...current, approvals, runs: { ...current.runs,
+    const diagnostics = edit.phase === 'cancelled'
+      ? Object.fromEntries(Object.entries(current.diagnostics).filter(([, item]) => item.turn_id !== id))
+      : current.diagnostics;
+    return { ...current, approvals, diagnostics, runs: { ...current.runs,
       [id]: { ...(current.runs[id] ?? emptyRun(id)), streamId: frame.stream_id, ...edit },
     } };
   };

@@ -1,5 +1,5 @@
 import { FolderOpen } from 'lucide-react';
-import { useRuntimeHealth } from './runtime-health';
+import { runtimeSummary, useRuntimeHealth } from './runtime-health';
 import type { SettingsPageId } from './Settings';
 import './first-run.css';
 
@@ -19,8 +19,8 @@ export function FirstRun({ disabled, chooseProject, settings }: Props) {
       <FolderOpen size={16} />打开项目目录
     </button>
     <div className="first-letter-connection">
-      <span role="status">{!dsh ? '正在检查 DeepSeek Harness…' : dsh.ready ? 'DeepSeek Harness 已就绪' : dsh.error?.message}</span>
-      <button type="button" onClick={() => settings('connections')}>{dsh && !dsh.ready ? '检查必选依赖' : '配置模型'}</button>
+      <span role="status">{runtimeSummary(dsh)}</span>
+      <button type="button" onClick={() => settings('connections')}>配置模型</button>
     </div>
     <div className="first-letter-links" aria-label="可选设置">
       <button type="button" onClick={() => settings('gallery')}>图库</button>

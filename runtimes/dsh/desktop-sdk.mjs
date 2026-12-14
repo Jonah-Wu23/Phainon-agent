@@ -8,18 +8,14 @@ import {
   safeError, safeId,
   selectProviderPatches, subscriptionConfig,
 } from './desktop-sdk-catalog.mjs';
-import {
-  compareDshVersions, dshRangeLabel, dshVersionStatus, dshVersionWarning,
-  parseDshVersion,
-} from './desktop-sdk-version.mjs';
+import { versionWindow } from './desktop-sdk-version.mjs';
 
 export {
-  compareDshVersions, dshRangeLabel, dshVersionStatus, dshVersionWarning, isProviderId,
-  listCatalog, mergeCatalogEntries, mergePiAiConfig, parseDshVersion, readConfigurableProviders,
+  versionWindow, isProviderId,
+  listCatalog, mergeCatalogEntries, mergePiAiConfig, readConfigurableProviders,
   safeError, selectProviderPatches, subscriptionConfig,
 };
 
-const subscription = '@eddyskywalker/dsh-chatgpt-subscription';
 const subscriptionId = 'dsh-chatgpt-subscription';
 const appBoot = '@deepseek-ai/dsh-app-boot';
 const profilePatch = fileURLToPath(new URL('./profiles/phainon-sdk/cordis.patch.yml', import.meta.url));
@@ -41,28 +37,32 @@ export async function run(mode = 'serve', patchFiles = []) {
     const desktopDir = join(DSH_HOME, 'profiles', 'desktop');
     const fromDesktop = createRequire(join(desktopDir, 'package.json'));
     const lock = JSON.parse(readFileSync(new URL('./manifest.json', import.meta.url), 'utf8'));
-    diagnostic = { phase: 'version-check', code: 'package-missing', package: appBoot };
-    const { gte, satisfies } = createRequire(fromInstall.resolve(`${appBoot}/package.json`))('semver');
+    diagnostic = { phase: 'version-check', code: 'package-read-failed', package: appBoot };
+    const semver = createRequire(fromInstall.resolve(`${appBoot}/package.json`))('semver');
+    diagnostic.package = '@deepseek-ai/dsh';
     const host = fromInstall('@deepseek-ai/dsh/package.json');
-    const matches = (v, range) => satisfies(v, range, { includePrerelease: true });
-    const policy = lock.runtimes.find(row => matches(host.version, row.range));
+    const matches = (v, range) => semver.satisfies(v, range, { includePrerelease: true });
+    const [first, last] = lock.runtimes;
+    const runtime = versionWindow(semver, first.baseline, last.baseline, 'rc');
+    const packageRange = runtime.range;
+    const rangeLabel = `${first.baseline} 至 ${last.baseline} 的 RC 版`;
+    const policy = host.version === last.baseline ? last : first;
+    const actualVersions = { [host.name]: host.version };
     const node = { version: process.versions.node, required: host.engines?.node ?? policy?.node };
     const supported = lock.runtimes.map(row => row.baseline).join(' 或 ');
     const verified = Object.fromEntries(Object.keys(lock.packages).map(id => [id, policy?.baseline]));
-    function incompatible(reason) {
-      diagnostic = { phase: 'version-check', code: 'version-mismatch', package: host.name,
-        actual: host.version, expected: lock.runtimes.map(row => row.range).join(' || ') };
+    function incompatible(reason, name = host.name) {
+      diagnostic = { phase: 'version-check', code: 'version-mismatch', package: name,
+        actual: actualVersions[name], expected: packageRange, rangeLabel };
       if (mode !== 'probe') throw new Error(reason);
-      process.stdout.write(JSON.stringify({core: {[host.name]:host.version}, node, supported,
+      process.stdout.write(JSON.stringify({core: actualVersions, node, supported,
         compatibility: 'incompatible', reason}) + '\n');
     }
-    if (!policy) return incompatible(`DSH ${host.version} 不受支持，请安装 ${supported}。`);
+    const status = runtime.status(host.version);
+    if (status === 'invalid' || status === 'out-of-range')
+      return incompatible(`DSH ${host.version} 不在支持范围，请安装 ${supported}。`);
     if (!matches(node.version, policy.node) || !matches(node.version, node.required))
       return incompatible(`DSH 内置 Node ${node.version} 不满足 ${node.required}，请更新桌面版 DSH。`);
-    const packageRange = policy.range;
-    const rangeLabel = dshRangeLabel(packageRange);
-    const rangeText = rangeLabel ? `${rangeLabel}（${packageRange}）` : packageRange;
-    const actualVersions = {};
 
     function warn(entry) {
       warnings.push(entry);
@@ -71,68 +71,49 @@ export async function run(mode = 'serve', patchFiles = []) {
       })}\n`);
     }
 
-    function checkVersion(name, verified, loadVersion) {
-      diagnostic = {
-        phase: 'version-check', code: 'version-mismatch', package: name,
-        expected: packageRange, verified, ...(rangeLabel ? { rangeLabel } : {}),
-      };
-      let actual;
-      try {
-        actual = loadVersion();
-      } catch (error) {
-        if (['MODULE_NOT_FOUND', 'ERR_MODULE_NOT_FOUND', 'ERR_PACKAGE_PATH_NOT_EXPORTED', 'ENOENT'].includes(error.code)) {
-          diagnostic.code = 'package-missing';
-        }
-        throw error;
-      }
-      actualVersions[name] = actual;
-      diagnostic.actual = parseDshVersion(actual) ? actual.trim() : undefined;
-      const status = dshVersionStatus(actual, verified, packageRange);
-      if (status === 'invalid') {
-        throw new Error(`${name}：本机安装 ${actual} 不是可识别的语义化版本（支持 ${rangeText}）`);
-      }
-      if (status === 'out-of-range') {
-        throw new Error(`${name}：本机安装 ${actual} 不在支持范围（仅支持 ${rangeText}）`);
-      }
-      if (status === 'too-old') {
-        throw new Error(`${name}：本机安装 ${actual} 低于已验证基线 ${verified}（支持 ${rangeText}）`);
-      }
-      if (status === 'unverified') {
-        const warning = dshVersionWarning(name, actual, verified, packageRange, rangeLabel);
-        if (warning) warn(warning);
-      }
+    for (const name of Object.keys(lock.packages)) {
+      diagnostic = { phase: 'version-check', code: 'package-read-failed', package: name };
+      actualVersions[name] = fromInstall(`${name}/package.json`).version;
+      if (actualVersions[name] !== host.version)
+        return incompatible(`${name} ${actualVersions[name]} 与 DSH ${host.version} 不一致，请重装同一版本。`, name);
+    }
+    if (status === 'unverified') {
+      warn({ code: 'version-unverified', package: host.name, actual: host.version,
+        verified: policy.baseline, range: packageRange, rangeLabel });
     }
 
-    for (const [name, expected] of Object.entries(verified)) {
-      checkVersion(name, expected, () => fromInstall(`${name}/package.json`).version);
-      if (actualVersions[name] !== host.version) return incompatible(`DSH 核心包版本不一致，请重新安装 ${host.version}。`);
-    }
-
-    const minimumPlugin = policy.minimumPlugin;
+    const { package: subscription, previousVersion, version } = lock.pluginCatalog;
+    const pluginVersions = versionWindow(semver, previousVersion, version, 'stable');
     const plugin = {
-      available: false, version: null, minimum: minimumPlugin,
-      catalogVersion: lock.pluginCatalog?.version ?? null,
+      available: false, version: null, minimum: previousVersion, catalogVersion: version,
       dshRange: null, compatible: false, error: null,
     };
     try {
       const packageBody = JSON.parse(readFileSync(join(desktopDir, 'node_modules', subscription, 'package.json'), 'utf8'));
-      plugin.version = typeof packageBody.version === 'string' ? packageBody.version : null;
-      plugin.dshRange = typeof packageBody.engines?.dsh === 'string' ? packageBody.engines.dsh : null;
-      plugin.compatible = plugin.version !== null && (!minimumPlugin || gte(plugin.version, minimumPlugin));
-      if (!plugin.compatible) {
-        plugin.error = `请将订阅插件从 ${plugin.version ?? '未知版本'} 更新至 ${lock.pluginCatalog.version} 或更高版本`;
-      } else if (plugin.dshRange && !matches(host.version, plugin.dshRange)) {
-        plugin.error = `插件要求 DSH ${plugin.dshRange}，请更新订阅插件`;
-      } else if (packageBody.engines?.node && !matches(node.version, packageBody.engines.node)) {
-        plugin.error = `插件要求内置 Node ${packageBody.engines.node}，请更新 DSH`;
+      const declared = packageBody.version;
+      plugin.version = typeof declared === 'string' && semver.valid(declared) === declared ? declared : null;
+      const dshRange = packageBody.engines?.dsh;
+      const nodeRange = packageBody.engines?.node;
+      plugin.dshRange = typeof dshRange === 'string' ? semver.validRange(dshRange) : null;
+      const pluginStatus = pluginVersions.status(plugin.version);
+      if (packageBody.name !== subscription || pluginStatus === 'invalid' || pluginStatus === 'out-of-range') {
+        plugin.error = `请在 DSH 安装订阅插件 ${previousVersion} 或 ${version}。`;
+      } else if (!plugin.dshRange || !matches(host.version, plugin.dshRange)) {
+        plugin.error = `插件与 DSH ${host.version} 不兼容，请使用 ${supported}。`;
+      } else if (typeof nodeRange !== 'string' || !matches(node.version, nodeRange)) {
+        plugin.error = `插件不支持内置 Node ${node.version}，请检查桌面 DSH 版本。`;
       } else {
         fromDesktop.resolve(subscription);
+        if (pluginStatus === 'unverified') {
+          warn({ code: 'version-unverified', package: subscription, actual: plugin.version,
+            verified: previousVersion, range: pluginVersions.range });
+        }
       }
       plugin.available = plugin.compatible = !plugin.error;
     } catch (error) {
-      plugin.error = ['MODULE_NOT_FOUND', 'ERR_MODULE_NOT_FOUND', 'ENOENT'].includes(error.code)
-        ? '订阅插件未安装'
-        : `订阅插件版本读取失败：${safeError(error)}`;
+      const absent = ['MODULE_NOT_FOUND', 'ERR_MODULE_NOT_FOUND', 'ENOENT'].includes(error.code);
+      plugin.error = absent ? '订阅插件未安装' : '订阅插件读取失败，请在 DSH 中检查安装。';
+      if (!absent) process.stderr.write(`subscription: ${error.code ?? error.name}\n`);
     }
 
     if (mode === 'probe') {
@@ -184,8 +165,7 @@ export async function run(mode = 'serve', patchFiles = []) {
     }
     profile.patches.push(...providerPatches.map(patch => patch.id !== subscriptionId ? patch : {
       ...patch,
-      ...(patch.name === subscription || (typeof patch.name === 'string' && patch.name.startsWith(`${subscription}/`))
-        ? { name: subscriptionEntry } : {}),
+      name: subscriptionEntry,
       ...(Object.hasOwn(patch, 'config') ? { config: subscriptionConfig(patch.config) } : {}),
     }));
 
@@ -289,7 +269,7 @@ export async function run(mode = 'serve', patchFiles = []) {
       };
       if (pluginRoute) {
         diagnostic.package = subscription;
-        diagnostic.expected = plugin.minimum ?? undefined;
+        diagnostic.expected = pluginVersions.range;
         diagnostic.actual = plugin.version ?? undefined;
       }
       const hint = pluginRoute && !plugin.available ? `；${plugin.error ?? '订阅插件不可用'}` : '';
@@ -301,7 +281,7 @@ export async function run(mode = 'serve', patchFiles = []) {
       diagnostic = { phase: 'dialogue-bridge', code: 'dialogue-bridge-failed' };
       const { serveDialogue } = await import('./dialogue-bridge.mjs');
       try {
-        await serveDialogue(ctx.llm);
+        await serveDialogue(ctx.llm, plugin, lock.pluginCatalog.providers);
       } finally {
         await shutdown.shutdown(0);
       }
@@ -335,6 +315,10 @@ export async function run(mode = 'serve', patchFiles = []) {
       throw new Error(`未知 DSH 启动模式：${mode}`);
     }
   } catch (error) {
+    if (diagnostic.code === 'package-read-failed' &&
+        ['MODULE_NOT_FOUND', 'ERR_MODULE_NOT_FOUND', 'ENOENT'].includes(error?.code)) {
+      diagnostic.code = 'package-missing';
+    }
     if (['EACCES', 'EPERM'].includes(error?.code) && error.syscall === 'open') {
       diagnostic.ioError = error.code;
       diagnostic.operation = error.syscall;

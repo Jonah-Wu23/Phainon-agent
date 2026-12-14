@@ -168,6 +168,9 @@ class Sidecar:
         if event in ('delegation.dispatched', 'permission.changed'):
             self.save(ctx)
         self.events.publish(frame)
+        if event == 'turn.cancelled':
+            self.diagnostics = {key: value for key, value in self.diagnostics.items()
+                                if value[:2] != (cid, payload['turn_id'])}
         if self.voice and event in ('user.message', 'character.completed'):
             await self.voice.on_conversation_event(ctx,event,payload)
         diagnostic = payload.get('diagnostic') or {}

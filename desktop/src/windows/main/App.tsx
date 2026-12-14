@@ -12,7 +12,7 @@ import type { SettingsPageId } from './Settings';
 import { useDesktopPreferences } from './settings-state';
 import type { CardSummary } from './library';
 import { LetterTranscript } from './LetterTranscript';
-import { DiagnosticCard, Workbench } from './panels';
+import { DiagnosticCard, projectName, RepairDetails, TIMELINES, Workbench } from './panels';
 import { useTouchLetters } from '../stage-3d/easel/touchLetters';
 import type { PartnerLocation } from '../stage-3d/easel/useStagePartner';
 import { Easel } from './Easel';
@@ -28,17 +28,9 @@ import { RecentConversation } from './RecentConversation';
 import { useRuntimeHealth } from './runtime-health';
 import { UpdateLetter, useDesktopUpdate } from './DesktopUpdate';
 
-const TIMELINES: Record<PhainonTimeline, { title: string; era: string }> = {
-  pre34: { title: '哀丽秘榭', era: '3.4 前' },
-  v36_khaslana: { title: '重逢的黎明', era: '3.4 后' },
-};
-type Confirmation = { kind: 'permission'; preset: 'auto' | 'danger-full-access' } | { kind: 'repair'; diagnostic: WorkspaceDiagnostic } | { kind: 'delete'; id: string; label: string };
+type Confirmation = { kind: 'permission'; preset: 'auto' | 'danger-full-access' } | { kind: 'repair'; diagnostic: WorkspaceDiagnostic; command: string } | { kind: 'delete'; id: string; label: string };
 const INSPECTORS = { models: '执行模型目录' } as const;
 type Inspector = keyof typeof INSPECTORS;
-
-function projectName(path: string) {
-  return path.split(/[/\\]/).filter(Boolean).at(-1) ?? path;
-}
 
 export function App() {
   const [state, dispatch] = useReducer(reducer, initialState);
@@ -369,7 +361,7 @@ export function App() {
         <div className="top-actions">
           {runtime && (!runtime.ready || (runtime.plugin?.version && !runtime.plugin.available)) ?
             <button className="runtime-alert" onClick={() => openPreferences('connections')}>
-              {runtime.ready ? '更新订阅插件' : '检查 DSH'}
+              {runtime.ready ? '检查订阅插件' : '检查 DSH'}
             </button> : null}
           <span className={isConnected ? 'connection connected' : 'connection'} title={connectionError} aria-label={connectionLabel}>
             <i /><span>{connectionLabel}</span>
@@ -412,14 +404,10 @@ export function App() {
               字体加载失败：{failure.family} · {failure.weight}
             </div>
           ))}
-          {diagnostics.map(diagnostic => {
-            const phase = conversation?.runs[diagnostic.turn_id]?.phase;
-            const eligible = isConnected && conversation?.permission_preset === 'workspace-write'
-              && (phase === 'completed' || phase === 'failed' || phase === 'cancelled');
-            return <DiagnosticCard key={diagnostic.diagnostic_id} diagnostic={diagnostic}
-              repaired={repaired.has(diagnostic.diagnostic_id)} busy={busy.has(diagnostic.diagnostic_id)} eligible={eligible}
-              confirm={() => setConfirmation({ kind: 'repair', diagnostic })} />;
-          })}
+          {diagnostics.map(diagnostic => <DiagnosticCard key={diagnostic.diagnostic_id} diagnostic={diagnostic}
+            conversation={conversation} connected={isConnected}
+            repaired={repaired.has(diagnostic.diagnostic_id)} busy={busy.has(diagnostic.diagnostic_id)}
+            confirm={command => setConfirmation({ kind: 'repair', diagnostic, command })} />)}
           {error ? <div className="inline-error" role="alert" id="letter-error" tabIndex={-1}><CircleAlert size={15} />{error}</div> : null}
           {conversation?.historyError ? <div className="inline-error" role="alert">
             <span>工作记录读取失败：{conversation.historyError}</span>
@@ -500,7 +488,7 @@ export function App() {
     {confirmation ? <ConfirmDialog title={confirmation.kind === 'delete' ? '删除这段对话？' : confirmation.kind === 'repair' ? '修复工作区权限' : PERMISSIONS[confirmation.preset]}
       close={() => setConfirmation(undefined)} confirm={acceptConfirmation} danger={confirmation.kind === 'delete'}>
       {confirmation.kind === 'delete' ? <><p className="delete-conversation-label">{confirmation.label}</p><p>这段对话的聊天记录、执行记录和由它产生的记忆会一起删除。本地项目文件夹会保留。</p></>
-        : confirmation.kind === 'repair' ? <><p>确认后，当前 Windows 账户将获得下列目录及其继承权限的文件和子目录的完全控制权。随后仅重试此前失败的那一次工具调用。</p><code>{confirmation.diagnostic.project_path}</code></>
+        : confirmation.kind === 'repair' ? <RepairDetails diagnostic={confirmation.diagnostic} command={confirmation.command} />
         : confirmation.preset === 'auto' ? <p>实验模式：DSH 会逐项审查工具调用，通过的操作将在完整访问权限下执行，需要人工裁决的操作会显示审批条。</p>
         : <p>DSH 工具将拥有完整文件访问权限。请确认这个会话需要这档权限。</p>}
     </ConfirmDialog> : null}

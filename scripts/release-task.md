@@ -26,6 +26,7 @@
 
 1. 在临时 Windows Actions runner 用 GitHub 正式 NSIS 依次真实安装 0.1.3 和 0.1.4，检查真实创建的会话、设置和角色数据保留且可再次启动。扩展 CI 安装检查以核验上述用户数据。
 2. 用独立签名密钥及隔离 HTTPS 发布渠道，从旧版隔离构建实际检查、下载、暂停、续传、验签、安装、重启升级到目标版。验证草稿恢复、运行中保护和篡改拒绝。保持生产密钥、GitHub 地址限制和签名强度，禁止测试开关绕过校验。
+   从上一正式版标签创建临时分支 codex/upgrade-from-v<旧版>。仅在该分支的 updater.rs 将 ASSET_BASE 设为 https://localhost:18443/releases/download，两个 HTTP 客户端均用 no_proxy 和 tls_certs_only 限定为编译时 UPGRADE_CA 指向的临时证书，保留签名和重定向校验。不得更改系统信任库。复审后推送，不合入 main。用 gh workflow run ci.yml --ref codex/release-v<版本> -f upgrade_from=<临时分支完整提交SHA> 启动 Windows 验收。核查候选提交、旧版来源、应用内升级步骤和全部检查，另在本机真实对话运行中验证 app.update.prepare 拒绝安装。正式发布后用 --ref main 和 -f upgrade_from=v<旧版> 检验公开升级，完成后清理专用临时分支。
 3. 用户已授权代理自行完成隔离重放验收。仅使用本次在原仓库 .tmp/release-watch 下新建的空 grant-<随机标识> 测试目录，排除链接与路径重定向。真实复现 Windows workspace grant 故障后等原回合和角色裁决结束，通过真实窗口先取消再重新打开。核对卡片指向这个目录、权限仅给当前账户、原命令仅用 Get-Date 写入该目录 today.txt 后，直接点击确认，无需等待本人。核对同一会话、原调用关联和参数一致，只执行一次，日期正确；重复请求须拒绝。不能将验收授权用于其他目录、命令或日常用户审批，不能放宽产品的确认机制。
 
 ## 独立评审和合并

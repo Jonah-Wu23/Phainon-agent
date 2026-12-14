@@ -37,6 +37,8 @@ Windows 桌面版 **0.1.4「长明的信笺」** 支持两代 DeepSeek Harness�
 
 使用 0.1.3 的用户需手动安装 0.1.4，之后可在应用内更新。Android 远程端沿用 0.1.2，已安装的用户无需重装。
 
+开发版 0.1.5 的兼容范围见[运行时说明](runtimes/dsh/README.md)。正式安装包请从 [GitHub 最新正式版](https://github.com/Jonah-Wu23/Phainon-agent/releases/latest) 下载。
+
 | 平台               | 安装包                                                       | 大小      | SHA-256                                                      |
 | :----------------- | :----------------------------------------------------------- | :-------- | :----------------------------------------------------------- |
 | Windows 10/11 x64  | [`Phainon_0.1.4_x64-setup.exe`](https://github.com/Jonah-Wu23/Phainon-agent/releases/download/v0.1.4/Phainon_0.1.4_x64-setup.exe) | 270.90 MB | `52d60ae1e32bfe83606bcdf7de67755196aa46328a6fba54531c9e84325b7b6c` |

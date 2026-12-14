@@ -30,11 +30,10 @@ def test_manifest_declares_rc5_range_plugin_catalog_and_bundle_hashes():
         '@deepseek-ai/dsh-experimental-auto-review',
     }
     assert set(manifest['packages'].values()) == {'0.2.2-rc.5'}
-    assert {r['baseline']: r['minimumPlugin'] for r in manifest['runtimes']} == {
-        '0.2.2-rc.5': '1.8.0', '0.3.0-rc.1': '1.34.1'}
+    assert [r['baseline'] for r in manifest['runtimes']] == ['0.2.2-rc.5', '0.3.0-rc.1']
     catalog = manifest['pluginCatalog']
     assert catalog['package'] == '@eddyskywalker/dsh-chatgpt-subscription'
-    assert catalog['version'] == '1.34.1'
+    assert (catalog['previousVersion'], catalog['version']) == ('1.34.1', '1.36.1')
     assert 'codearts' in catalog['providers']
     assert len(catalog['providers']) == len(set(catalog['providers'])) == 30
     assert manifest['serverInfo'] == {'name': 'deepseek-harness-sdk-runtime', 'version': '0.0.1'}
@@ -58,8 +57,8 @@ assert.deepEqual(mod.selectProviderPatches(rows, { includeSubscription: false })
   ['llm-pi-ai', ['llm-other']]);
 assert.deepEqual(mod.selectProviderPatches(rows, { includeSubscription: true })[1].insert.map(
   entry => entry.id), ['llm-other']);
-assert.deepEqual(mod.selectProviderPatches(rows, { includeSubscription: true })[2].insert.map(
-  entry => entry.id), ['dsh-chatgpt-subscription']);
+assert.deepEqual(mod.selectProviderPatches(rows, { includeSubscription: true })[2],
+  { id: 'dsh-chatgpt-subscription' });
 const isolated = mod.subscriptionConfig({ __jsExpr: 'base()' }).__jsExpr;
 assert.match(isolated, /"syncAgentPresets":false/);
 assert.match(isolated, /"progressUpdates":false/);
@@ -112,43 +111,23 @@ process.stdout.write('ok');
     assert result.stdout == 'ok'
 
 
-def test_desktop_sdk_version_range_accepts_verified_and_newer_02_versions():
+def test_desktop_sdk_closed_ranges_and_release_channels():
     script = r'''
 import assert from 'node:assert/strict';
+import { createRequire } from 'node:module';
 const mod = await import(process.argv[1]);
-const range = '>=0.2.2-rc.5 <0.3.0-0';
-const verified = '0.2.2-rc.5';
-const label = '0.2.x（不低于 0.2.2-rc.5）';
-assert.equal(mod.dshRangeLabel(range), label);
-assert.equal(mod.dshVersionStatus(verified, verified, range), 'verified');
-for (const actual of ['0.2.2-rc.6', '0.2.2-rc.10', '0.2.2', '0.2.3-alpha.4',
-                      '0.2.3', '0.2.4', '0.2.9']) {
-  assert.equal(mod.dshVersionStatus(actual, verified, range), 'unverified', actual);
-  assert.deepEqual(mod.dshVersionWarning('@deepseek-ai/dsh', actual, verified, range), {
-    code: 'version-unverified', package: '@deepseek-ai/dsh',
-    verified, actual, range,
-  });
-  assert.deepEqual(mod.dshVersionWarning('@deepseek-ai/dsh', actual, verified, range, label), {
-    code: 'version-unverified', package: '@deepseek-ai/dsh',
-    verified, actual, range, rangeLabel: label,
-  });
+const semver = createRequire(new URL('../../desktop/package.json', process.argv[1]))('semver');
+const rc = mod.versionWindow(semver, '0.2.2-rc.5', '0.3.0-rc.1', 'rc');
+const plugin = mod.versionWindow(semver, '1.34.1', '1.36.1', 'stable');
+for (const v of ['0.2.2-rc.5', '0.3.0-rc.1']) assert.equal(rc.status(v), 'verified');
+for (const v of ['0.2.2-rc.10', '0.2.3-rc.1']) assert.equal(rc.status(v), 'unverified');
+for (const v of ['0.2.2-rc.4', '0.2.2', '0.2.3-alpha.4', '0.3.0-beta.1', '0.3.0-rc.2']) {
+  assert.equal(rc.status(v), 'out-of-range', v);
 }
-assert.equal(mod.dshVersionWarning('@deepseek-ai/dsh', verified, verified, range), null);
-assert.equal(mod.dshVersionWarning('@deepseek-ai/dsh', '0.2.2-rc.4', verified, range), null);
-for (const actual of ['0.2.2-rc.3', '0.2.2-rc.4']) {
-  assert.equal(mod.dshVersionStatus(actual, verified, range), 'too-old', actual);
-}
-for (const actual of ['0.3.0-alpha.1', '0.3.0-beta.1', '0.3.0-rc.1', '0.3.0', '0.3.1', '1.0.0']) {
-  assert.equal(mod.dshVersionStatus(actual, verified, range), 'out-of-range', actual);
-}
-assert.equal(mod.dshVersionStatus('not-a-version', verified, range), 'invalid');
-assert.equal(mod.dshVersionStatus(verified, verified, 'bad-range'), 'invalid');
-assert.equal(mod.compareDshVersions('0.2.2-rc.10', '0.2.2-rc.5'), 1);
-assert.equal(mod.compareDshVersions('0.2.2', '0.2.2-rc.5'), 1);
-assert.equal(mod.compareDshVersions('0.2.3-alpha.4', '0.2.2-rc.5'), 1);
-assert.equal(mod.compareDshVersions('0.2.2-rc.5', '0.2.2-rc.5'), 0);
-assert.equal(mod.compareDshVersions('0.2.2-rc.5', '0.2.2'), -1);
-assert.equal(mod.parseDshVersion('0.2.2-rc.05'), null);
+assert.equal(rc.status('0.2.2-rc.05'), 'invalid');
+for (const v of ['1.34.1', '1.36.1']) assert.equal(plugin.status(v), 'verified');
+assert.equal(plugin.status('1.35.1'), 'unverified');
+for (const v of ['1.34.0', '1.36.1-rc.1', '1.36.2']) assert.equal(plugin.status(v), 'out-of-range');
 process.stdout.write('ok');
 '''
     node = subprocess.run(['node', '--version'], capture_output=True, text=True)

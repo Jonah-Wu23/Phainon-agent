@@ -26,7 +26,12 @@ export function selectProviderPatches(rows, { includeSubscription = true } = {})
         const id = typeof entry?.id === 'string' ? entry.id : '';
         const name = typeof entry?.name === 'string' ? entry.name : '';
         if (id === subscriptionId || name === subscription || name === `${subscription}/config`) {
-          return includeSubscription;
+          // 启动器已插入所选 profile 的插件，仅把桌面配置应用到该实例。
+          if (includeSubscription) {
+            const { id: _, name: __, ...settings } = entry;
+            selected.push({ ...settings, id: subscriptionId });
+          }
+          return false;
         }
         if (name.startsWith(`${subscription}/`)) return false;
         return isProviderId(id) || providerNamePattern.test(name);

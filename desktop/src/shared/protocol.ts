@@ -133,6 +133,7 @@ export interface Approval {
 export interface WorkspaceDiagnostic {
   code: 'workspace_permission_required';
   diagnostic_id: string;
+  tool_call_id: string;
   turn_id: string;
   project_path: string;
   summary: string;
