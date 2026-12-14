@@ -62,8 +62,14 @@ function Test-InstalledData([string]$ConversationId) {
 }
 
 function Test-InstalledWindow([string]$Path) {
-    $app = Start-Process -FilePath $Path -WorkingDirectory $target -WindowStyle Normal -PassThru
+    $info = [Diagnostics.ProcessStartInfo]::new($Path)
+    $info.WorkingDirectory = $target
+    $info.UseShellExecute = $false
+    $info.CreateNoWindow = $true
+    $app = [Diagnostics.Process]::Start($info)
     try {
+        # WebView2 启动时会短暂出现无标题窗口，等正式主窗就绪再记录句柄。
+        $title = '白厄 · Phainon'
         $deadline = [datetime]::UtcNow.AddSeconds(60)
         do {
             Start-Sleep -Milliseconds 500
@@ -71,15 +77,15 @@ function Test-InstalledWindow([string]$Path) {
             if ($app.HasExited) { throw "桌面进程提前退出 $($app.ExitCode)" }
             $sidecar = Get-CimInstance Win32_Process -Filter "ParentProcessId=$($app.Id) AND Name='phainon-agent-sidecar.exe'"
             if ([datetime]::UtcNow -gt $deadline) { throw '桌面窗口或内置 Sidecar 启动超时' }
-        } until ($app.MainWindowHandle -ne 0 -and $app.Responding -and $sidecar)
+        } until ($app.MainWindowHandle -ne 0 -and $app.MainWindowTitle -ceq $title -and
+            $app.Responding -and $sidecar)
         $handle = $app.MainWindowHandle
         Start-Sleep -Seconds 22
         $app.Refresh()
         $active = Get-CimInstance Win32_Process -Filter "ParentProcessId=$($app.Id) AND Name='phainon-agent-sidecar.exe'"
-        if ($app.HasExited -or !$app.Responding -or $app.MainWindowHandle -ne $handle -or
-            $app.MainWindowTitle -ne '白厄 · Phainon' -or !$active -or $active.ProcessId -ne $sidecar.ProcessId) {
-            throw '主窗未完成启动或 Sidecar 发生重启'
-        }
+        if ($app.HasExited -or !$app.Responding) { throw '桌面已退出或停止响应' }
+        if ($app.MainWindowHandle -ne $handle -or $app.MainWindowTitle -cne $title) { throw '桌面主窗已被替换' }
+        if (!$active -or $active.ProcessId -ne $sidecar.ProcessId) { throw 'Sidecar 已退出或重启' }
         if (!$app.CloseMainWindow() -or !$app.WaitForExit(30000) -or $app.ExitCode) { throw '桌面未正常关闭' }
     } finally {
         if (!$app.HasExited) { $app.Kill($true) }
