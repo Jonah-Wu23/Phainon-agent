@@ -38,6 +38,8 @@ jobs:
       - name: Windows 应用内升级
         if: inputs.upgrade_from
         env:
+          PYTHONUTF8: "1"
+          PYTHONIOENCODING: utf-8
           UPGRADE_FROM: ${{ inputs.upgrade_from }}
         run: python -u scripts/check-upgrade.py
   website:
