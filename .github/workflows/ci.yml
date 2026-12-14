@@ -34,7 +34,7 @@ jobs:
       - run: npm --prefix desktop ci
       - run: ./scripts/release.ps1 -CheckOnly
       - if: inputs.upgrade_from
-        run: python -m pip install playwright trustme
+        run: python -m pip install trustme
       - name: Windows 应用内升级
         if: inputs.upgrade_from
         env:

@@ -5,17 +5,13 @@ import os
 import re
 import secrets
 import shutil
-import socket
 import ssl
 import subprocess
-import time
 from pathlib import Path
 
 import httpx
-import psutil
 import trustme
 from aiohttp import web
-from playwright.async_api import async_playwright, expect
 
 ROOT = Path(__file__).resolve().parents[1]
 OLD = ROOT / ".tmp/upgrade-from"
@@ -167,89 +163,22 @@ def prepare(work, installer, data):
     return target / "phainon-desktop.exe"
 
 
-async def connect(playwright, port, executable, previous=None):
-    deadline = time.monotonic() + 180
-    while time.monotonic() < deadline:
-        running = [proc for proc in psutil.process_iter(["exe", "pid"])
-                   if proc.info["exe"] and Path(proc.info["exe"]) == executable and proc.pid != previous]
-        if running:
-            with socket.socket() as s:
-                s.settimeout(0.3)
-                if s.connect_ex(("127.0.0.1", port)) == 0:
-                    break
-        await asyncio.sleep(0.5)
-    else:
-        raise TimeoutError(f"未找到自动启动的 WebView2，桌面进程数 {len(running)}")
-    browser = await playwright.chromium.connect_over_cdp(f"http://127.0.0.1:{port}")
-    ctx = browser.contexts[0]
-    page = ctx.pages[0] if ctx.pages else await ctx.wait_for_event("page")
-    await page.wait_for_url("http://tauri.localhost/**")
-    await page.locator('.recent-row button[title*="phainon-upgrade"]').click()
-    return page
-
-
-async def check_version(page, expected):
-    await page.get_by_role("button", name="设置", exact=True).click()
-    await page.get_by_role("button", name=re.compile(r"^软件更新(?: · 新版)?$")).click()
-    stamp = re.compile("^" + re.escape(expected) + r"(?: · .+)?$")
-    await expect(page.locator(".edition-stamp strong")).to_have_text(stamp, timeout=30000)
-
-
 async def exercise(work, installer, old_version, offsets):
     data = Path(os.environ["LOCALAPPDATA"]) / "PhainonAgent"
     if data.exists():
         raise RuntimeError("验收需要无既有数据的独立 Windows 运行器")
     exe = prepare(work, installer, data)
-    with socket.socket() as s:
-        s.bind(("127.0.0.1", 0))
-        port = s.getsockname()[1]
-    os.environ["WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS"] = f"--remote-debugging-port={port}"
-    draft = "今天沿着海边走了一段。" + secrets.token_hex(6)
-    editor = 'textarea[aria-label="输入消息"]'
-    app = subprocess.Popen([exe], cwd=exe.parent)
-    async with async_playwright() as pw:
-        page = await connect(pw, port, exe)
-        await page.locator(editor).fill(draft)
-        await check_version(page, old_version)
-        await page.get_by_role("heading", name="版本 " + version(ROOT), exact=True).wait_for(timeout=60000)
-        print("真实旧版已发现更新", old_version, version(ROOT))
-        download = page.locator(".update-actions .primary")
-        await download.click()
-        if offsets is not None:
-            part = data / "updates/installer.part"
-            await page.wait_for_function("document.querySelector('.update-progress progress')?.value > 0")
-            await page.get_by_role("button", name="暂停下载").click()
-            await page.get_by_text("已暂停，下载进度已保存", exact=True).wait_for()
-            size = part.stat().st_size
-            if not 0 < size < (work / f"Phainon_{version(ROOT)}_x64-setup.exe").stat().st_size:
-                raise RuntimeError("未保存可续传的部分文件")
-            # 只篡改已暂停的临时副本，保留服务器上的原始签名包。
-            with part.open("r+b") as file:
-                first = file.read(1)
-                file.seek(0)
-                file.write(bytes([first[0] ^ 1]))
-            await download.click()
-            await expect(page.locator(".update-page [role=alert]")).to_contain_text(
-                "UPDATE_SIGNATURE", timeout=150000)
-            if offsets != [0, size] or part.exists():
-                raise RuntimeError(f"续传位置或篡改清理失败 {offsets}, {size}")
-            print("续传和篡改拒绝通过", size)
-            await download.click()
-        install = page.get_by_role("button", name="重启并安装", exact=True)
-        await install.wait_for(timeout=240000)
-        await page.locator(".update-verified").wait_for()
-        if offsets is not None and offsets[-1] != 0:
-            raise RuntimeError("验签失败后未重新下载完整安装包")
-        print("下载及验签通过，开始安装")
-        await install.click(no_wait_after=True)
-        if await asyncio.to_thread(app.wait, 90):
-            raise RuntimeError("旧版未正常退出")
-        page = await connect(pw, port, exe, app.pid)
-        await expect(page.locator(editor)).to_have_value(draft, timeout=30000)
-        await check_version(page, version(ROOT))
-        if (data / "updates/drafts.json").exists():
-            raise RuntimeError("新版未消耗草稿")
-        print("自动重启、版本、原会话和草稿恢复通过", version(ROOT))
+    script = ROOT / "scripts/check-upgrade-window.ps1"
+    args = ["pwsh", "-NoProfile", "-File", script, "-Exe", exe, "-OldVersion", old_version,
+            "-NewVersion", version(ROOT)]
+    if offsets is not None:
+        args.append("-Isolated")
+    await asyncio.to_thread(subprocess.run, args, check=True, timeout=750)
+    if offsets is not None:
+        size = int((work / "resume-offset").read_text("utf8"))
+        if offsets != [0, size, 0]:
+            raise RuntimeError(f"实际 HTTP 请求位置错误 {offsets}, 预期续传位置 {size}")
+        print("服务器已核实续传位置和重新下载", offsets)
 
 
 async def main():
