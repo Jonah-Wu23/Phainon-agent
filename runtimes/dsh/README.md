@@ -33,12 +33,12 @@ python -c 'import json, subprocess; from runtimes.dsh import desktop_sdk_launch;
 
 启动器按 [manifest.json](manifest.json) 核对六个核心包和所选 EXE 内置的 Node。六个包必须同版，范围内偏离基线的版本会给出 `version-unverified` 提示。Python 客户端核对握手中的 `serverInfo` 和运行时能力。
 
-| DSH 范围 | 内置 Node | 最低订阅插件版本 |
-| --- | --- | --- |
-| `>=0.2.2-rc.5 <0.3.0-0` | `>=24.9.0` | 1.8.0 |
-| `>=0.3.0-rc.1 <0.3.1-0` | `^24.22.3 或 >=26.13.1` | 1.34.1 |
+| 组件 | 支持范围（含两端） |
+| --- | --- |
+| 桌面 DSH | 0.2.2-rc.5 至 0.3.0-rc.1，仅 RC 版。内置 Node 须同时满足清单和宿主声明。 |
+| 订阅插件 | 1.34.1 至 1.36.1，仅正式版。 |
 
-插件还需满足自身声明的 DSH 和 Node 范围。1.34.1 公开目录包括华为云 CodeArts 在内的 30 条线路。使用订阅模型时请在连接设置中核实所选线路的注册状态。使用标准 API 无需安装订阅插件。更换兼容的 DSH 路径时保留执行会话引用，恢复后读取实际权限。
+插件还需满足自身声明的 DSH 和 Node 范围。1.36.1 公开目录包括华为云 CodeArts 在内的 30 条线路。中间版本会提示未完整验证。使用订阅模型时请在连接设置中核实所选线路的注册状态。使用标准 API 无需安装订阅插件。更换兼容的 DSH 路径时保留执行会话引用，恢复后读取实际权限。
 
 - 便携安装可在仓库根 `.env` 中保存 `PHAINON_DSH_EXE=E:\AI\dsh-harness\DeepSeek Harness.exe`，也可通过进程环境覆盖。`dotenv_path` 可指定应用自己的持久化文件。留空时探测 `DSH_NODE_EXECUTABLE`、PATH 和 Windows 安装目录；启动器根据可执行文件定位 ASAR，并设置 `ELECTRON_RUN_AS_NODE=1`。
 - 同一设置文件可提供 `DSH_HOME`、`PHAINON_DSH_STATE_DIR` 和 `PHAINON_DEFAULT_PERMISSION_PRESET`。有值的进程环境优先。`DSH_HOME` 默认 `%USERPROFILE%\.dsh`，应用状态目录与它分开。

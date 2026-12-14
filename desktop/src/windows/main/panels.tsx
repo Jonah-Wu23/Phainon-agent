@@ -1,9 +1,18 @@
 import { diffLines } from 'diff';
 import { useState } from 'react';
 import { AlertTriangle, BadgeCheck, ChevronRight, Cog, FileCode2, FileText, GitBranch, Terminal, Users, X } from 'lucide-react';
-import type { Approval, ApprovalOutcome, WorkspaceDiagnostic } from '../../shared/protocol';
+import type { Approval, ApprovalOutcome, PhainonTimeline, WorkspaceDiagnostic } from '../../shared/protocol';
 import { MessageMarkdown } from './markdown';
 import type { ApprovalRecord, Conversation, Run, ToolRecord } from './state';
+
+export const TIMELINES: Record<PhainonTimeline, { title: string; era: string }> = {
+  pre34: { title: '哀丽秘榭', era: '3.4 前' },
+  v36_khaslana: { title: '重逢的黎明', era: '3.4 后' },
+};
+
+export function projectName(path: string) {
+  return path.split(/[/\\]/).filter(Boolean).at(-1) ?? path;
+}
 
 export function Crest({ size = 28 }: { size?: number }) {
   return <svg width={size} height={size} viewBox="0 0 48 48" fill="none" aria-hidden="true">
@@ -275,18 +284,37 @@ export function ApprovalStrip({ approval, busy, choose }: {
   </section>;
 }
 
-export function DiagnosticCard({ diagnostic, busy, repaired, eligible, confirm }: {
-  diagnostic: WorkspaceDiagnostic; busy: boolean; repaired: boolean; eligible: boolean; confirm: () => void;
+export function RepairDetails({ diagnostic, command }: { diagnostic: WorkspaceDiagnostic; command: string }) {
+  return <>
+    <p>确认后，当前 Windows 账户将获得下列目录及其继承权限的文件和子目录的完全控制权。随后只重试一次原命令。</p>
+    <code>{diagnostic.project_path}</code>
+    <p>原调用 {diagnostic.tool_call_id}</p>
+    <code>{command}</code>
+    <p>取消后，目录权限保持原状，命令不会执行。</p>
+  </>;
+}
+
+export function DiagnosticCard({ diagnostic, conversation, busy, repaired, connected, confirm }: {
+  diagnostic: WorkspaceDiagnostic; conversation?: Conversation; busy: boolean; repaired: boolean;
+  connected: boolean; confirm: (command: string) => void;
 }) {
+  const phase = conversation?.runs[diagnostic.turn_id]?.phase;
+  const tool = conversation?.tools[diagnostic.tool_call_id];
+  const args = tool?.turnId === diagnostic.turn_id ? tool.args : undefined;
+  const command = args && typeof args === 'object' && 'command' in args && typeof args.command === 'string'
+    ? args.command : undefined;
+  const eligible = connected && conversation?.permission_preset === 'workspace-write'
+    && (phase === 'completed' || phase === 'failed');
   const Icon = repaired ? BadgeCheck : AlertTriangle;
   return <section className={`diagnostic ${repaired ? 'diagnostic-repaired' : ''}`} aria-label="工作区权限诊断">
     <Icon size={19} strokeWidth={1.75} />
     <div>
       <strong>{repaired ? '工作区权限已修复' : diagnostic.summary}</strong>
       <code>{diagnostic.project_path}</code>
+      {command ? <code>{command}</code> : <p>缺少原命令，请在工作记录中检查此次调用。</p>}
       <p>{repaired ? '已请求重试原工具调用，执行结果见工具记录。' : diagnostic.detail}</p>
     </div>
-    {repaired ? null : <button className="button quiet" disabled={!eligible || busy} onClick={confirm}>
+    {repaired || !command ? null : <button className="button quiet" disabled={!eligible || busy} onClick={() => confirm(command)}>
       {busy ? '正在修复' : eligible ? '查看并修复' : '等待原任务结束'}
     </button>}
   </section>;

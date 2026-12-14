@@ -166,6 +166,7 @@ p, h1, h2, h3 { margin: 0; }
 .confirm-dialog h2 { margin: 9px 0 7px; font-size: 17px; }
 .dialog-copy { color: var(--text-secondary); line-height: 1.55; overflow-wrap: anywhere; }
 .dialog-copy code { display: inline-block; margin-top: 7px; }
+.diagnostic code, .dialog-copy code { white-space: pre-wrap; overflow-wrap: anywhere; max-width: 100%; }
 .dialog-actions { justify-content: flex-end; margin-top: 14px; }
 .work-letters { display: grid; gap: 7px; }
 .work-letter.button { justify-content: start; gap: 9px; background: var(--bg-card); white-space: normal; text-align: start; }

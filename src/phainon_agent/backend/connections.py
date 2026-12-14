@@ -258,6 +258,9 @@ class ConnectionService:
                         checks['sdk'] = _check('dialogue-bridge', '对话桥已完成一次模型调用。')
                         checks['route'] = _check('ok', '所选订阅线路返回了文字回复。')
                         checks['text'] = _check('ok', '已收到文字回复。')
+                    if any(warning.get('package') == '@deepseek-ai/dsh' or profile.channel == 'dsh_subscription'
+                           for warning in probe.get('warnings', [])):
+                        checks['runtime'] = _check('unverified', '当前版本在兼容范围内，尚未完整验证。')
             except Exception as exc:
                 code = getattr(exc, 'code', type(exc).__name__)
                 return {**self._result(profile, checks, ok=False),

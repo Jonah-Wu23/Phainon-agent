@@ -31,7 +31,13 @@ export function useDesktopUpdate() {
     setBlocked(false);
     try { await work(); }
     catch (cause) {
-      setBlocked(kind === 'install' && (cause as {code?:string})?.code === 'UPDATE_BUSY');
+      const code = (cause as { code?: string })?.code;
+      setBlocked(kind === 'install' && code === 'UPDATE_BUSY');
+      if (kind !== 'check' && code && ['UPDATE_SIGNATURE', 'UPDATE_CACHE', 'UPDATE_SIZE', 'UPDATE_VERIFY', 'UPDATE_MISSING'].includes(code)) {
+        setOffer(current => current && { ...current, ready: false });
+        setProgress(undefined);
+        setPaused(false);
+      }
       setFailure(errorText(cause));
     }
     finally { running.current = false; setOperation(undefined); }
@@ -101,7 +107,7 @@ export function UpdateLetter({ update, open }: { update: DesktopUpdateState; ope
   if (!update.offer || (update.later === update.offer.version && update.operation !== 'download' && !update.offer.ready)) return null;
   return <div className="update-letter">
     <Mail size={19} aria-hidden="true" />
-    <div><strong>新版来信 · {update.offer.version}</strong><small>{update.offer.ready ? '已验证，等待安装' :
+    <div><strong>新版来信 · {update.offer.version}</strong><small>{update.failure ? '更新未完成，查看原因' : update.offer.ready ? '已验证，等待安装' :
       update.progress?.verifying ? '正在验证签名' : update.progress ? (update.paused ? '已暂停 · ' : '') + megabytes(update.progress.bytes) + (update.progress.total ? ' / ' + megabytes(update.progress.total) : '') : '查看本次更新'}</small></div>
     {!update.operation && !update.offer.ready && <button type="button" className="button quiet" onClick={() => update.setLater(update.offer?.version)}>稍后提醒</button>}
     <button type="button" className="button primary" onClick={open}>拆阅来信</button>
@@ -120,7 +126,7 @@ export function DesktopUpdatePage({ update, drafts, close }: { update: DesktopUp
   return <section className="preferences-group update-page" aria-label="桌面软件更新">
     {version ? <div className="edition-stamp">
       <Mail size={32} aria-hidden="true" />
-      <div><small>当前桌面版本</small><strong>{version}{version === '0.1.4' && ' · 长明的信笺'}</strong></div>
+      <div><small>当前桌面版本</small><strong>{version}</strong></div>
       <details><summary>查看本次更新</summary><div className="update-notes">{changelog.split('## [' + version + ']')[1]?.split('\n## [')[0]?.trim()}</div></details>
     </div> : <p>桌面版本暂不可读。</p>}
     {offer ? <><h3>版本 {offer.version}</h3>{offer.notes ? <div className="update-notes">{offer.notes}</div> : null}</> : null}
@@ -136,7 +142,7 @@ export function DesktopUpdatePage({ update, drafts, close }: { update: DesktopUp
       <button type="button" className="button quiet" disabled={!!operation || !version} onClick={() => void update.check()}><RotateCw size={15} />检查更新</button>
       {offer ? offer.ready ? <button type="button" className="button primary" disabled={!!operation} onClick={() => void update.install(drafts)}>重启并安装</button>
         : downloading ? <button type="button" className="button primary" disabled={progress?.verifying} onClick={() => void update.pause()}>暂停下载</button>
-        : <button type="button" className="button primary" disabled={!!operation} onClick={() => void update.download()}><Download size={16} />{failure || update.paused ? '继续下载' : '下载更新'}{offer.bytes ? ' · ' + megabytes(offer.bytes) : ''}</button> : null}
+        : <button type="button" className="button primary" disabled={!!operation} onClick={() => void update.download()}><Download size={16} />{update.paused || (failure && progress) ? '继续下载' : failure ? '重新下载' : '下载更新'}{offer.bytes ? ' · ' + megabytes(offer.bytes) : ''}</button> : null}
     </div>
   </section>;
 }

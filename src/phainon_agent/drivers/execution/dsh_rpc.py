@@ -141,8 +141,8 @@ class _Rpc:
         self._reader = asyncio.create_task(self._read(process.stdout))
 
     def negotiate_capabilities(self, hello: JsonObject) -> None:
-        capabilities = _object(hello.get("phainonCapabilities", {}), "phainonCapabilities")
-        resume_permission_mode = capabilities.get("resumePermissionMode", False)
+        capabilities = _object(hello.get("phainonCapabilities"), "phainonCapabilities")
+        resume_permission_mode = capabilities.get("resumePermissionMode")
         if type(resume_permission_mode) is not bool:
             raise DshProtocolError("DSH SDK 返回无效的恢复权限能力")
         self.resume_permission_mode = resume_permission_mode

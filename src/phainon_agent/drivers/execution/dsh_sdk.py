@@ -134,7 +134,9 @@ class DshSdkDriver(ExecutionDriver):
             raise DshSdkError("DSH 执行驱动已关闭")
 
     async def probe_capabilities(self) -> DriverCapabilities:
-        await self.list_models()
+        async with self._lifecycle:
+            self._ensure_open()
+            await self._connect(_Route(Path.cwd().resolve(), self._default_model, None))
         return DriverCapabilities(
             tuple(_PERMISSIONS), supports_resume=True, supports_cancel=True,
             streams_assistant=True, streams_tool_output=False, native_approvals=True,

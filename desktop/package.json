@@ -1,6 +1,6 @@
 {
   "name": "phainon-desktop",
-  "version": "0.1.4",
+  "version": "0.1.5",
   "private": true,
   "type": "module",
   "stage3dLicenses": {
@@ -39,6 +39,7 @@
     "@types/three": "0.169.0",
     "@vitejs/plugin-react": "^4.5.2",
     "libarchive-wasm": "1.2.0",
+    "semver": "6.3.2",
     "typescript": "~5.8.3",
     "vite": "^6.4.0"
   }

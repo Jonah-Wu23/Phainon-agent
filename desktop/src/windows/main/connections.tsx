@@ -2,7 +2,7 @@ import { open } from '@tauri-apps/plugin-dialog';
 import { ExternalLink, FolderOpen, RefreshCw } from 'lucide-react';
 import { useEffect, useId, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { RuntimeHealth, useRuntimeHealth, inspectRuntime } from './runtime-health';
+import { RuntimeHealth, runtimeSummary, useRuntimeHealth, inspectRuntime } from './runtime-health';
 import { errorText, request } from '../../shared/protocol';
 import type {
   ConnectionChannel, ConnectionProfile, ConnectionSettings, ConnectionTarget,
@@ -41,7 +41,7 @@ const STATUS_LABELS: Record<string, string> = {
 function checkSummary(result: ConnectionTestResult) {
   const checks = Object.entries(result.checks)
     .filter(([, check]) => check.ok !== null)
-    .map(([name, check]) => `${name}: ${check.status}${check.ok === false ? '（未通过）' : ''}`);
+    .map(([name, check]) => check.detail ?? `${name} · ${check.status}${check.ok === false ? '（未通过）' : ''}`);
   if (result.error) return `${result.error.message}；${checks.join(' · ')}`;
   return `${result.provider} / ${result.model} · ${checks.join(' · ')}`;
 }
@@ -51,10 +51,10 @@ function probeStatus(probe: DshProbeResult) {
       ? '状态：不兼容版本（已在版本检查阶段阻断）'
       : '状态：' + probe.stage + ' 阶段未就绪';
   }
-  if (probe.compatibility === 'unverified') return '状态：范围内未验证版本（已放行，尚未经本项目验证）';
+  if (probe.compatibility === 'unverified') return '兼容范围内，尚未完整验证。连接时将检查实际能力。';
   if (probe.compatibility === 'incompatible') return '状态：不兼容版本（已阻断）';
   if (probe.compatibility === 'unknown') return '状态：版本兼容性未确认';
-  return '状态：已验证版本';
+  return '版本符合要求。连接时将检查实际能力。';
 }
 function versionList(version: Record<string, string>) {
   return Object.entries(version)
@@ -144,13 +144,7 @@ export function ConnectionSettingsPanel({ onSaved, footer }: { onSaved: () => vo
       const result = await inspectRuntime(settings.dsh_exe);
       setProbe(result);
       if (!result.ready) throw result.error ?? new Error('桌面 DSH 尚未就绪。');
-      setNotice({
-        text: result.compatibility === 'unverified'
-          ? '桌面 DSH 已就绪，但核心版本高于已验证基线，尚未经本项目验证；功能已放行，请留意下方版本提示。'
-          : result.compatibility === 'unknown'
-            ? '桌面 DSH 已就绪，但版本兼容性未确认；请查看下方状态。'
-            : '桌面 DSH 已就绪，核心版本已验证，订阅插件状态已读取。',
-      });
+      setNotice({ text: runtimeSummary(result) });
     });
   }
   function executionRouteReady() {
@@ -236,23 +230,23 @@ export function ConnectionSettingsPanel({ onSaved, footer }: { onSaved: () => vo
         <button type="button" className="button connection-link" onClick={() => void perform('正在打开桌面版 DSH…', async () => {
           await request('settings.connections.open_destination', { destination: 'desktop', dsh_exe: probe?.path ?? settings.dsh_exe });
           setNotice({ text: '已请求打开桌面版 DSH。请前往「设置 → 订阅服务」管理授权。' });
-        })}><ExternalLink size={13} />{probe?.plugin?.version && !probe.plugin.available ? '打开 DSH 更新插件' : '打开 DSH 管理订阅'}</button>
+        })}><ExternalLink size={13} />打开 DSH 管理订阅</button>
         <button type="button" className="button connection-link" onClick={() => void perform('正在打开下载页…', async () => {
           await request('settings.connections.open_destination', { destination: 'download' });
           setNotice({ text: '已请求在浏览器中打开 DeepSeek 官方下载页。' });
-        })}><ExternalLink size={13} />{probe?.stage === 'version' && !probe.ready ? '更新 DSH' : '官方下载安装'}</button>
+        })}><ExternalLink size={13} />查看 DSH 官方下载页</button>
       </div>
       {probe ? <details className="connection-channel"><summary>安装路径与版本详情</summary>
         <small>{probe.path ? '路径：' + probe.path : '未找到可执行文件'}</small>
         <small>{probeStatus(probe)}</small>
-        {probe.range ? <small>当前兼容范围 {probe.range} · 推荐版本 {probe.supported}</small> : null}
+        {probe.range ? <small>支持 {probe.rangeLabel ?? probe.range} · 推荐版本 {probe.supported}</small> : null}
         {probe.version ? <small>核心版本：{versionList(probe.version)}</small> : null}
         {probe.version && new Set(Object.values(probe.version)).size > 1
-          ? <small>核心包版本不一致：各包已分别检查，高于基线的包会单独给出未验证提示。</small> : null}
+          ? <small>核心包版本不一致，请重新安装同一版本的桌面 DSH。</small> : null}
         {probe.warnings?.length ? <small>未验证：{probe.warnings.map(warning => {
           const pkg = (warning.package ?? '未知包').replace('@deepseek-ai/', '');
           return `${pkg} 实际 ${warning.actual ?? '未知'}（基线 ${warning.verified ?? '未知'}，范围 ${warning.rangeLabel ?? warning.range ?? probe.rangeLabel ?? probe.range ?? '未声明'}）`;
-        }).join('；')}。已放行，但该版本未经本项目验证。</small> : null}
+        }).join('；')}。连接时将检查运行时能力。</small> : null}
         {probe.plugin?.dshRange ? <small>插件要求 DSH {probe.plugin.dshRange}</small> : null}
         {probe.error ? <small role="alert">{probe.error.message}</small> : null}
       </details> : null}

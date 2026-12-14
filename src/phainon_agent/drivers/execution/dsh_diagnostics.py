@@ -9,7 +9,7 @@ from importlib.resources import files
 
 _DIAGNOSTIC_PREFIX = b"PHAINON_DSH_DIAGNOSTIC "
 _DIAGNOSTIC_CODES = {
-    "version-check": {"package-missing", "version-mismatch", "version-unverified"},
+    "version-check": {"package-missing", "package-read-failed", "version-mismatch", "version-unverified"},
     "profile-init": {"profile-unavailable"},
     "runtime-boot": {"boot-failed"},
     "route-check": {"provider-unregistered", "plugin-unavailable"},
@@ -19,7 +19,7 @@ _DIAGNOSTIC_CODES = {
 _PUBLIC_VERSION = re.compile(r"\d{1,5}\.\d{1,5}\.\d{1,5}(?:-(?:alpha|beta|rc)\.\d{1,5})?", re.ASCII)
 _PUBLIC_RANGE = re.compile(
     r">=\d{1,5}\.\d{1,5}\.\d{1,5}(?:-(?:alpha|beta|rc)\.\d{1,5})? "
-    r"<\d{1,5}\.\d{1,5}\.\d{1,5}(?:-(?:0|(?:alpha|beta|rc)\.\d{1,5}))?", re.ASCII,
+    r"<=?\d{1,5}\.\d{1,5}\.\d{1,5}(?:-(?:0|(?:alpha|beta|rc)\.\d{1,5}))?", re.ASCII,
 )
 _PUBLIC_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:@/-]{0,127}", re.ASCII)
 _ANSI_STYLE = re.compile(rb"\x1b\[[\d;]*m")

@@ -12,11 +12,12 @@ $version = '^\d+\.\d+\.\d+(-(?:alpha|beta|rc)\.\d+)?$'
 $catalog = $manifest.pluginCatalog
 $expectedProviders = $catalog.providers.Count
 if ($manifest.schema_version -ne 2 -or $manifest.target_distribution -ne 'dsh-desktop' -or
-    $manifest.source_profile -ne 'desktop' -or $manifest.runtimes.Count -lt 2 -or
+    $manifest.source_profile -ne 'desktop' -or $manifest.runtimes.Count -ne 2 -or
     $manifest.packages.Count -ne $packages.Count -or
     ($manifest.packages.Values | Select-Object -Unique).Count -ne 1 -or
     $catalog.package -ne '@eddyskywalker/dsh-chatgpt-subscription' -or
-    $catalog.version -notmatch $version -or [string]::IsNullOrWhiteSpace($catalog.source) -or
+    $catalog.version -notmatch '^\d+\.\d+\.\d+$' -or $catalog.previousVersion -notmatch '^\d+\.\d+\.\d+$' -or
+    [semver]$catalog.previousVersion -ge [semver]$catalog.version -or [string]::IsNullOrWhiteSpace($catalog.source) -or
     !$expectedProviders -or
     ($catalog.providers | Select-Object -Unique).Count -ne $expectedProviders -or
     ($catalog.providers | Where-Object { $_ -notmatch '^[a-z0-9][a-z0-9-]*$' }).Count -ne 0 -or
@@ -24,11 +25,11 @@ if ($manifest.schema_version -ne 2 -or $manifest.target_distribution -ne 'dsh-de
     throw 'DSH 清单与桌面版包锁定契约不符。'
 }
 foreach ($package in $packages) {
-    if ($manifest.packages[$package] -notmatch $version) { throw "DSH 软件包缺少确切版本：$package" }
+    if ($manifest.packages[$package] -cne $manifest.runtimes[0].baseline) { throw "DSH 软件包基线不符：$package" }
 }
 foreach ($policy in $manifest.runtimes) {
-    if ($policy.baseline -notmatch $version -or !$policy.range.StartsWith(">=$($policy.baseline) <") -or
-        !$policy.node -or $policy.minimumPlugin -notmatch $version) {
+    if ($policy.baseline -cnotmatch '^\d+\.\d+\.\d+-rc\.\d+$' -or !$policy.node -or
+        [semver]$manifest.runtimes[0].baseline -ge [semver]$manifest.runtimes[1].baseline) {
         throw 'DSH 运行时兼容策略不完整。'
     }
 }

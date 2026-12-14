@@ -22,7 +22,8 @@ function originalWorkspaceCall(session, turn, callId) {
     if (event.type === 'tool/result' && data.turn === turn && data.message.toolCallId === callId) {
       const content = data.message.content.filter(block => block.type === 'text').map(block => block.text).join('');
       prepared = data.message.isError === true && data.error?.code === 'SANDBOX_PREPARATION_FAILED'
-        && [data.error.reason, content].some(text => typeof text === 'string' && workspacePreparation.test(text));
+        && [data.error.reason, data.error.message, content].some(text =>
+          typeof text === 'string' && workspacePreparation.test(text));
     }
   }
   if (!original?.cwd || !prepared || !['pwsh', 'bash'].includes(original.name)) {

@@ -265,7 +265,7 @@ class _Turn:
                 exit_code = int(match[1])
         error_code = error.get("code") if isinstance(error, dict) else None
         extra: JsonObject = {}
-        if diagnostic := _sandbox_diagnostic(ok, category, error_code, content):
+        if diagnostic := _sandbox_diagnostic(ok, category, error_code, content, error):
             extra["diagnostic"] = diagnostic
         self.emit("tool.completed", source, tool_call_id=call_id, ok=ok,
                   error_code=error_code, exit_code=exit_code, diff_summary=diffs,

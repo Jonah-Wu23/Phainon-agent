@@ -12,12 +12,13 @@
     "@deepseek-ai/dsh-experimental-auto-review": "0.2.2-rc.5"
   },
   "runtimes": [
-    { "baseline": "0.2.2-rc.5", "range": ">=0.2.2-rc.5 <0.3.0-0", "node": ">=24.9.0", "minimumPlugin": "1.8.0" },
-    { "baseline": "0.3.0-rc.1", "range": ">=0.3.0-rc.1 <0.3.1-0", "node": "^24.22.3 || >=26.13.1", "minimumPlugin": "1.34.1" }
+    { "baseline": "0.2.2-rc.5", "node": ">=24.9.0" },
+    { "baseline": "0.3.0-rc.1", "node": "^24.22.3 || >=26.13.1" }
   ],
   "pluginCatalog": {
     "package": "@eddyskywalker/dsh-chatgpt-subscription",
-    "version": "1.34.1",
+    "previousVersion": "1.34.1",
+    "version": "1.36.1",
     "source": "subscription-plugin-public-readme",
     "providers": [
       "codex-chatgpt", "claude-subscription", "claude-api", "chatgpt-api", "kimi-code",
@@ -29,13 +30,13 @@
     ]
   },
   "bundledBridgeSha256": {
-    "desktop-sdk.mjs": "aeef194e045d83ea1e0dc2635b606707ed15f87eb9bf8da64234d2db3c7ad6a7",
-    "desktop-sdk-catalog.mjs": "9ce6c25acc914dde696761838736cd300ad6f72228fd9088385c9d8a63e62889",
-    "desktop-sdk-version.mjs": "c8ad067b76189fc8e965ab0b3b6473fab6241d16842a61992e5b574f2510fdf0",
-    "dialogue-bridge.mjs": "096d2d3a07979c5abdc3f1dfc950a60c2c831201cd5c028edc3e7b7669b1ec24",
+    "desktop-sdk.mjs": "7debe2857004ff1699104b9a5666bf26b3f277884541029ebe7ff3fc45659aa4",
+    "desktop-sdk-catalog.mjs": "8ddfd5503b521157a134d6c353c61030509f6ad9e408f7a665d08ff9e720fd95",
+    "desktop-sdk-version.mjs": "dc0ed543f08d342cc13230b20e4560c5e338a32ece2ab6633e34e27bffa6a5b3",
+    "dialogue-bridge.mjs": "cec06ebd1c691b6a218360f5027731fc7fc98bbb3db22ccaf9a079a2b80b3053",
     "profiles/phainon-sdk/cordis.patch.yml": "1bb983d51dc6c26323b048fc34400150756202c3cbd99a1b9e5ac72c24882dab",
     "plugins/phainon-sdk-control/index.mjs": "f991c4dccc2cf49de3edf39586f471585738e59fa06bcb1e37d6d26e53f73481",
-    "plugins/phainon-sdk-control/tool-replay.mjs": "9ffdccb211066f51b4d97683227a3a78a04b890609826758f8a2eca29f9f6df3"
+    "plugins/phainon-sdk-control/tool-replay.mjs": "89a3216edfe1849ad980d0b9f188e2cd2a58e965127202226f2a23943b304ba6"
   },
   "serverInfo": {
     "name": "deepseek-harness-sdk-runtime",

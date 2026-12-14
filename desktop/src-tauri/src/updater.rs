@@ -134,34 +134,42 @@ pub(crate) async fn update_download(window: WebviewWindow, state: State<'_, Desk
     state.paused.store(false, Ordering::Release);
     let path = download(&state.cache, &pending.update, &progress, &state.paused).await?;
     if state.paused.load(Ordering::Acquire) { return Ok(false); }
+    verify_package(pending, path).await?;
+    Ok(true)
+}
+
+async fn verify_package(pending: &mut PendingUpdate, path: PathBuf) -> Result<MappedPackage, RpcError> {
+    pending.ready = false;
     let update = pending.update.clone();
     let package = path.clone();
-    let verified = tauri::async_runtime::spawn_blocking(move || {
+    let result = tauri::async_runtime::spawn_blocking(move || {
         let bytes = map_package(&package)?;
-        update.verify(&bytes.bytes).map_err(|err| upstream_error("UPDATE_SIGNATURE", err))
+        update.verify(&bytes.bytes).map_err(|err| upstream_error("UPDATE_SIGNATURE", err))?;
+        Ok::<_, RpcError>(bytes)
     }).await.map_err(|err| error("UPDATE_VERIFY", err))?;
-    if let Err(err) = verified {
-        remove_if_present(&path).await.map_err(|err| error("UPDATE_CACHE", err))?;
-        return Err(err);
+    match result {
+        Ok(bytes) => {
+            pending.ready = true;
+            Ok(bytes)
+        }
+        Err(mut failure) => {
+            if let Err(err) = remove_if_present(&path).await {
+                failure.message.push_str(&format!("。清理失败：{err}"));
+            }
+            Err(failure)
+        }
     }
-    pending.ready = true;
-    Ok(true)
 }
 
 #[tauri::command]
 pub(crate) async fn update_install(app: AppHandle, window: WebviewWindow, state: State<'_, DesktopUpdater>, drafts: HashMap<String, String>) -> Result<(), RpcError> {
     check_window(&window)?;
-    let pending = state.pending.try_lock().map_err(|_| error("UPDATE_BUSY", "已有更新操作正在进行。"))?;
-    let pending = pending.as_ref().filter(|pending| pending.ready)
+    let mut pending = state.pending.try_lock().map_err(|_| error("UPDATE_BUSY", "已有更新操作正在进行。"))?;
+    let pending = pending.as_mut().filter(|pending| pending.ready)
         .ok_or_else(|| error("UPDATE_MISSING", "安装前请下载并校验更新。"))?;
     let path = state.cache.join("installer.part");
-    let update = pending.update.clone();
-    let bytes = tauri::async_runtime::spawn_blocking(move || {
-        let bytes = map_package(&path)?;
-        update.verify(&bytes.bytes).map_err(|err| upstream_error("UPDATE_SIGNATURE", err))?;
-        disk_space(&std::env::temp_dir(), bytes.bytes.len() as u64)?;
-        Ok::<_, RpcError>(bytes)
-    }).await.map_err(|err| error("UPDATE_VERIFY", err))??;
+    let bytes = verify_package(pending, path).await?;
+    disk_space(&std::env::temp_dir(), bytes.bytes.len() as u64)?;
     let bridge = app.state::<Recovery>().begin_install()?;
     if let Err(err) = bridge.request("app.update.prepare", Value::Null).await {
         if err.code.as_str() == Some("SIDECAR_TIMEOUT") {
