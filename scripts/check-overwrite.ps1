@@ -94,7 +94,7 @@ function Test-InstalledWindow([string]$Path) {
 }
 
 $saved = $null
-foreach ($version in '0.1.3','0.1.4') {
+foreach ($version in '0.1.4','0.1.5') {
     $name = "Phainon_${version}_x64-setup.exe"
     $release = Invoke-RestMethod "https://api.github.com/repos/Jonah-Wu23/Phainon-agent/releases/tags/v$version"
     $asset = $release.assets | Where-Object name -eq $name
