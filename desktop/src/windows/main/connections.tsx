@@ -22,6 +22,7 @@ const NONPUBLIC_ROUTES = new Set(['claude-subscription', 'aws-quick', 'workbuddy
 const SUBSCRIPTION_ROUTES = new Set(['codex-chatgpt', 'kimi-code', 'minimax-code', 'glm-coding-plan',
   'step-code', 'command-code', 'cline-pass', 'opendesign', 'qianwen-token-plan']);
 function routeRisk(provider: string) {
+  if (provider === 'relayone') return 'MOSBRIDGE · 第三方中转线路，使用前请核对数据处理条款';
   if (provider === 'catalog-error') return '可配置线路目录读取失败 · 实际可用线路可能少于公开目录';
   if (provider === 'antigravity-acp') return 'Google 官方 ACP · 需本机 agy 登录 · 保留原生权限与拒审边界';
   if (provider === 'ollama') return 'Ollama Cloud 线路；不等同于本机 Ollama，密钥要求以线路为准';
@@ -62,6 +63,10 @@ function versionList(version: Record<string, string>) {
     .join(' · ');
 }
 
+function selectable(route: DshModelRoute) {
+  return route.registered && route.status === 'ok' && !!route.model;
+}
+
 export function ConnectionSettingsPanel({ onSaved, footer }: { onSaved: () => void; footer: HTMLDivElement | null }) {
   const formId = useId();
   const [saved, setSaved] = useState<ConnectionSettings>();
@@ -69,6 +74,8 @@ export function ConnectionSettingsPanel({ onSaved, footer }: { onSaved: () => vo
   const [keys, setKeys] = useState<Keys>({});
   const [models, setModels] = useState<Models>({});
   const [directory, setDirectory] = useState<DshModelRoute[]>();
+  const [query, setQuery] = useState('');
+  const [onlyListed, setOnlyListed] = useState(false);
   const [probe, setProbe] = useRuntimeHealth(!!draft, draft?.dsh_exe);
   const [pending, setPending] = useState('');
   const busy = !!pending;
@@ -105,7 +112,14 @@ export function ConnectionSettingsPanel({ onSaved, footer }: { onSaved: () => vo
     if (old?.channel === channel) setDraft({ ...settings, [target]: old });
     else setDraft({ ...settings, [target]: { channel, provider: '', model: '', base_url: '', api_key_set: false, reasoning_effort: null } });
   }
-  function setDshPath(path: string) { setDraft({ ...settings, dsh_exe: path }); setProbe(undefined); setDirectory(undefined); }
+  function setDshPath(path: string) {
+    setDraft({ ...settings, dsh_exe: path });
+    setProbe(undefined);
+    setDirectory(undefined);
+    setQuery('');
+    setOnlyListed(false);
+    setNotice(undefined);
+  }
   function profile(target: ConnectionTarget): ProfilePatch {
     const { api_key_set: _storedKey, ...fields } = settings[target];
     return keys[target] === undefined ? fields : { ...fields, api_key: keys[target] };
@@ -121,10 +135,12 @@ export function ConnectionSettingsPanel({ onSaved, footer }: { onSaved: () => vo
   }
   function getModels(target: ConnectionTarget) {
     return perform('正在读取' + TARGETS[target] + '的模型…', async () => {
+      const subscription = settings[target].channel === 'dsh_subscription';
+      if (subscription) setDirectory(undefined);
       const rows = await request('settings.connections.models', { target, dsh_exe: settings.dsh_exe, profile: profile(target) });
-      setModels(previous => ({ ...previous, [target]: rows }));
-      const count = rows.filter(row => row.model).length;
-      setNotice({ text: TARGETS[target] + '：读取到 ' + rows.length + ' 条线路记录、' + count + ' 个模型。' });
+      if (subscription) setDirectory(rows);
+      else setModels(previous => ({ ...previous, [target]: rows }));
+      setNotice({ text: `已读取 ${rows.filter(selectable).length} 个模型。请检测所选线路的连通性。` });
     });
   }
   function test(target: ConnectionTarget, tools = false) {
@@ -153,7 +169,7 @@ export function ConnectionSettingsPanel({ onSaved, footer }: { onSaved: () => vo
   function binding(target: ConnectionTarget) {
     const row = settings[target];
     const standard = row.channel === 'standard_api';
-    const list = models[target]?.filter(item => item.model);
+    const list = (standard ? models[target] : directory)?.filter(selectable);
     return <fieldset key={target} disabled={busy}>
       <legend>{TARGETS[target]}</legend>
       {standard ? <>
@@ -192,8 +208,15 @@ export function ConnectionSettingsPanel({ onSaved, footer }: { onSaved: () => vo
     </fieldset>;
   }
   const grouped = new Map<string, DshModelRoute[]>();
-  for (const route of directory ?? []) grouped.set(route.provider, [...(grouped.get(route.provider) ?? []), route]);
-  const modelCount = (directory ?? []).filter(route => route.model).length;
+  const term = query.trim().toLowerCase();
+  const visible = (directory ?? []).filter(route => (!onlyListed || selectable(route)) &&
+    [route.provider, route.display_name, route.model, route.name].some(value => value?.toLowerCase().includes(term)));
+  for (const route of visible) {
+    const group = grouped.get(route.provider);
+    if (group) group.push(route);
+    else grouped.set(route.provider, [route]);
+  }
+  const modelCount = visible.filter(selectable).length;
   return <><form id={formId} className="connection-settings preferences-connections" aria-label="双通道设置" onSubmit={event => {
     event.preventDefault();
     if (!busy && dirty) void perform('正在保存连接设置…', saveSettings);
@@ -260,17 +283,33 @@ export function ConnectionSettingsPanel({ onSaved, footer }: { onSaved: () => vo
         <header><h3 id="connection-subscription-title">{CHANNELS.dsh_subscription}</h3><p>线路与模型由本机 DSH 提供，使用前请核对服务条款和授权范围。</p></header>
         {independent.filter(t => settings[t].channel === 'dsh_subscription').map(binding)}
         <div className="preferences-actions preferences-connection-actions">
-          <button type="button" className="button connection-link" onClick={() => void perform('正在读取本机订阅线路…', async () => {
-            setDirectory(await request('settings.connections.models', { channel: 'dsh_subscription', dsh_exe: settings.dsh_exe }));
+          <button type="button" disabled={busy} className="button connection-link" onClick={() => void perform('正在读取本机订阅线路…', async () => {
+            setDirectory(undefined);
+            const rows = await request('settings.connections.models', { channel: 'dsh_subscription', dsh_exe: settings.dsh_exe });
+            setDirectory(rows);
+            setNotice({ text: `已读取 ${rows.filter(selectable).length} 个已注册模型。请检测所选线路的连通性。` });
           })}><RefreshCw size={13} />读取本机线路</button>
         </div>
-        {directory ? <details open><summary>{grouped.size} 条线路 · {modelCount} 个模型</summary><ul className="preferences-failures">
+        {directory ? <details open><summary>{grouped.size} 条线路 · {modelCount} 个已注册模型</summary>
+          <label>搜索线路或模型<input type="search" value={query} onChange={event => setQuery(event.target.value)}
+            onKeyDown={event => { if (event.key === 'Enter' && !event.nativeEvent.isComposing) event.preventDefault(); }} /></label>
+          <label className="settings-check"><input type="checkbox" checked={onlyListed}
+            onChange={event => setOnlyListed(event.target.checked)} />仅显示已注册且有模型的线路</label>
+          {!visible.length && <p role="status">{directory.length ? '没有匹配的线路，请调整筛选条件。' : '本机目录为空。'}</p>}
+          <ul className="preferences-failures">
           {[...grouped].map(([provider, list]) => <li key={provider}><strong>{provider === 'catalog-error' ? '可配置线路目录' : provider}</strong><small>{routeRisk(provider)}</small>
             {list.map(route => <small key={route.provider + ':' + route.model}>
               {(route.model || '（无模型）') + ' · ' + (SOURCE_LABELS[route.source ?? ''] ?? route.source ?? '来源未知')
                 + ' · ' + (STATUS_LABELS[route.status ?? ''] ?? route.status ?? '状态未知')
                 + ' · 工具能力' + (route.tools === 'supported' ? '已声明支持' : route.tools === 'unsupported' ? '明确不支持' : '未知')
                 + ' · 账号状态未知' + (route.error ? ' · ' + route.error : '')}
+              {selectable(route) && independent.filter(target => settings[target].channel === 'dsh_subscription').map(target =>
+                <button key={target} type="button" className="button quiet" disabled={busy}
+                  aria-label={`将 ${provider} / ${route.model} 用于${TARGETS[target]}`}
+                  onClick={() => {
+                    changeProfile(target, { provider, model: route.model });
+                    setNotice({ text: `已为${TARGETS[target]}选择 ${provider} / ${route.model}，保存后生效。` });
+                  }}>用于{TARGETS[target]}</button>)}
             </small>)}
           </li>)}
         </ul></details> : null}

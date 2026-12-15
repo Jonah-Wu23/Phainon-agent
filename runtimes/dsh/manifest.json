@@ -4,21 +4,21 @@
   "source_profile": "desktop",
   "phase0_spike_verified": true,
   "packages": {
-    "@deepseek-ai/dsh": "0.2.2-rc.5",
-    "@deepseek-ai/dsh-base": "0.2.2-rc.5",
-    "@deepseek-ai/dsh-sdk-app": "0.2.2-rc.5",
-    "@deepseek-ai/dsh-sdk-jsonrpc-server": "0.2.2-rc.5",
-    "@deepseek-ai/dsh-sdk-protocol": "0.2.2-rc.5",
-    "@deepseek-ai/dsh-experimental-auto-review": "0.2.2-rc.5"
+    "@deepseek-ai/dsh": "0.3.0-rc.1",
+    "@deepseek-ai/dsh-base": "0.3.0-rc.1",
+    "@deepseek-ai/dsh-sdk-app": "0.3.0-rc.1",
+    "@deepseek-ai/dsh-sdk-jsonrpc-server": "0.3.0-rc.1",
+    "@deepseek-ai/dsh-sdk-protocol": "0.3.0-rc.1",
+    "@deepseek-ai/dsh-experimental-auto-review": "0.3.0-rc.1"
   },
   "runtimes": [
-    { "baseline": "0.2.2-rc.5", "node": ">=24.9.0" },
-    { "baseline": "0.3.0-rc.1", "node": "^24.22.3 || >=26.13.1" }
+    { "baseline": "0.3.0-rc.1", "node": "^24.22.3 || >=26.13.1" },
+    { "baseline": "0.3.0-rc.2", "node": "^24.22.3 || >=26.13.1" }
   ],
   "pluginCatalog": {
     "package": "@eddyskywalker/dsh-chatgpt-subscription",
-    "previousVersion": "1.34.1",
-    "version": "1.36.1",
+    "previousVersion": "1.36.1",
+    "version": "1.38.1",
     "source": "subscription-plugin-public-readme",
     "providers": [
       "codex-chatgpt", "claude-subscription", "claude-api", "chatgpt-api", "kimi-code",

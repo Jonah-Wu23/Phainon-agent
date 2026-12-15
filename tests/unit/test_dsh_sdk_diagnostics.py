@@ -22,18 +22,19 @@ def _lf_sha256(path: Path) -> str:
     return hashlib.sha256(path.read_text(encoding='utf-8').replace('\r\n', '\n').encode()).hexdigest()
 
 
-def test_manifest_declares_rc5_range_plugin_catalog_and_bundle_hashes():
+def test_manifest_declares_runtime_window_plugin_catalog_and_bundle_hashes():
     manifest = json.loads((_DSH / 'manifest.json').read_text(encoding='utf-8'))
     assert set(manifest['packages']) == {
         '@deepseek-ai/dsh', '@deepseek-ai/dsh-base', '@deepseek-ai/dsh-sdk-app',
         '@deepseek-ai/dsh-sdk-jsonrpc-server', '@deepseek-ai/dsh-sdk-protocol',
         '@deepseek-ai/dsh-experimental-auto-review',
     }
-    assert set(manifest['packages'].values()) == {'0.2.2-rc.5'}
-    assert [r['baseline'] for r in manifest['runtimes']] == ['0.2.2-rc.5', '0.3.0-rc.1']
+    lower, upper = manifest['runtimes']
+    assert set(manifest['packages'].values()) == {lower['baseline']}
+    assert (lower['baseline'], upper['baseline']) == ('0.3.0-rc.1', '0.3.0-rc.2')
     catalog = manifest['pluginCatalog']
     assert catalog['package'] == '@eddyskywalker/dsh-chatgpt-subscription'
-    assert (catalog['previousVersion'], catalog['version']) == ('1.34.1', '1.36.1')
+    assert (catalog['previousVersion'], catalog['version']) == ('1.36.1', '1.38.1')
     assert 'codearts' in catalog['providers']
     assert len(catalog['providers']) == len(set(catalog['providers'])) == 30
     assert manifest['serverInfo'] == {'name': 'deepseek-harness-sdk-runtime', 'version': '0.0.1'}
