@@ -7,7 +7,7 @@
 <p align="center">给白厄写封信，和他一起完成事情。</p>
 
 <p align="center">
-  <a href="https://github.com/Jonah-Wu23/Phainon-agent/releases/tag/v0.1.6"><img src="https://img.shields.io/badge/version-v0.1.6-E8B25C" alt="Version 0.1.6" /></a>
+  <a href="https://github.com/Jonah-Wu23/Phainon-agent/releases/tag/v0.1.7"><img src="https://img.shields.io/badge/version-v0.1.7-E8B25C" alt="Version 0.1.7" /></a>
   <img src="https://img.shields.io/badge/platform-Windows%20x64%20%7C%20Android-2F5D50" alt="Windows x64 | Android" />
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-5B6C8F" alt="Apache License 2.0" /></a>
   <a href="https://jonah-wu23.github.io/Phainon-agent/"><img src="https://img.shields.io/badge/site-jonah--wu23.github.io-E8B25C" alt="Product site" /></a>
@@ -15,8 +15,8 @@
 
 <p align="center">
   <a href="https://jonah-wu23.github.io/Phainon-agent/">项目介绍网站</a> ·
-  <a href="https://github.com/Jonah-Wu23/Phainon-agent/releases/download/v0.1.6/Phainon_0.1.6_x64-setup.exe">Windows 0.1.6</a> ·
-  <a href="https://github.com/Jonah-Wu23/Phainon-agent/releases/download/v0.1.6/Phainon_0.1.2_android.apk">Android 0.1.2</a> ·
+  <a href="https://github.com/Jonah-Wu23/Phainon-agent/releases/download/v0.1.7/Phainon_0.1.7_x64-setup.exe">Windows 0.1.7</a> ·
+  <a href="https://github.com/Jonah-Wu23/Phainon-agent/releases/download/v0.1.7/Phainon_0.1.2_android.apk">Android 0.1.2</a> ·
   <a href="CHANGELOG.md">变更记录</a> ·
   <a href="docs/README.md">文档总索引</a>
 </p>
@@ -33,16 +33,16 @@
 
 ## 安装与首次运行
 
-Windows 桌面版 **0.1.6** 支持在「设置 → 连接」中搜索本机模型，筛选已注册且有模型的线路。编程执行和订阅对话需要 DeepSeek Harness 0.3.0-rc.1 或 0.3.0-rc.2。若仍在使用 0.2 系列，请先更新 DSH。订阅插件支持 1.36.1 至 1.38.1 的正式版。详见[运行时说明](runtimes/dsh/README.md)和[变更记录](CHANGELOG.md)。
+Windows 桌面版 **0.1.7** 支持在「设置 → 连接」核对当前选择的对话与执行模型，按模型声明的图片输入能力筛选。编程执行和订阅对话需要 DeepSeek Harness 0.3.0-rc.1 或 0.3.0-rc.2。第三方订阅插件支持 1.38.1 至 1.41.1 正式版。使用更早版本时请先更新相应组件。详见[运行时说明](runtimes/dsh/README.md)和[变更记录](CHANGELOG.md)。
 
-使用 0.1.4 或 0.1.5 时，打开「设置 → 软件更新」即可升级，下载支持暂停和续传。安装前请先完成当前任务和审批。使用 0.1.3 时，请下载下方 Windows 安装包手动升级。Android 远程端沿用 0.1.2，已安装的用户无需重装。
+使用 0.1.4 至 0.1.6 时，打开「设置 → 软件更新」即可升级，下载支持暂停和续传。安装前请先完成当前任务和审批。使用 0.1.3 时，请下载下方 Windows 安装包手动升级。Android 远程端沿用 0.1.2，已安装的用户无需重装。
 
 | 平台               | 安装包                                                       | 大小      | SHA-256                                                      |
 | :----------------- | :----------------------------------------------------------- | :-------- | :----------------------------------------------------------- |
-| Windows 10/11 x64  | [`Phainon_0.1.6_x64-setup.exe`](https://github.com/Jonah-Wu23/Phainon-agent/releases/download/v0.1.6/Phainon_0.1.6_x64-setup.exe) | 270.89 MB | `7f551b9f0a64f4d5fbf8b89174db843cc574271254087ef828f0d8ed91bf20ac` |
-| Android 8.0 及以上 | [`Phainon_0.1.2_android.apk`](https://github.com/Jonah-Wu23/Phainon-agent/releases/download/v0.1.6/Phainon_0.1.2_android.apk) | 1.94 MB   | `15805197051d225a87f860ce80aaf2ab0bcdde4af9f7a338783669338ffe886a` |
+| Windows 10/11 x64  | [`Phainon_0.1.7_x64-setup.exe`](https://github.com/Jonah-Wu23/Phainon-agent/releases/download/v0.1.7/Phainon_0.1.7_x64-setup.exe) | 270.90 MB | `8755a4c64ee98163787fb26fb94087a592aa5b34ae7b5e9e46609c1e62af9b7a` |
+| Android 8.0 及以上 | [`Phainon_0.1.2_android.apk`](https://github.com/Jonah-Wu23/Phainon-agent/releases/download/v0.1.7/Phainon_0.1.2_android.apk) | 1.94 MB   | `15805197051d225a87f860ce80aaf2ab0bcdde4af9f7a338783669338ffe886a` |
 
-Windows 端双击 `Phainon_0.1.6_x64-setup.exe` 安装后即可启动 Phainon。安装包自带 Python Sidecar、双时间线官图和情绪头像、白厄与卡厄斯兰那的 3D 模型与动作、白厄参考语音，以及麦田小屋、奇美拉和手机页面，运行时无需安装 Python、Node.js 或 Rust。桌面应用会验证更新包签名。安装包没有商业代码签名证书，手动安装时可用上表的 SHA-256 核对文件。
+Windows 端双击 `Phainon_0.1.7_x64-setup.exe` 安装后即可启动 Phainon。安装包自带 Python Sidecar、双时间线官图和情绪头像、白厄与卡厄斯兰那的 3D 模型与动作、白厄参考语音，以及麦田小屋、奇美拉和手机页面，运行时无需安装 Python、Node.js 或 Rust。桌面应用会验证更新包签名。安装包没有商业代码签名证书，手动安装时可用上表的 SHA-256 核对文件。
 
 首次启动后，点击信纸上的「准备第一封信」可打开本地项目目录并进入连接设置，也可按需调整图库、3D 模型和声音，或用自选图库覆盖内置官图。角色对话支持服务商的标准 API 与本地模型；编程执行复用本机已安装的兼容桌面版 DeepSeek Harness，也可在设置里的「连接」页为它配置标准 API。第三方订阅适配依赖用户自行安装并配置的兼容插件，独立于服务商官方 API，兼容版本见 [DSH 清单](runtimes/dsh/manifest.json)。
 
