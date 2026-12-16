@@ -110,6 +110,10 @@
 .connection-channel, .connection-shared-model { display: grid; gap: 10px; min-width: 0; }
 .connection-channel > header { display: grid; align-content: start; gap: 4px; padding: 5px 0 3px; }
 .connection-channel > header p { min-height: 2.8em; }
+.connection-route { padding: 8px 0; border-bottom: 1px solid var(--line); }
+.connection-route strong { color: var(--ink); }
+.connection-bound { display: inline-block; margin-inline-start: 8px; color: var(--link); }
+.connection-route .button { margin: 4px 4px 0 0; }
 .preferences-sheet .button.connection-link { color: var(--link); background: transparent; }
 .preferences-sheet .button.connection-link:not(:disabled):hover { text-decoration: underline; }
 .connection-shared-model > .button { justify-self: start; }

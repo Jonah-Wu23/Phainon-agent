@@ -67,6 +67,20 @@ function selectable(route: DshModelRoute) {
   return route.registered && route.status === 'ok' && !!route.model;
 }
 
+function matchesBinding(route: DshModelRoute, profile: ConnectionProfile) {
+  return profile.channel === 'dsh_subscription' && profile.provider === route.provider &&
+    !!profile.model && profile.model === route.model;
+}
+
+function bindingStatus(rows: DshModelRoute[], profile: ConnectionProfile) {
+  const provider = rows.filter(route => route.provider === profile.provider);
+  const match = provider.find(route => matchesBinding(route, profile) && selectable(route));
+  if (match) return '本机目录已列出此模型，连接仍需检测。';
+  const issue = provider.find(route => route.status && route.status !== 'ok')?.status;
+  if (issue) return `此线路${STATUS_LABELS[issue] ?? issue}。请在 DSH 中检查后重新读取。`;
+  return provider.length ? '此线路未列出所选模型，请核对模型名称或重新选择。' : '本机目录未列出此线路，请检查 DSH 配置。';
+}
+
 export function ConnectionSettingsPanel({ onSaved, footer }: { onSaved: () => void; footer: HTMLDivElement | null }) {
   const formId = useId();
   const [saved, setSaved] = useState<ConnectionSettings>();
@@ -76,6 +90,8 @@ export function ConnectionSettingsPanel({ onSaved, footer }: { onSaved: () => vo
   const [directory, setDirectory] = useState<DshModelRoute[]>();
   const [query, setQuery] = useState('');
   const [onlyListed, setOnlyListed] = useState(false);
+  const [imagesOnly, setImagesOnly] = useState(false);
+  const [boundOnly, setBoundOnly] = useState(false);
   const [probe, setProbe] = useRuntimeHealth(!!draft, draft?.dsh_exe);
   const [pending, setPending] = useState('');
   const busy = !!pending;
@@ -101,11 +117,20 @@ export function ConnectionSettingsPanel({ onSaved, footer }: { onSaved: () => vo
   </section>;
   const settings = draft;
   const independent = settings.share_dialogue ? ['dialogue'] as const : targets;
+  const subscriptions = independent.filter(target => settings[target].channel === 'dsh_subscription');
+  const boundTargets = (route: DshModelRoute) => subscriptions.filter(target => matchesBinding(route, settings[target]));
+  function clearFilters() {
+    setQuery('');
+    setOnlyListed(false);
+    setImagesOnly(false);
+    setBoundOnly(false);
+  }
   const shareChanged = settings.share_dialogue !== saved?.share_dialogue;
   function changeProfile(target: ConnectionTarget, patch: Partial<ConnectionProfile>) {
     setDraft({ ...settings, [target]: { ...settings[target], ...patch } });
   }
   function changeChannel(target: ConnectionTarget, channel: ConnectionChannel) {
+    setBoundOnly(false);
     setKeys(previous => { const next = { ...previous }; delete next[target]; return next; });
     setModels(previous => { const next = { ...previous }; delete next[target]; return next; });
     const old = saved?.[target];
@@ -116,8 +141,7 @@ export function ConnectionSettingsPanel({ onSaved, footer }: { onSaved: () => vo
     setDraft({ ...settings, dsh_exe: path });
     setProbe(undefined);
     setDirectory(undefined);
-    setQuery('');
-    setOnlyListed(false);
+    clearFilters();
     setNotice(undefined);
   }
   function profile(target: ConnectionTarget): ProfilePatch {
@@ -192,6 +216,8 @@ export function ConnectionSettingsPanel({ onSaved, footer }: { onSaved: () => vo
         })}>{keys[target] === '' ? '取消清除密钥' : '清除已保存密钥'}</button> : null}
       </> : <label>订阅线路<input value={row.provider} onChange={event => changeProfile(target, { provider: event.target.value })} /></label>}
       <label>模型<input value={row.model} onChange={event => changeProfile(target, { model: event.target.value })} /></label>
+      {!standard && directory && row.provider && row.model &&
+        <small role="status">{bindingStatus(directory, row)}</small>}
       {list?.length ? <label>选择已读取的模型<select value="" onChange={event => {
         const option = list[Number(event.target.value)];
         if (option) changeProfile(target, { provider: option.provider, model: option.model });
@@ -210,6 +236,8 @@ export function ConnectionSettingsPanel({ onSaved, footer }: { onSaved: () => vo
   const grouped = new Map<string, DshModelRoute[]>();
   const term = query.trim().toLowerCase();
   const visible = (directory ?? []).filter(route => (!onlyListed || selectable(route)) &&
+    (!imagesOnly || route.input_modalities?.includes('image')) &&
+    (!boundOnly || boundTargets(route).length > 0) &&
     [route.provider, route.display_name, route.model, route.name].some(value => value?.toLowerCase().includes(term)));
   for (const route of visible) {
     const group = grouped.get(route.provider);
@@ -223,7 +251,10 @@ export function ConnectionSettingsPanel({ onSaved, footer }: { onSaved: () => vo
   }}>
     <fieldset disabled={busy}>
       <legend>模型绑定</legend>
-      <label className="settings-check"><input type="checkbox" checked={settings.share_dialogue} onChange={event => setDraft({ ...settings, share_dialogue: event.target.checked })} />编程执行共用角色对话模型</label>
+      <label className="settings-check"><input type="checkbox" checked={settings.share_dialogue} onChange={event => {
+        setBoundOnly(false);
+        setDraft({ ...settings, share_dialogue: event.target.checked });
+      }} />编程执行共用角色对话模型</label>
       <div className="preferences-connections-grid">{independent.map(target => <label key={target}>{TARGETS[target]}<select value={settings[target].channel} onChange={event => changeChannel(target, event.target.value as ConnectionChannel)}>
         {Object.entries(CHANNELS).map(([id, name]) => <option key={id} value={id}>{name}</option>)}
       </select></label>)}{settings.share_dialogue ? <div className="connection-shared-model"><p>共用模型后，编程仍由古代机械执行。</p>
@@ -281,7 +312,7 @@ export function ConnectionSettingsPanel({ onSaved, footer }: { onSaved: () => vo
       </section>
       <section className="connection-channel" aria-labelledby="connection-subscription-title">
         <header><h3 id="connection-subscription-title">{CHANNELS.dsh_subscription}</h3><p>线路与模型由本机 DSH 提供，使用前请核对服务条款和授权范围。</p></header>
-        {independent.filter(t => settings[t].channel === 'dsh_subscription').map(binding)}
+        {subscriptions.map(binding)}
         <div className="preferences-actions preferences-connection-actions">
           <button type="button" disabled={busy} className="button connection-link" onClick={() => void perform('正在读取本机订阅线路…', async () => {
             setDirectory(undefined);
@@ -295,16 +326,29 @@ export function ConnectionSettingsPanel({ onSaved, footer }: { onSaved: () => vo
             onKeyDown={event => { if (event.key === 'Enter' && !event.nativeEvent.isComposing) event.preventDefault(); }} /></label>
           <label className="settings-check"><input type="checkbox" checked={onlyListed}
             onChange={event => setOnlyListed(event.target.checked)} />仅显示已注册且有模型的线路</label>
+          <label className="settings-check"><input type="checkbox" checked={imagesOnly}
+            onChange={event => setImagesOnly(event.target.checked)} />仅显示声明支持图片输入的模型</label>
+          {!!subscriptions.length && <label className="settings-check"><input type="checkbox" checked={boundOnly}
+            onChange={event => setBoundOnly(event.target.checked)} />只看当前选择</label>}
+          {(query || onlyListed || imagesOnly || boundOnly) &&
+            <button type="button" className="button connection-link" onClick={clearFilters}>清除筛选</button>}
           {!visible.length && <p role="status">{directory.length ? '没有匹配的线路，请调整筛选条件。' : '本机目录为空。'}</p>}
           <ul className="preferences-failures">
           {[...grouped].map(([provider, list]) => <li key={provider}><strong>{provider === 'catalog-error' ? '可配置线路目录' : provider}</strong><small>{routeRisk(provider)}</small>
-            {list.map(route => <small key={route.provider + ':' + route.model}>
-              {(route.model || '（无模型）') + ' · ' + (SOURCE_LABELS[route.source ?? ''] ?? route.source ?? '来源未知')
+            {list.map(route => <small className="connection-route" key={route.provider + ':' + route.model}>
+              <strong>{route.model || '（无模型）'}</strong>
+              {boundTargets(route).map(target => <b className="connection-bound" key={target}>
+                {settings.share_dialogue ? '对话与执行共用' : TARGETS[target] + '已选'}
+              </b>)}
+              {route.input_modalities?.includes('image') && <span> · 模型声明支持图片输入</span>}
+              <br />
+              {(SOURCE_LABELS[route.source ?? ''] ?? route.source ?? '来源未知')
                 + ' · ' + (STATUS_LABELS[route.status ?? ''] ?? route.status ?? '状态未知')
                 + ' · 工具能力' + (route.tools === 'supported' ? '已声明支持' : route.tools === 'unsupported' ? '明确不支持' : '未知')
                 + ' · 账号状态未知' + (route.error ? ' · ' + route.error : '')}
-              {selectable(route) && independent.filter(target => settings[target].channel === 'dsh_subscription').map(target =>
+              {selectable(route) && subscriptions.map(target =>
                 <button key={target} type="button" className="button quiet" disabled={busy}
+                  aria-pressed={matchesBinding(route, settings[target])}
                   aria-label={`将 ${provider} / ${route.model} 用于${TARGETS[target]}`}
                   onClick={() => {
                     changeProfile(target, { provider, model: route.model });
