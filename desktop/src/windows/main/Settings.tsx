@@ -299,7 +299,7 @@ function StagePage({ desktop, partnerLocation }: { desktop: DesktopState; partne
       <dl className="preferences-data"><dt>桌面窗口</dt><dd>{PARTNER_LOCATION[partnerLocation]}</dd></dl>
       <label className="preferences-check"><input type="checkbox" checked={settings?.partner_active_during_work ?? false}
         onChange={event => void save({ partner_active_during_work: event.target.checked })} />工作时也让桌面上的他动起来</label>
-      <p>画架切到麦田小屋时，伙伴窗默认停帧。开启后以每秒 20 帧运行；省电模式仍会暂停伙伴窗。</p>
+      <p>画架切到像素工坊时，伙伴窗默认停帧。开启后以每秒 20 帧运行；省电模式仍会暂停伙伴窗。</p>
     </fieldset>
     {status}
   </>;

@@ -348,7 +348,12 @@ export function App() {
       <div className="easel-paper-base" aria-hidden="true" />
       <div className="easel-paper-front" aria-hidden="true" />
       <header className="letter-topbar">
-        <div className="letter-identity"><button className="letter-name" disabled={!roles.length} title="角色收藏册" onClick={() => showAlbum(true)}>{characterName}</button>
+        <div className="letter-identity"><button className="letter-name" disabled={!isConnected} title="角色收藏册" onClick={() => {
+          void request('library.characters.list', {}).then(items => {
+            setRoles(items);
+            showAlbum(true);
+          }, cause => setError(errorText(cause)));
+        }}>{characterName}</button>
           {(activeEra || adjustable) && <button className="letter-name" aria-expanded={sideMenu === 'timeline'}
             onClick={() => toggleMenu('timeline')}>{activeEra ?? stage?.assets?.pack.theme.tokens.stage?.[paperDark ? 'dark' : 'light'].label}<ChevronDown size={13} /></button>}
           {sideMenu === 'timeline' && adjustable && <div className="letter-menu timeline-menu">
