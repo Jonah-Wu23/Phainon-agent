@@ -1,8 +1,9 @@
 import * as THREE from 'three';
 
 import { applyStellarSurface } from './hsr-shading';
+import { paintPortrait, type Portrait } from './portrait';
 
-export function createAppearance(mesh: THREE.SkinnedMesh, timeline: string = 'pre34') {
+export function createAppearance(mesh: THREE.SkinnedMesh, timeline: string, themeId?: string, eco = false, portrait?: Portrait) {
   const original = mesh.material;
   const ramp = new THREE.DataTexture(new Uint8Array([65, 65, 65, 255, 150, 150, 150, 255, 244, 244, 244, 255]), 3, 1, THREE.RGBAFormat);
   ramp.minFilter = THREE.NearestFilter;
@@ -38,6 +39,7 @@ export function createAppearance(mesh: THREE.SkinnedMesh, timeline: string = 'pr
     }
     // MMD 加载器用 emissive 代替原材质的环境色；保留少量底色，避免盖过光影。
     toon.emissiveIntensity *= .25;
+    toon.name = source.name;
     toon.gradientMap ??= ramp;
     toon.userData.outlineParameters ??= {
       thickness: .0022,
@@ -45,11 +47,13 @@ export function createAppearance(mesh: THREE.SkinnedMesh, timeline: string = 'pr
       alpha: Math.min(1, toon.opacity),
       visible: toon.opacity > .01,
     };
-    applyStellarSurface(toon, source.name, timeline);
+    if (!portrait) applyStellarSurface(toon, source.name, timeline, themeId, eco);
     return toon;
   });
+  const detach = portrait && paintPortrait(mesh, materials, portrait, themeId, eco);
   mesh.material = Array.isArray(original) ? materials : materials[0]!;
   return () => {
+    detach?.();
     mesh.material = original;
     for (const material of materials) material.dispose();
     ramp.dispose();
@@ -107,8 +111,10 @@ export class StageLighting {
     scene.add(this.ambient, this.shadow);
   }
 
-  setTimeline(timeline: string, eco = false) {
+  setTimeline(timeline: string, eco = false, themeId?: string) {
     const dawn = timeline === 'v36_khaslana';
+    const court = themeId?.startsWith('floating_chessboard_');
+    const lamplight = court && themeId === 'floating_chessboard_night';
     this.ambient.color.set(dawn ? '#b8c9ec' : '#c5e2ed');
     this.ambient.groundColor.set(dawn ? '#65536f' : '#93835f');
     this.ambient.intensity = dawn ? .72 : .95;
@@ -126,8 +132,15 @@ export class StageLighting {
       this.key.intensity = 2.1;
     }
     this.shadowMaterial.uniforms.uColor!.value.set(this.transparent
-      ? (dawn ? '#edb45d' : '#697f8d') : (dawn ? '#35263c' : '#566175'));
+      ? (dawn ? '#edb45d' : '#697f8d') : (dawn ? '#35263c' : court ? '#334a43' : '#566175'));
     this.shadowMaterial.uniforms.uOpacity!.value = this.transparent ? .24 : (dawn ? .67 : .55);
+    if (court && !eco) {
+      this.ambient.color.set(lamplight ? '#8faeaf' : '#f4efdc');
+      this.ambient.groundColor.set('#56776c');
+      this.key.color.set(lamplight ? '#ffc582' : '#fff2dc');
+      this.key.position.set(center.x - distance, center.y + distance * (lamplight ? .32 : 1.3), center.z + distance);
+      this.fill.intensity = lamplight ? .16 : .35;
+    }
   }
 
   dispose() {

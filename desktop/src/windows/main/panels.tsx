@@ -1,4 +1,5 @@
 import { diffLines } from 'diff';
+import { useAssistantName } from '../../shared/assistant';
 import { useState } from 'react';
 import { AlertTriangle, BadgeCheck, ChevronRight, Cog, FileCode2, FileText, GitBranch, Terminal, Users, X } from 'lucide-react';
 import type { Approval, ApprovalOutcome, PhainonTimeline, WorkspaceDiagnostic } from '../../shared/protocol';
@@ -202,7 +203,7 @@ export function WorkLetter({ run, conversation, open, retryVerdict, retryDisable
     {run.phase === 'failed' ? <button type="button" className="work-failure-link" onClick={open}>
       <AlertTriangle size={13} aria-hidden="true" /> {run.error} · 查看原始错误
     </button> : null}
-    {run.phase === 'completed' && run.verdict === 'pending' ? <p role="status">白厄正在整理裁决</p> : null}
+    {run.phase === 'completed' && run.verdict === 'pending' ? <p role="status">{conversation.character_name ?? '白厄'}正在整理裁决</p> : null}
     {run.phase === 'completed' && run.verdict === 'failed' ? retryVerdict
       ? <button type="button" className="work-failure-link" disabled={retryDisabled} onClick={retryVerdict}>裁决未完成 · 仅重试裁决</button>
       : <p>裁决未完成</p> : null}
@@ -225,12 +226,13 @@ export function ApprovalReceipt({ record }: { record: ApprovalRecord }) {
 }
 
 export function Workbench({ conversation, run, close }: { conversation: Conversation; run: Run; close?: () => void }) {
+  const assistant = useAssistantName();
   const { tools, recovered, pending } = toolPresentation(conversation, run);
   const children = Object.values(conversation.children).filter(child => child.turnId === run.id);
-  return <aside className="workbench" aria-label="细节纸 · 古代机械工作记录">
+  return <aside className="workbench" aria-label={'细节纸 · ' + assistant + '工作记录'}>
     <div className="workbench-heading">
       <span className="machine-mark"><Cog size={20} strokeWidth={1.5} /></span>
-      <div><h2>细节纸</h2><p>古代机械 · 执行记录与工具结果</p></div>
+      <div><h2>细节纸</h2><p>{assistant} · 执行记录与工具结果</p></div>
       {close ? <button className="icon-button workbench-close" aria-label="关闭工作记录" onClick={close}><X size={17} /></button> : null}
     </div>
     <div className="workbench-scroll">

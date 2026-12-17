@@ -4,6 +4,7 @@ import { OutlineEffect } from 'three/addons/effects/OutlineEffect.js';
 import { ensureAmmoLoaded } from '../model/ammo';
 import { loadModelWithId } from '../model/load';
 import { createAppearance, StageLighting } from './appearance';
+import { loadPortrait } from './portrait';
 import { CameraFraming, relaxArms } from './framing';
 import type { StageHitZone, StageTouch } from './embodiment-types';
 import { ModelHit } from './model-hit';
@@ -148,7 +149,7 @@ function start({ canvas, url, loadId, rig, motionManifestUrl, size, state, trans
     renderer.setRenderTarget(null);
     renderer.clear();
     if (landscape) {
-      profile('landscape', () => landscape!.render(renderer!));
+      profile('landscape', () => landscape!.render(renderer!, now, state.reducedMotion));
       renderer.clearDepth();
     }
     profile('model-render', () => withStance(() => (eco ? renderer! : outline!).render(scene, camera!.camera)));
@@ -244,7 +245,9 @@ function start({ canvas, url, loadId, rig, motionManifestUrl, size, state, trans
     if (!renderer || !camera) return;
     resizePending = false;
     const { width, height, pixelRatio } = size;
-    renderer.setDrawingBufferSize(width, height, pixelRatio);
+    const density = rig?.portrait && !eco && !transparent
+      ? Math.max(pixelRatio, Math.min(1.5, Math.sqrt(1250000 / (width * height)))) : pixelRatio;
+    renderer.setDrawingBufferSize(width, height, density);
     landscape?.resize(canvas.width, canvas.height);
     camera.resize(width, height, now, !ready);
   }
@@ -256,7 +259,7 @@ function start({ canvas, url, loadId, rig, motionManifestUrl, size, state, trans
   }
 
   async function initialize() {
-    renderer = profile('renderer', () => new THREE.WebGLRenderer({ canvas, antialias: true, alpha: transparent || eco }));
+    renderer = profile('renderer', () => new THREE.WebGLRenderer({ canvas, antialias: true, alpha: transparent || eco, stencil: !!rig?.portrait && !eco }));
     if (transparent || eco) renderer.setClearColor(0, 0);
     renderer.autoClear = false;
     renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -268,7 +271,8 @@ function start({ canvas, url, loadId, rig, motionManifestUrl, size, state, trans
     };
     if (!transparent && !eco) {
       landscape = new Landscape();
-      landscape.setTimeline(state.timeline);
+      landscape.setTimeline(state.timeline, state.themeId);
+      if (rig?.portrait?.backdrop) await landscape.loadBackdrop(url, rig.portrait.backdrop, abort.signal);
     }
     const loaded = await loadModelWithId(url, abort.signal, fraction => {
       if (!abort.signal.aborted) reply({ kind: 'progress', fraction });
@@ -288,13 +292,14 @@ function start({ canvas, url, loadId, rig, motionManifestUrl, size, state, trans
       physics = new StagePhysics(loaded.mesh, data);
       settlingPhysics = true;
     }
-    restoreAppearance = profile('appearance', () => createAppearance(loaded.mesh, state.timeline));
+    const portrait = rig?.portrait ? await loadPortrait(url, rig.portrait, loaded.mesh, rig.bone_aliases?.head, abort.signal) : undefined;
+    restoreAppearance = profile('appearance', () => createAppearance(loaded.mesh, state.timeline, state.themeId, eco, portrait));
     display.add(loaded.mesh);
     camera = profile('framing', () => new CameraFraming(loaded.mesh, rig?.bone_aliases));
     performanceRig = new StagePerformance(model, loaded.morphs, camera, rig, abort.signal, fail);
     modelHit = new ModelHit(model, camera.height, rig?.bone_aliases);
     lighting = new StageLighting(scene, camera.box, camera.foot, camera.height, transparent);
-    lighting.setTimeline(state.timeline, eco);
+    lighting.setTimeline(state.timeline, eco, state.themeId);
     outline = new OutlineEffect(renderer, { defaultThickness: .0022, defaultColor: [.16, .17, .23] });
     outline.autoClear = false;
     graphics = prepareGraphics(renderer, scene, camera.camera, loaded.mesh, outline, landscape);
@@ -342,8 +347,8 @@ function start({ canvas, url, loadId, rig, motionManifestUrl, size, state, trans
         const previous = state;
         state = command.state;
         if (state.timeline !== previous.timeline) {
-          landscape?.setTimeline(state.timeline);
-          lighting?.setTimeline(state.timeline, eco);
+          landscape?.setTimeline(state.timeline, state.themeId);
+          lighting?.setTimeline(state.timeline, eco, state.themeId);
         }
         if (state.active !== previous.active) {
           if (!state.active) {

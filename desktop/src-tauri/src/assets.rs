@@ -227,8 +227,8 @@ impl Roots {
             }
             "bundled" => {
                 let permitted = matches!(parts.as_slice(), [characters, role, group, ..]
-                    if characters == "characters" && role == "phainon"
-                        && matches!(group.as_str(), "pixel" | "mmd" | "avatar"));
+                    if characters == "characters" && !role.is_empty()
+                        && matches!(group.as_str(), "pixel" | "mmd" | "avatar" | "models" | "motions" | "workshop" | "easel" | "theme"));
                 let mime = if parts.as_slice() == ["vendor", "ammo.wasm"]
                     || parts.as_slice() == ["vendor", "ammo.wasm.wasm"]
                 {

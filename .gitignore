@@ -64,6 +64,8 @@ assets/characters/**/reference_voices/
 assets/models/
 assets/motions/
 assets/local_models/
+.v020/
+assets/characters/*/easel/collection/
 *.pmx
 *.pmd
 *.vmd

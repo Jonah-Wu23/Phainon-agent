@@ -12,7 +12,7 @@ export function useRemoteSelection(conversationId: string | undefined, timeline:
     let current = true;
     async function select() {
       const target = { conversation_id: conversationId ?? null };
-      if (!conversationId || timeline === 'default') { await request('remote.select', target); return; }
+      if (!conversationId || (timeline !== 'pre34' && timeline !== 'v36_khaslana')) { await request('remote.select', target); return; }
       let artwork: (RemoteArtwork & { file: string }) | undefined;
       try {
         const paintings = await listPaintings(!!gallery);

@@ -34,7 +34,7 @@ function avatarPortrait(assets: StageAssets | undefined, emotion: Embodiment['em
   const custom = emotion && assets.avatar.emotions[emotion];
   if (custom) return { source: custom.preview_44_url ?? custom.url };
   const timeline = assets.timeline_id;
-  if (assets.character_id === 'phainon' && (timeline === 'pre34' || timeline === 'v36_khaslana')) {
+  if (assets.pack.builtin && (timeline === 'pre34' || timeline === 'v36_khaslana')) {
     return { timeline, emotion: emotion ?? 'neutral' };
   }
   if (assets.avatar.static_url) return { source: assets.avatar.static_url };

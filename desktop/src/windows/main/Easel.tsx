@@ -12,6 +12,8 @@ import type { BrushFrame, BrushReport, BrushRequest, Direction } from './EaselBr
 import { LETTER_SWEEP_CLOCK } from './EaselPaper';
 import { EaselStage, type StageStatus } from '../stage-3d/easel/EaselStage';
 import { PixelStage } from '../stage-pixel/PixelStage';
+import { hasGallery } from '../../shared/protocol';
+import { painting } from './Album';
 import { useWorkshopStage, type WorkshopStatus } from '../stage-pixel/workshop';
 import type { PixelRenderer, WorkshopPreview } from '../stage-pixel/engine/renderer';
 import { assetUrl } from './avatar-paint';
@@ -36,7 +38,7 @@ function useGallery(timeline: TimelineId, index: number, layout: ArtworkLayout, 
   const [loadError, setLoadError] = useState<string>();
   const [result, setResult] = useState<{ timeline: PhainonTimeline; frame?: Frame; error?: string }>();
   const [retry, setRetry] = useState(0);
-  const builtIn = timeline !== 'default';
+  const builtIn = hasGallery(timeline);
   useEffect(() => {
     if (!builtIn) return;
     let cancelled = false;
@@ -49,7 +51,7 @@ function useGallery(timeline: TimelineId, index: number, layout: ArtworkLayout, 
     return () => { cancelled = true; };
   }, [builtIn, retry, galleryKey]);
   useEffect(() => {
-    if (timeline === 'default' || !pool) return;
+    if (!hasGallery(timeline) || !pool) return;
     let cancelled = false;
     void (async () => {
       const list = pool(timeline, layout);
@@ -317,7 +319,7 @@ export function Easel({ timeline, paused, assets, workshop, workshopHidden, powe
   const [visible, setVisible] = useState<Frame>();
   const [transition, setTransition] = useState<{ previous: Frame; next: Frame }>();
   const layout = artworkLayout(size.width, size.height, size.narrow);
-  const { candidate, unavailable, retry } = useGallery(timeline, timeline === 'default' ? 0 : indices[timeline], layout, galleryKey);
+  const { candidate, unavailable, retry } = useGallery(timeline, hasGallery(timeline) ? indices[timeline] : 0, layout, galleryKey);
   useEffect(() => { setVisible(undefined); setTransition(undefined); }, [galleryKey]);
   const advance = () => {
     if (timeline !== 'default' && visible) setIndices(values => ({ ...values, [timeline]: visible.index + 1 }));
@@ -345,7 +347,7 @@ export function Easel({ timeline, paused, assets, workshop, workshopHidden, powe
     return () => { query.removeEventListener('change', update); stop(); };
   }, []);
   useEffect(() => {
-    if (timeline === 'default' || (!candidate && unavailable)) { setVisible(undefined); setTransition(undefined); return; }
+    if (!hasGallery(timeline) || (!candidate && unavailable)) { setVisible(undefined); setTransition(undefined); return; }
     if (transition && transition.next.timeline !== timeline) { setTransition(undefined); return; }
     if (!candidate || candidate === visible || transition || hidden) return;
     if (visible) {
@@ -358,7 +360,7 @@ export function Easel({ timeline, paused, assets, workshop, workshopHidden, powe
     const timer = window.setTimeout(() => setIndices(values => ({ ...values, [timeline]: visible.index + 1 })), 150_000);
     return () => window.clearTimeout(timer);
   }, [timeline, pinned, paused, wantsWork, showWork, showCharacter, characterStatus, hidden, reduced, transition, visible]);
-  const frame = timeline === 'default' ? undefined : visible;
+  const frame = hasGallery(timeline) ? visible : undefined;
   const active = transition?.next.timeline === timeline ? transition : undefined;
   const canSwitchStage = !!size.width && !!size.height && !suspended && !powerSaver && !active;
   useLayoutEffect(() => {
@@ -377,12 +379,12 @@ export function Easel({ timeline, paused, assets, workshop, workshopHidden, powe
   // 转场前画好新画和纸边，换画时只交换可见性。
   const nextTimelineFrame = active && active.next.timeline !== active.previous.timeline ? active.next : undefined;
   const pictures = nextTimelineFrame && nextTimelineFrame !== frame ? [frame, nextTimelineFrame] : [frame];
-  const settledTimeline = frame?.timeline ?? (timeline === 'default' || unavailable ? timeline : undefined);
+  const settledTimeline = frame?.timeline ?? (!hasGallery(timeline) || unavailable ? timeline : undefined);
   useLayoutEffect(() => { if (settledTimeline) onPaperTimeline(settledTimeline); }, [settledTimeline, onPaperTimeline]);
-  const pixel = assets?.character_id !== 'phainon' && assets?.pixel;
+  const pixel = !assets?.pack.builtin && assets?.pixel;
   const manifestUrl = pixel ? assetUrl(pixel.manifest_url) : undefined;
   const stageActions = <>
-      {partner.away && <button className="stage-partner-recall" type="button" disabled={partner.busy} onClick={() => void partner.recall()}>白厄在桌面上 · 请他回来</button>}
+      {partner.away && <button className="stage-partner-recall" type="button" disabled={partner.busy} onClick={() => void partner.recall()}>{assets?.pack.name}在桌面上 · 请他回来</button>}
       {partner.error && <span role="alert">伙伴窗：{partner.error}</span>}
       {releaseError && <span role="alert">无法切换到麦田小屋：{releaseError}</span>}
       {!suspended && showCharacter && characterStatus === 'ready' && <button type="button" onClick={() => void partner.open()}>
@@ -404,7 +406,8 @@ export function Easel({ timeline, paused, assets, workshop, workshopHidden, powe
     data-suspended={suspended || undefined} data-reduced={reduced || undefined}
     onPointerEnter={() => setHovered(true)} onPointerLeave={() => setHovered(false)}>
     <div hidden={showWork}>
-      {!frame ? <div className="easel-empty" aria-hidden="true">{timeline !== 'default' ? <img className="easel-landscape" src={landscapeUrl} alt="" /> : null}</div> : null}
+      {!frame ? <div className="easel-empty" aria-hidden="true">{hasGallery(timeline) ? <img className="easel-landscape" src={landscapeUrl} alt="" /> :
+        assets && painting(assets.character_id) && <img className="easel-landscape" src={painting(assets.character_id)} alt="" />}</div> : null}
       {!!size.width && !!size.height && pictures.map(picture => picture ?
         <div key={picture.timeline + ':' + picture.art.file} hidden={picture !== frame}>
           <Picture frame={picture} width={size.width} height={size.height} narrow={size.narrow} />

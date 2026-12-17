@@ -98,7 +98,7 @@ def main():
     parser.add_argument('--objects', type=Path, default=Path.home() / '.dsh/attachments/v1/objects')
     args = parser.parse_args()
 
-    output = Path(__file__).resolve().parents[2] / 'assets/pixel-room'
+    output = Path(__file__).resolve().parents[2] / 'assets/characters/phainon/workshop'
     room = json.loads((output / 'room.json').read_text(encoding='utf-8-sig'))
     machine = next(sprite for layer in room['layers'] for sprite in layer.get('sprites', [])
                    if sprite['frame'] == 'machine')

@@ -9,6 +9,8 @@
       "resources/bundled-assets/characters/phainon/mmd/": "assets/characters/phainon/mmd/",
       "resources/bundled-assets/characters/phainon/avatar/": "assets/characters/phainon/avatar/",
       "resources/bundled-assets/characters/phainon/voice/": "assets/characters/phainon/voice/",
+      "resources/bundled-assets/characters/phainon/reference_voices/": "assets/characters/phainon/reference_voices/",
+      "resources/bundled-assets/characters/jingyuan/": "assets/characters/jingyuan/",
       "../../LICENSE": "LICENSE",
       "../../THIRD_PARTY_NOTICES.md": "THIRD_PARTY_NOTICES.md"
     }

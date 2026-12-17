@@ -107,7 +107,7 @@ function Get-BundleFiles([string]$folder) {
 }
 
 function Assert-Assets([string[]]$files) {
-    foreach ($folder in 'assets/pixel-room', 'assets/characters/phainon/pixel', 'assets/vendor') {
+    foreach ($folder in 'assets/characters/phainon/workshop', 'assets/characters/phainon/pixel', 'assets/characters/jingyuan/workshop', 'assets/characters/jingyuan/pixel', 'assets/vendor') {
         foreach ($item in (Get-BundleFiles $folder)) {
             $path = [IO.Path]::GetRelativePath($root, $item.FullName).Replace('\', '/')
             if ($path -notin $files -or $path -match $unsafePath -or $item.Length -gt 2MB -or

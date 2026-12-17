@@ -1,0 +1,17 @@
+{
+  "life": [
+    {"action":"sit_write","station":"desk_seat","duration":[40,120],"weights":[2,3,3,2,2]},
+    {"action":"sit_appraise","station":"desk_seat","duration":[20,40],"weights":[1,2,2,1,1]},
+    {"action":"gaze_window","station":"window","duration":[15,40],"weights":[3,1,2,3,1]},
+    {"action":"stand_lyre","station":"lyre","duration":[20,60],"weights":[1,1,2,3,1]},
+    {"action":"read_bed","station":"bed","duration":[30,90],"weights":[1,1,1,2,3]},
+    {"action":"reach_shelf","station":"shelf","duration":[4,4],"weights":[1,1,1,1,1]},
+    {"action":"pet_chimera","station":"sun_patch","duration":[15,30],"weights":[2,2,2,1,0]},
+    {"action":"stretch","duration":[3,3],"weights":[2,1,1,1,1]}
+  ],
+  "work": [
+    {"action":"sit_write","station":"desk_seat","duration":[20,40],"weights":[3,3,3,3,3]},
+    {"action":"watch_dial","station":"machine","duration":[20,40],"weights":[2,2,2,2,2]},
+    {"action":"oil_gears","station":"machine","duration":[20,40],"weights":[1,1,1,1,1]}
+  ]
+}

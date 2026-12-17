@@ -7,7 +7,8 @@ import { RoomLighting } from './lighting';
 import { createScene, type CharacterAtlas } from './scene';
 
 import { Director } from '../brain/director';
-import { WorkshopActors, type TabletSignal } from '../actors/workshop';
+import { WorkshopActors, type AssistantRig, type TabletSignal } from '../actors/workshop';
+import { AtlasActors } from '../actors/atlas';
 import type { WorkshopStatus } from '../workshop';
 import type { InteractionFrame } from '../interaction/StageInteractions';
 
@@ -37,19 +38,26 @@ function bundled(path: string) {
 }
 
 export async function createRenderer(host: HTMLElement, signals: () => Signals, character?: CharacterAtlas,
-  resourceUrl = bundled) {
+  resourceUrl = bundled, characterId?: string) {
   TextureSource.defaultOptions.scaleMode = 'nearest';
   const app = new Application();
   await app.init({ preference: 'webgl', resolution: 1, roundPixels: true,
     antialias: false, autoStart: false, sharedTicker: false, backgroundAlpha: 0 });
-  const scene = await createScene(app, resourceUrl, character).catch(error => {
+  const scene = await createScene(app, resourceUrl, character, characterId).catch(error => {
     app.destroy(true, { children: true });
     throw error;
   });
+  let actors: AssistantRig;
+  try {
+    actors = scene.room.assistant.rig === 'ancient_machine' ? new WorkshopActors(scene) : new AtlasActors(scene);
+  } catch (error) {
+    scene.destroy();
+    app.destroy(true, { children: true });
+    throw error;
+  }
   const lighting = new RoomLighting(scene);
   const camera = new Camera();
-  const director = new Director(scene.room, scene.sprite, scene.customSprite);
-  const actors = new WorkshopActors(scene);
+  const director = new Director(scene.room, scene.sprite, scene.choreography, scene.routines, scene.customSprite);
   const unsubscribe = signals().workshop?.events.subscribe(event => {
     const status = signals().workshop;
     if (!status || event.payload.conversation_id !== status.session) return;
@@ -74,7 +82,7 @@ export async function createRenderer(host: HTMLElement, signals: () => Signals, 
     const cue = workshop?.events.machineCue(workshop.session, workshop.pixel) ?? idle;
     const state = director.tick(dt, { now: new Date(), timeline, reduced, typing: workshop?.typing, pixelState: cue.pixel_state });
     const { period } = state;
-    const era = timeline === 'v36_khaslana' ? timeline : 'pre34';
+    const era = timeline === 'default' ? scene.room.timeline : timeline;
     if (!reduced) time += dt;
     const feet = { x: Math.round(state.x), y: Math.round(state.y) };
     const origin = camera.update(view, feet, state.focus, dt, reduced);
@@ -83,14 +91,15 @@ export async function createRenderer(host: HTMLElement, signals: () => Signals, 
     scene.world.position.set(-origin.x * view.scale, -origin.y * view.scale);
     scene.update({ ...state, time, timeline: era, period });
     actors.update({ cue, tabletSignal: tabletSignals[state.tablet], tabletActive: state.tablet !== 'idle' }, time, reduced);
-    scene.chimera.rotation = !reduced && time - nuzzleAt < 0.65 ? Math.sin((time - nuzzleAt) * 14) * 0.12 : 0;
+    scene.companion.rotation = !reduced && time - nuzzleAt < 0.65 ? Math.sin((time - nuzzleAt) * 14) * 0.12 : 0;
     const owls = actors.owls;
     const key = [cue.pixel_state, origin.x, origin.y, feet.x, feet.y, view.width, view.height, view.scale, view.dpr,
-      host.clientWidth, host.clientHeight,
+      host.clientWidth, host.clientHeight, scene.companion.x, scene.companion.y,
       ...owls.flatMap(o => [o.id, o.x, o.y])].join(',');
     if (onFrame && key !== lastGeometry) {
       lastGeometry = key;
-      onFrame({ hotspots: scene.room.hotspots, pixelSize, phainon: feet, chimera: { x: scene.chimera.x, y: scene.chimera.y }, owls,
+      onFrame({ name: scene.room.name, hotspots: actors.hotspots(), pixelSize, actor: feet,
+        companion: { x: scene.companion.x, y: scene.companion.y }, owls,
         viewport: { width: host.clientWidth, height: host.clientHeight },
         project: rect => ({ x: (rect.x - origin.x) * pixelSize, y: (rect.y - origin.y) * pixelSize,
           width: rect.width * pixelSize, height: rect.height * pixelSize }) });

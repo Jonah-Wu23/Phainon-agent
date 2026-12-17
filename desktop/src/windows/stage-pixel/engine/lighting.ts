@@ -1,6 +1,6 @@
 import { BufferImageSource, Container, Graphics, Texture } from 'pixi.js';
 import { ColorMapFilter } from 'pixi-filters';
-import type { PhainonTimeline, TimelineId } from '../../../shared/protocol';
+import type { PhainonTimeline } from '../../../shared/protocol';
 import type { PixelScene } from './scene';
 
 export type DayPeriod = 'dawn' | 'noon' | 'afternoon' | 'dusk' | 'night';
@@ -48,7 +48,6 @@ function writeRoomLut(pixels: Uint8Array, timeline: PhainonTimeline, period: Day
   }
 }
 
-const OIL_LAMP = { x: 103, y: 171 };
 const NIGHT_ACTOR = [0.66, 0.72, 0.85] as const;
 
 export class RoomLighting {
@@ -67,7 +66,7 @@ export class RoomLighting {
     scene.roomLayer.filters = [this.filter];
 
     // 书桌油灯在房间逻辑坐标内，暖光沿桌面铺开。
-    this.lamp.position.copyFrom(OIL_LAMP);
+    this.lamp.position.copyFrom(scene.room.lamp);
     this.lamp.zIndex = 210;
     this.lamp.visible = false;
     const spill = new Graphics()
@@ -84,7 +83,7 @@ export class RoomLighting {
     scene.entities.addChild(this.lamp);
   }
 
-  update(timeline: TimelineId, period: DayPeriod, dtSeconds: number, reduced: boolean) {
+  update(timeline: string, period: DayPeriod, dtSeconds: number, reduced: boolean) {
     const era = timeline === 'v36_khaslana' ? timeline : 'pre34';
     const profile = era + ':' + period;
     if (profile !== this.profile) {
@@ -95,7 +94,7 @@ export class RoomLighting {
       const ambient = tint(r * level * ash, g * level * ash, b * level * ash);
       for (const surface of this.scene.furnishings) surface.tint = ambient;
       const actor = scorched ? 0xe6e7ed : period === 'night' ? tint(...NIGHT_ACTOR) : 0xffffff;
-      this.scene.character.tint = this.scene.chimera.tint = actor;
+      this.scene.character.tint = this.scene.companion.tint = actor;
       this.scene.machine.container.tint = actor;
       this.filter.enabled = scorched || period !== 'noon';
       if (this.filter.enabled) {
@@ -109,7 +108,8 @@ export class RoomLighting {
       this.flame.alpha = reduced ? 1 : 0.94 + 0.06 * Math.cos(this.lampTime * 5);
       const { character } = this.scene;
       const face = character.y - character.texture.height * (character.anchor.y - 0.27);
-      const falloff = 1 - clamp(Math.hypot(character.x - OIL_LAMP.x, face - OIL_LAMP.y) / 38);
+      const { x, y } = this.scene.room.lamp;
+      const falloff = 1 - clamp(Math.hypot(character.x - x, face - y) / 38);
       const warm = falloff * falloff;
       character.tint = tint(mix(NIGHT_ACTOR[0], 1, warm), mix(NIGHT_ACTOR[1], 0.88, warm), NIGHT_ACTOR[2]);
     }

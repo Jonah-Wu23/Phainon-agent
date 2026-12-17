@@ -1,0 +1,186 @@
+{
+  "frames": {
+    "board": {
+      "frame": {
+        "x": 0,
+        "y": 0,
+        "w": 42,
+        "h": 32
+      },
+      "rotated": false,
+      "trimmed": false
+    },
+    "board_glow": {
+      "frame": {
+        "x": 44,
+        "y": 0,
+        "w": 42,
+        "h": 32
+      },
+      "rotated": false,
+      "trimmed": false
+    },
+    "board_halted": {
+      "frame": {
+        "x": 88,
+        "y": 0,
+        "w": 42,
+        "h": 32
+      },
+      "rotated": false,
+      "trimmed": false
+    },
+    "decree": {
+      "frame": {
+        "x": 132,
+        "y": 0,
+        "w": 24,
+        "h": 19
+      },
+      "rotated": false,
+      "trimmed": false
+    },
+    "bird": {
+      "frame": {
+        "x": 158,
+        "y": 0,
+        "w": 26,
+        "h": 21
+      },
+      "rotated": false,
+      "trimmed": false
+    },
+    "bird_up": {
+      "frame": {
+        "x": 186,
+        "y": 0,
+        "w": 26,
+        "h": 21
+      },
+      "rotated": false,
+      "trimmed": false
+    },
+    "mimi": {
+      "frame": {
+        "x": 214,
+        "y": 0,
+        "w": 28,
+        "h": 23
+      },
+      "rotated": false,
+      "trimmed": false
+    },
+    "mimi_step": {
+      "frame": {
+        "x": 0,
+        "y": 34,
+        "w": 28,
+        "h": 23
+      },
+      "rotated": false,
+      "trimmed": false
+    },
+    "mimi_nap": {
+      "frame": {
+        "x": 30,
+        "y": 34,
+        "w": 28,
+        "h": 23
+      },
+      "rotated": false,
+      "trimmed": false
+    },
+    "mimi_nap_up": {
+      "frame": {
+        "x": 60,
+        "y": 34,
+        "w": 28,
+        "h": 23
+      },
+      "rotated": false,
+      "trimmed": false
+    }
+  },
+  "animations": {
+    "assistant_idle": [
+      "board"
+    ],
+    "assistant_discussing": [
+      "board"
+    ],
+    "assistant_delegating": [
+      "board_glow",
+      "board"
+    ],
+    "assistant_reading": [
+      "board_glow",
+      "board_glow",
+      "board"
+    ],
+    "assistant_coding": [
+      "board_glow"
+    ],
+    "assistant_running_cmd": [
+      "board_glow",
+      "board",
+      "board_glow"
+    ],
+    "assistant_waiting_approval": [
+      "board_glow",
+      "board"
+    ],
+    "assistant_error_alert": [
+      "board_halted",
+      "board_halted",
+      "board"
+    ],
+    "assistant_celebrate": [
+      "board_glow",
+      "board",
+      "board_glow",
+      "board_glow"
+    ],
+    "assistant_verdict_speaking": [
+      "board_glow",
+      "board"
+    ],
+    "helper_0": [
+      "bird",
+      "bird_up",
+      "bird_up",
+      "bird"
+    ],
+    "helper_1": [
+      "bird",
+      "bird_up",
+      "bird_up",
+      "bird"
+    ],
+    "helper_2": [
+      "bird",
+      "bird_up",
+      "bird_up",
+      "bird"
+    ],
+    "mimi_walk": [
+      "mimi",
+      "mimi",
+      "mimi_step",
+      "mimi_step"
+    ],
+    "mimi_sleep": [
+      "mimi_nap",
+      "mimi_nap",
+      "mimi_nap",
+      "mimi_nap_up"
+    ]
+  },
+  "meta": {
+    "image": "assistant-atlas.png",
+    "size": {
+      "w": 256,
+      "h": 57
+    },
+    "scale": "1"
+  }
+}

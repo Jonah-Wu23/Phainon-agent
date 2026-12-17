@@ -9,6 +9,8 @@ export type { StageEmbodiment, StageGesture, StageHitZone, StageLipSync, StagePi
 export interface StageSceneProps {
   url: string;
   timeline: string;
+  themeId?: string;
+  characterName?: string;
   active: boolean;
   fpsLimit?: 20;
   pauseToken?: string;
@@ -149,7 +151,7 @@ export function StageScene(props: StageSceneProps) {
       try {
         const element = canvas = document.createElement('canvas');
         element.className = 'stage-3d-canvas';
-        element.setAttribute('aria-label', '白厄的 3D 陪伴舞台');
+        element.setAttribute('aria-label', `${latest.current.characterName ?? '角色'}的 3D 陪伴舞台`);
         element.setAttribute('role', 'button');
         element.tabIndex = -1;
         Object.assign(element.style, stageSize, { touchAction: 'none' });
@@ -162,6 +164,7 @@ export function StageScene(props: StageSceneProps) {
           fpsLimit: latest.current.fpsLimit,
           pauseToken: latest.current.pauseToken,
           timeline: latest.current.timeline,
+          themeId: latest.current.themeId,
           framing: latest.current.framing,
           reducedMotion: reducedMotion.matches,
           pipeline: latest.current.pipeline,
@@ -285,7 +288,7 @@ export function StageScene(props: StageSceneProps) {
     // 等 React 提交卸载及旧 Worker 的确认，再转移一张新画布。
     queueMicrotask(() => { void awaitStageReleased().then(connect, fail); });
     return dispose;
-  }, [url, boneAliases, rig, motionManifestUrl, released, transparent, props.eco]);
+  }, [url, boneAliases, rig, motionManifestUrl, released, transparent, props.eco, props.themeId, props.characterName]);
 
   useEffect(() => { configure.current?.(); }, [active, fpsLimit, pauseToken, timeline, framing, pipeline, embodiment, lipSync]);
   useEffect(() => {

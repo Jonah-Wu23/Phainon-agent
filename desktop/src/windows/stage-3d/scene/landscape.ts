@@ -12,6 +12,11 @@ void main() {
 const landscapeShader = `
 varying vec2 vUv;
 uniform float uDawn;
+uniform float uCourt;
+uniform float uLamp;
+uniform sampler2D uPainting;
+uniform float uPaintingAspect;
+uniform float uCloudTime;
 uniform vec3 uTimeTint;
 uniform float uAspect;
 float hash(vec2 p) {
@@ -32,9 +37,50 @@ vec3 srgbToLinear(vec3 color) {
   return mix(pow((color + .055) / 1.055, vec3(2.4)),
     color / 12.92, lessThanEqual(color, vec3(.04045)));
 }
+vec3 cloudCourt(vec2 uv, vec2 p) {
+  vec3 parchment = mix(vec3(.92,.91,.83), vec3(.12,.19,.20), uLamp);
+  vec3 sky = parchment + (uv.y - .40) * mix(vec3(.09,.10,.08), vec3(.03,.04,.05), uLamp);
+  for (int layer = 0; layer < 3; layer++) {
+    float i = float(layer);
+    float x = p.x * (2.1 + i * 1.6) + i * 3.3;
+    float ridge = .49 - i * .125 + noise(vec2(x, 6.9 - i)) * (.12 + i * .031);
+    ridge -= .105 * exp(-pow((uv.x - .52) * 4.8, 2.0));
+    float edge = 1.0 - smoothstep(ridge - .006, ridge + .004, uv.y);
+    float mist = smoothstep(ridge - .105 + i * .017, ridge, uv.y);
+    vec3 pigment = mix(vec3(.47,.65,.61), vec3(.24,.46,.40), i * .45);
+    pigment = mix(pigment, vec3(.12,.31,.31), uLamp * .70);
+    vec3 ink = mix(pigment, sky, .20 + .32 * (1.0 - mist));
+    ink -= vec3(.050,.048,.037) * exp(-abs(uv.y - ridge) * 180.0);
+    sky = mix(sky, ink, edge * (.48 + i * .21));
+  }
+  float veil = cloud(vec2(p.x * 3.4 - uCloudTime * .045, uv.y * 34.0));
+  float valley = exp(-pow((uv.y - .34 - .026 * sin(p.x * 5.0)) * 11.4, 2.0));
+  sky = mix(sky, parchment, smoothstep(.26,.70,veil) * valley * .48);
+  return sky + (hash(floor(p * vec2(610.0, 420.0))) - .5) * .017;
+}
 void main() {
   vec2 uv = vUv;
   vec2 p = vec2(uv.x * uAspect, uv.y);
+  if (uPaintingAspect > 0.) {
+    vec2 fit = min(vec2(1.), vec2(uAspect / uPaintingAspect, uPaintingAspect / uAspect));
+    vec2 pos = (uv - .5) * fit + .5;
+    vec3 view = texture2D(uPainting,pos).rgb;
+    float y = dot(view,vec3(.21,.72,.07));
+    float mist = cloud(vec2(p.x*5.1-uCloudTime*.072, uv.y*22.));
+    float veil = smoothstep(.38,.76,mist) * (1.-smoothstep(.0,.29,abs(uv.y-.48)));
+    vec3 day = mix(view,vec3(.94,.964,.93),.14+.20*veil);
+    vec3 night = mix(vec3(.032,.054,.108),vec3(.215,.398,.448),y*y);
+    night += vec3(.07,.096,.109)*veil;
+    night += vec3(.65,.32,.113)*smoothstep(.15,.39,view.r-view.b)*smoothstep(.43,.89,view.r);
+    vec2 light = (uv-vec2(.055,.93))*vec2(uAspect,1.);
+    night += vec3(.52,.29,.12)*exp(-dot(light,light)*36.);
+    gl_FragColor=vec4(srgbToLinear(mix(day,night,uLamp)),1.);
+    return;
+  }
+  if (uCourt > .5) {
+    gl_FragColor = vec4(srgbToLinear(cloudCourt(uv, p)), 1.0);
+    return;
+  }
   vec3 noonSky = mix(vec3(.29, .52, .67), vec3(.71, .83, .86), 1.0 - uv.y);
   vec3 dawnSky = mix(vec3(.20, .18, .35), vec3(.92, .57, .28), 1.0 - uv.y);
   vec3 color = mix(noonSky, dawnSky, uDawn);
@@ -128,6 +174,11 @@ export class Landscape {
     depthWrite: false,
     uniforms: {
       uDawn: { value: 0 },
+      uCourt: { value: 0 },
+      uLamp: { value: 0 },
+      uPainting: { value: null },
+      uPaintingAspect: { value: 0 },
+      uCloudTime: { value: 0 },
       uTimeTint: { value: new THREE.Vector3(1, 1, 1) },
       uAspect: { value: 1 },
     },
@@ -162,11 +213,28 @@ export class Landscape {
     this.output.add(new THREE.Mesh(this.geometry, this.composite));
   }
 
-  setTimeline(timeline: string) {
+  private image?: ImageBitmap;
+  async loadBackdrop(model: string, filename: string, signal: AbortSignal) {
+    if (!/^[a-zA-Z0-9_-]+\.webp$/.test(filename)) throw new Error('无效的主题画文件名');
+    const response = await fetch(new URL('../../theme/' + filename, new URL(model, self.location.href)), { signal });
+    if (!response.ok) throw new Error('主题画载入失败 ' + response.status);
+    const image = await createImageBitmap(await response.blob(), { imageOrientation: 'flipY', colorSpaceConversion: 'none' });
+    this.image = image;
+    const texture = new THREE.Texture(image);
+    texture.needsUpdate = true;
+    this.sky.uniforms.uPainting!.value = texture;
+    this.sky.uniforms.uPaintingAspect!.value = image.width / image.height;
+    this.revision++;
+  }
+
+  setTimeline(timeline: string, themeId?: string) {
     const dawn = timeline === 'v36_khaslana';
+    const court = themeId?.startsWith('floating_chessboard_');
     this.sky.uniforms.uDawn!.value = dawn ? 1 : 0;
-    this.paint.uniforms.uShade!.value.set(dawn ? '#55436e' : '#697f8d');
-    this.paint.uniforms.uAccent!.value.set(dawn ? '#edb45d' : '#e7c87c');
+    this.sky.uniforms.uCourt!.value = court ? 1 : 0;
+    this.sky.uniforms.uLamp!.value = court && themeId === 'floating_chessboard_night' ? 1 : 0;
+    this.paint.uniforms.uShade!.value.set(dawn ? '#55436e' : court ? '#3e6370' : '#697f8d');
+    this.paint.uniforms.uAccent!.value.set(dawn ? '#edb45d' : court ? '#d7cbaa' : '#e7c87c');
     this.revision++;
   }
 
@@ -219,8 +287,16 @@ export class Landscape {
     }];
   }
 
-  render(renderer: THREE.WebGLRenderer) {
+  render(renderer: THREE.WebGLRenderer, now: number, reducedMotion: boolean) {
     this.updateTint();
+    const cloudTime = this.sky.uniforms.uCloudTime!;
+    if (this.sky.uniforms.uCourt!.value && !reducedMotion) {
+      const next = Math.floor(now / 125) / 8;
+      if (next !== cloudTime.value) {
+        cloudTime.value = next;
+        this.revision++;
+      }
+    }
     if (this.revision !== this.paintedRevision) {
       this.pass(renderer, this.source, this.target);
       this.pass(renderer, this.filtered, this.painted);
@@ -230,6 +306,8 @@ export class Landscape {
   }
 
   dispose() {
+    this.sky.uniforms.uPainting!.value?.dispose();
+    this.image?.close();
     this.target.dispose();
     this.painted.dispose();
     this.composite.dispose();

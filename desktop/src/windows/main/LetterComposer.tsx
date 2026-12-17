@@ -1,4 +1,5 @@
 import { ArrowUp, Square } from 'lucide-react';
+import { useAssistantName } from '../../shared/assistant';
 import type { ReactNode } from 'react';
 import type { PermissionPreset } from '../../shared/protocol';
 import { PermissionStamp } from './PermissionStamp';
@@ -19,8 +20,9 @@ export function LetterComposer({ conversationId, characterName, draft, setDraft,
   const name = characterName || '白厄';
   const hasDraft = !!draft.trim();
   const canSend = !!conversationId && connected && !busy.has('send') && !busy.has('run-input') && hasDraft;
-  const placeholder = direct ? '补充给古代机械' : conversationId ? '和' + name + '说点什么' : '打开项目后开始对话';
-  const cue = direct ? '插进古代机械的下一步' : queued ? '追发已排队，当前回合结束后执行' : '古代机械正在执行';
+  const assistant = useAssistantName();
+  const placeholder = direct ? '补充给' + assistant : conversationId ? '和' + name + '说点什么' : '打开项目后开始对话';
+  const cue = direct ? '插进' + assistant + '的下一步' : queued ? '追发已排队，当前回合结束后执行' : assistant + '正在执行';
   return <form className="composer" data-running={running || undefined} data-direct={running && direct || undefined}
     data-has-draft={hasDraft || undefined} onSubmit={event => { event.preventDefault(); send(); }}>
     <div className="composer-input">
@@ -32,7 +34,7 @@ export function LetterComposer({ conversationId, characterName, draft, setDraft,
       }}><span>致</span><button type="button" role="radio" aria-checked={!direct} tabIndex={direct ? -1 : 0}
         onClick={() => chooseRecipient(false)}>{name}</button><span className="recipient-slash">/</span>
         <button type="button" role="radio" aria-checked={direct} tabIndex={direct ? 0 : -1}
-          onClick={() => chooseRecipient(true)}>古代机械</button></div>}
+          onClick={() => chooseRecipient(true)}>{assistant}</button></div>}
       <textarea aria-label="输入消息" placeholder={placeholder} value={draft} disabled={!conversationId || !connected}
         onChange={event => setDraft(event.target.value)} onKeyDown={event => {
           if (mobile || event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing) return;

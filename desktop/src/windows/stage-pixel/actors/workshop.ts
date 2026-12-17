@@ -1,6 +1,7 @@
 import { CanvasSource, Graphics, Sprite, Texture } from 'pixi.js';
 import type { PixelCue, PixelState } from '../../../shared/protocol';
 import type { PixelScene } from '../engine/scene';
+import type { RoomHotspot } from '../interaction/StageInteractions';
 
 export type TabletSignal = 'draft' | 'listen' | 'incoming' | 'think' | 'reply';
 
@@ -15,6 +16,13 @@ export interface OwlWorldPosition {
   id: string;
   x: number;
   y: number;
+}
+
+export interface AssistantRig {
+  update(input: WorkshopActorsInput, time: number, reduced: boolean): void;
+  hotspots(): Readonly<Record<string, RoomHotspot>>;
+  readonly owls: readonly OwlWorldPosition[];
+  destroy(): void;
 }
 
 interface Owl {
@@ -85,7 +93,7 @@ function approvalTabletTexture(texture: Texture): Texture {
   return new Texture({ source: new CanvasSource({ resource: canvas, scaleMode: 'nearest' }) });
 }
 
-export class WorkshopActors {
+export class WorkshopActors implements AssistantRig {
   private readonly ring: Sprite;
   private readonly gear: Sprite;
   private readonly dialMask: Sprite;
@@ -139,6 +147,8 @@ export class WorkshopActors {
   get owls(): readonly OwlWorldPosition[] {
     return this.positions;
   }
+
+  hotspots() { return this.scene.room.hotspots; }
 
   update(input: WorkshopActorsInput, time: number, reduced: boolean): void {
     const state = workshopMachineState(input);

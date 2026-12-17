@@ -1,12 +1,60 @@
-import type { PhainonTimeline, PixelState, SidecarEvent, TimelineId } from '../../../shared/protocol';
+import type { PixelState, SidecarEvent, TimelineId } from '../../../shared/protocol';
 import { periodAt, type DayPeriod } from '../engine/lighting';
 import { facingToward, Navigator, type Facing, type NavigationGrid, type Point, type Station } from '../nav';
 import { Dialogue, type TabletState } from './dialogue';
-import { Schedule, type StationId } from './life';
+import { Schedule, type Routines, type StationId } from './life';
+
+const anchors = ['entry', 'dialogue', 'assistant', 'rest', 'desk', 'away'] as const;
+type Anchor = typeof anchors[number];
+const beats = [
+  'approval.wait', 'delegate.collect', 'delegate.deliver', 'work.supervise',
+  'result.celebrate', 'result.error', 'result.recover',
+  'dialogue.listen', 'dialogue.think', 'dialogue.reply',
+  'dialogue.gaze.user', 'dialogue.gaze.desk', 'dialogue.gaze.assistant', 'dialogue.gaze.away',
+  'life.sleep', 'life.wake', 'greet.wave',
+] as const;
+type Beat = typeof beats[number];
+interface Cadence {
+  station?: Anchor;
+  lookAt?: Anchor;
+  action?: string;
+  mouth?: string;
+  facing?: Facing;
+  seconds?: number;
+  carrying?: boolean;
+  single?: boolean;
+}
+export type Choreography = Record<Beat, Cadence>;
+
+export function stationAt(room: DirectorRoom, id: StationId): Station {
+  const station = room.stations[id];
+  if (!station) throw new Error(`工坊缺少站位：${id}`);
+  return station;
+}
+
+export function verifyChoreography(room: DirectorRoom, sprite: DirectorSprite, choreography: Choreography, routines: Routines) {
+  const hasAction = (action: string) => {
+    if (!sprite.animations?.[action]?.length) throw new Error(`工坊角色图集缺少动作：${action}`);
+  };
+  for (const anchor of anchors) stationAt(room, room.anchors[anchor]);
+  for (const name of beats) {
+    const beat = choreography[name];
+    if (!beat) throw new Error(`工坊缺少节拍：${name}`);
+    if (beat.station) stationAt(room, room.anchors[beat.station]);
+    if (beat.lookAt) stationAt(room, room.anchors[beat.lookAt]);
+    if (beat.action) hasAction(beat.action);
+    if (beat.mouth) hasAction(beat.mouth);
+  }
+  for (const activity of [...routines.life, ...routines.work]) {
+    if (activity.station) stationAt(room, activity.station);
+    hasAction(activity.action);
+  }
+}
 
 export interface DirectorRoom {
   navigation: NavigationGrid;
   stations: Record<StationId, Station>;
+  anchors: Record<Anchor, StationId>;
   camera: { focus: { work: Point; dialogue: Point } };
 }
 
@@ -33,9 +81,8 @@ export interface DirectorFrame extends Point {
   focus: Point;
   lookAt?: Point;
   period: DayPeriod;
-  timeline: PhainonTimeline;
   tablet: TabletState;
-  chimeraSleep: boolean;
+  companionSleep: boolean;
 }
 
 type Layer = 'work' | 'dialogue' | 'life';
@@ -54,8 +101,6 @@ const FPS = 10;
 const same = (a: Point, b: Point) => a.x === b.x && a.y === b.y;
 const working = (state: PixelState) => state === 'DELEGATING' || state === 'READING'
   || state === 'CODING' || state === 'RUNNING_CMD';
-const ease = (layer: Layer, face?: Facing, station?: StationId): Goal =>
-  ({ key: layer + ':pause:' + (face ?? station ?? ''), layer, facing: face, station });
 
 function directional(prefix: 'walk' | 'idle', facing: Facing, carrying = false) {
   if (carrying) return facing === 'down' ? 'walk_carry_down' : 'walk_carry_side';
@@ -65,14 +110,14 @@ function directional(prefix: 'walk' | 'idle', facing: Facing, carrying = false) 
 export class Director {
   private readonly nav: Navigator;
   private readonly dialogue = new Dialogue();
-  private readonly life = new Schedule('life');
-  private readonly work = new Schedule('work');
+  private readonly life: Schedule;
+  private readonly work: Schedule;
   private pixel: PixelState = 'IDLE';
   private delegation?: 'collect' | 'deliver' | 'done';
   private critical?: { state: 'CELEBRATE' | 'ERROR_ALERT'; step: number };
   private expression?: { id: string; step: 'emote' | 'motion' | 'gaze' | 'front' | 'end' };
   private waving = false;
-  private readyAt: StationId = 'front';
+  private readyAt: StationId;
   private point: Point;
   private facing: Facing = 'down';
   private target?: StationId;
@@ -83,10 +128,23 @@ export class Director {
   private action = 'idle_down';
   private actionTime = 0;
 
-  constructor(private readonly room: DirectorRoom, private readonly sprite: DirectorSprite,
+  constructor(private readonly room: DirectorRoom, private readonly sprite: DirectorSprite, private readonly choreography: Choreography,
+    routines: Routines,
     private readonly custom?: DirectorSprite) {
     this.nav = new Navigator(room.navigation);
-    this.point = room.stations.front;
+    this.readyAt = room.anchors.entry;
+    this.point = stationAt(room, this.readyAt);
+    this.life = new Schedule('life', routines.life);
+    this.work = new Schedule('work', routines.work);
+  }
+
+  private beat(name: Beat, layer: Layer, end?: () => void): Goal {
+    const { station, action, seconds, carrying, facing, lookAt, single } = this.choreography[name];
+    const id = station && this.room.anchors[station];
+    const gaze = lookAt && id ? facingToward(stationAt(this.room, id),
+      stationAt(this.room, this.room.anchors[lookAt]), 'down') : undefined;
+    return { key: name, layer, station: id, action, carrying, facing: facing ?? gaze,
+      once: end ? { seconds: seconds!, end, single } : undefined };
   }
 
   ingest(event: SidecarEvent, receivedAt = performance.now()) {
@@ -118,40 +176,33 @@ export class Director {
   }
 
   private keyWork(): Goal | undefined {
-    if (this.pixel === 'WAITING_APPROVAL') return {
-      key: 'wait', layer: 'work', action: 'wait_approval', station: 'tablet', facing: 'down',
-    };
+    if (this.pixel === 'WAITING_APPROVAL') return this.beat('approval.wait', 'work');
     const critical = this.critical;
     if (!critical) return;
-    const base = { layer: 'work', station: 'machine' } as const;
     const advance = () => { critical.step++; };
-    if (critical.state === 'CELEBRATE' && critical.step === 0) return {
-      ...base, key: 'cheer', action: 'cheer', facing: 'down', once: { seconds: 0.8, end: advance, single: true },
-    };
+    if (critical.state === 'CELEBRATE' && critical.step === 0) return this.beat('result.celebrate', 'work', advance);
     if (critical.state === 'ERROR_ALERT') {
-      if (critical.step === 0) return {
-        ...base, key: 'worried', action: 'worried', once: { seconds: 0.6, end: advance, single: true },
-      };
-      if (critical.step === 1 || this.pixel === 'ERROR_ALERT') return {
-        ...base, key: 'fan', action: 'fan_smoke',
-        ...(critical.step === 1 ? { once: { seconds: 1.2, end: advance } } : {}),
-      };
+      if (critical.step === 0) return this.beat('result.error', 'work', advance);
+      if (critical.step === 1 || this.pixel === 'ERROR_ALERT') {
+        return this.beat('result.recover', 'work', critical.step === 1 ? advance : undefined);
+      }
     }
-    if (this.pixel === critical.state) return ease('work', undefined, 'machine');
+    if (this.pixel === critical.state) return this.beat('work.supervise', 'work');
     this.critical = undefined;
   }
 
   private conversation(quiet: number): Goal | undefined {
     const dialogue = this.dialogue;
-    const base = { layer: 'dialogue', station: 'tablet' } as const;
+    const base = { layer: 'dialogue', station: this.room.anchors.dialogue } as const;
     if (dialogue.incoming) {
       const incoming = dialogue.incoming;
-      return { ...base, key: 'read:' + incoming.id, action: 'listen_tablet',
-        once: { seconds: 0.3, end: () => { if (dialogue.incoming === incoming) dialogue.incoming = undefined; } } };
+      const beat = this.beat('dialogue.listen', 'dialogue', () => {
+        if (dialogue.incoming === incoming) dialogue.incoming = undefined;
+      });
+      return { ...beat, key: 'read:' + incoming.id };
     }
     if (dialogue.speaking() || dialogue.preparing()) {
-      const action = dialogue.speaking() ? 'reply_tablet' : 'think';
-      return { ...base, key: action, action };
+      return this.beat(dialogue.speaking() ? 'dialogue.reply' : 'dialogue.think', 'dialogue');
     }
     const expression = dialogue.expression;
     if (expression) {
@@ -164,61 +215,56 @@ export class Director {
       if (beat.step === 'motion' && motion) return { ...base, key: 'motion:' + id, facing: 'down', action: motion,
         once: { seconds: this.clipLength(motion), end: () => { beat.step = 'gaze'; } } };
       if (beat.step === 'gaze') {
-        const stations = this.room.stations;
-        const focus = { user: stations.front, desk: stations.desk_seat, assistant: stations.machine, away: stations.window };
-        return { ...base, key: 'gaze:' + id,
-          facing: cue.gaze_target === 'user' ? 'down' : facingToward(stations.tablet, focus[cue.gaze_target], 'down'),
-          once: { seconds: cue.gaze_target === 'user' ? 3 : 1.2,
-            end: () => { beat.step = cue.gaze_target === 'user' ? 'front' : 'end'; } } };
+        const gaze = this.beat(`dialogue.gaze.${cue.gaze_target}`, 'dialogue', () => {
+          beat.step = cue.gaze_target === 'user' ? 'front' : 'end';
+        });
+        return { ...gaze, key: 'gaze:' + id };
       }
-      if (beat.step === 'front') return { ...base, key: 'front:' + id, station: 'front',
+      if (beat.step === 'front') return { ...base, key: 'front:' + id, station: this.room.anchors.entry,
         once: { seconds: 2, end: () => { beat.step = 'end'; } } };
     }
-    if (dialogue.listening()) return { ...base, key: 'listen', action: 'listen_tablet' };
+    if (dialogue.listening()) return this.beat('dialogue.listen', 'dialogue');
     if (this.pixel !== 'DELEGATING' && quiet < 6_000 && this.goal?.layer === 'dialogue') {
       return { ...base, key: 'hold-reply', station: this.goal.station, facing: this.facing };
     }
-    if (this.pixel === 'VERDICT_SPEAKING') return { ...base, key: 'verdict', action: 'reply_tablet' };
+    if (this.pixel === 'VERDICT_SPEAKING') return { ...this.beat('dialogue.reply', 'dialogue'), key: 'verdict' };
   }
 
   private ordinaryWork(): Goal | undefined {
     if (!working(this.pixel)) return;
-    if (this.delegation === 'collect') return {
-      key: 'collect', layer: 'work', station: 'tablet', action: 'listen_tablet',
-      once: { seconds: 0.4, end: () => { this.delegation = 'deliver'; } },
-    };
-    if (this.delegation === 'deliver') return {
-      key: 'deliver', layer: 'work', station: 'machine', action: 'feed_scroll', carrying: true,
-      once: { seconds: 0.8, end: () => { this.delegation = 'done'; }, single: true },
-    };
-    if (this.pixel === 'DELEGATING') return ease('work', undefined, 'machine');
+    if (this.delegation === 'collect') {
+      return this.beat('delegate.collect', 'work', () => { this.delegation = 'deliver'; });
+    }
+    if (this.delegation === 'deliver') {
+      return this.beat('delegate.deliver', 'work', () => { this.delegation = 'done'; });
+    }
+    if (this.pixel === 'DELEGATING') return this.beat('work.supervise', 'work');
   }
 
-  private choose(input: DirectorInput, quiet: number, timeline: PhainonTimeline, period: DayPeriod): Goal {
+  private choose(input: DirectorInput, quiet: number, period: DayPeriod): Goal {
     const scripted = this.keyWork() ?? this.conversation(quiet) ?? this.ordinaryWork();
     const layer = scripted?.layer ?? (working(this.pixel) ? 'work' : 'life');
-    if (this.waving) return { layer, key: 'wave', action: 'wave', facing: 'down',
-      once: { seconds: 0.6, end: () => { this.waving = false; }, single: true } };
+    if (this.waving) return this.beat('greet.wave', layer, () => { this.waving = false; });
     if (scripted) return scripted;
     const hour = input.now.getHours();
     if (layer === 'life' && (hour >= 23 || hour < 6) && quiet >= 180_000) {
-      return { key: 'sleep', layer: 'life', station: 'bed', action: 'sleep' };
+      return this.beat('life.sleep', 'life');
     }
     const schedule = layer === 'work' ? this.work : this.life;
-    const { action, station } = schedule.next(timeline, period);
+    const { action, station } = schedule.next(period);
     return { key: layer + ':' + (action ?? 'rest'), layer, action, station, schedule };
   }
 
   private place(goal: Goal, reduced: boolean) {
     const id = goal.station;
-    const station = id && this.room.stations[id];
-    if (id === this.readyAt && same(this.point, this.room.stations[this.readyAt])) {
+    const station = id && stationAt(this.room, id);
+    if (id === this.readyAt && same(this.point, stationAt(this.room, this.readyAt))) {
       this.route = [];
     } else if (!id || !station || reduced) {
       this.route = [];
       if (id && station) { this.point = station; this.readyAt = id; }
     } else if (this.target !== id || this.route.length === 0) {
-      const from = this.room.stations[this.readyAt];
+      const from = stationAt(this.room, this.readyAt);
       if (from.approach && same(this.point, from)) this.point = from.approach;
       this.route = this.nav.route(this.point, station.approach ?? station);
     }
@@ -260,8 +306,9 @@ export class Director {
     }
     if (goal.station) {
       this.readyAt = goal.station;
-      this.point = this.room.stations[goal.station];
-      this.facing = this.room.stations[goal.station].facing;
+      const station = stationAt(this.room, goal.station);
+      this.point = station;
+      this.facing = station.facing;
     }
     if (goal.facing) this.facing = goal.facing;
     this.play(goal.action ?? directional('idle', this.facing), seconds);
@@ -270,14 +317,15 @@ export class Director {
   }
 
   private act(goal: Goal, seconds: number, reduced: boolean) {
-    if (this.goal?.key !== goal.key && this.action === 'sleep') this.wakeTime = 1.2;
+    const wake = this.choreography['life.wake'];
+    if (this.goal?.key !== goal.key && this.action === this.choreography['life.sleep'].action) this.wakeTime = wake.seconds!;
     if (this.wakeTime > 0) {
       const played = Math.min(seconds, this.wakeTime);
-      this.play('wake', played);
+      this.play(wake.action!, played);
       this.wakeTime -= played;
       return;
     }
-    if (this.goal?.key !== goal.key && this.goal && !reduced && !this.route.length && this.action !== 'wake') {
+    if (this.goal?.key !== goal.key && this.goal && !reduced && !this.route.length && this.action !== wake.action) {
       const cycle = this.clipLength(this.action);
       const phase = this.actionTime % cycle;
       if (phase > 1e-6 && (!this.goal.once || this.actionTime < this.goal.once.seconds)) {
@@ -299,24 +347,25 @@ export class Director {
     if (input.pixelState !== undefined) this.setPixel(input.pixelState);
     const time = input.eventTime ?? performance.now();
     const period = periodAt(input.now);
-    const timeline = input.timeline === 'v36_khaslana' ? input.timeline : 'pre34';
     const quiet = this.dialogue.settledFor(time);
-    const goal = this.choose(input, quiet, timeline, period);
+    const goal = this.choose(input, quiet, period);
     this.act(goal, dtSeconds, input.reduced);
-    const mouth = this.action === 'reply_tablet' && this.dialogue.mouthOpen(time, input.lipEnergy);
+    const reply = this.choreography['dialogue.reply'];
+    const wake = this.choreography['life.wake'];
+    const mouth = this.action === reply.action && this.dialogue.mouthOpen(time, input.lipEnergy) ? reply.mouth : undefined;
     const options = this.action === this.goal?.action ? this.goal.once : undefined;
-    const duration = this.action === 'wake' ? 1.2 : options?.single ? options.seconds : undefined;
+    const duration = this.action === wake.action ? wake.seconds : options?.single ? options.seconds : undefined;
     const actionTime = duration === undefined ? this.actionTime
       : Math.min(0.999, this.actionTime / duration) * this.clipLength(this.action);
-    const snapshot = input.reduced ? { actionFrame: (this.action === 'wake' ? this.actionTime >= 0.6
+    const snapshot = input.reduced ? { actionFrame: (this.action === wake.action ? this.actionTime >= wake.seconds! / 2
       : options && this.actionTime >= options.seconds / 2) ? 'last' as const : 'first' as const } : {};
     return {
-      x: this.point.x, y: this.point.y, period, timeline, actionTime,
-      action: mouth ? 'reply_tablet_open' : this.action, flip: this.facing === 'left', ...snapshot,
+      x: this.point.x, y: this.point.y, period, actionTime,
+      action: mouth ?? this.action, flip: this.facing === 'left', ...snapshot,
       focus: goal.layer === 'life' ? this.point : this.room.camera.focus[goal.layer],
       ...(input.typing && goal.layer !== 'dialogue' ? { lookAt: this.room.camera.focus.dialogue } : {}),
       tablet: this.pixel === 'WAITING_APPROVAL' ? 'approval' : this.dialogue.tablet(time, !!input.typing),
-      chimeraSleep: this.action === 'sleep',
+      companionSleep: this.action === this.choreography['life.sleep'].action,
     };
   }
 }

@@ -6,25 +6,26 @@ import './interaction.css';
 export interface InteractionPoint { x: number; y: number }
 export interface InteractionRect extends InteractionPoint { width: number; height: number }
 
-type Action = 'focus_input' | 'focus_approval' | 'open_error' | 'wave' | 'nuzzle';
+type Action = 'focus_input' | 'open_approval' | 'open_failure' | 'wave' | 'nuzzle';
 type Hint = 'delegation_summary' | 'recent_read' | 'recent_change' | 'recent_command' | 'task_summary';
 
 export interface RoomHotspot {
   label: string;
   rect: InteractionRect;
-  relativeTo?: 'phainon' | 'chimera' | 'owl';
+  relativeTo?: 'actor' | 'companion' | 'helper';
   states?: readonly PixelState[];
   action?: Action;
   hint?: Hint;
 }
 
 export interface InteractionFrame {
+  name: string;
   hotspots: Readonly<Record<string, RoomHotspot>>;
   project: (rect: InteractionRect) => InteractionRect;
   pixelSize: number;
   viewport?: { width: number; height: number };
-  phainon?: InteractionPoint;
-  chimera?: InteractionPoint;
+  actor?: InteractionPoint;
+  companion?: InteractionPoint;
   owls?: readonly (InteractionPoint & { id: string })[];
 }
 
@@ -75,7 +76,7 @@ function targetsFor(frame: InteractionFrame, pixel?: PixelCue, text?: Interactio
   const activeOwls = pixel?.active_subagents.slice(0, 3);
   for (const [key, hotspot] of Object.entries(frame.hotspots)) {
     if (hotspot.states && !hotspot.states.includes(pixel?.pixel_state ?? 'IDLE')) continue;
-    if (hotspot.action === 'focus_approval' && !pixel?.approval) continue;
+    if (hotspot.action === 'open_approval' && !pixel?.approval) continue;
 
     function add(id: string, hint: string | undefined, position?: InteractionPoint) {
       if (!hotspot.action && hint === undefined) return;
@@ -85,7 +86,7 @@ function targetsFor(frame: InteractionFrame, pixel?: PixelCue, text?: Interactio
       targets.push({ id, label: hotspot.label, rect, action: hotspot.action, hint });
     }
 
-    if (hotspot.relativeTo === 'owl') {
+    if (hotspot.relativeTo === 'helper') {
       for (const owl of frame.owls ?? []) {
         if (activeOwls?.includes(owl.id)) add(key + ':' + owl.id, text?.owlSummaries?.[owl.id], owl);
       }
@@ -123,15 +124,15 @@ export function StageInteractions({ frame, pixel, text, onFocusInput, onFocusApp
   function activate(target: Target) {
     switch (target.action) {
       case 'focus_input': onFocusInput(); break;
-      case 'focus_approval': if (approvalId) onFocusApproval(approvalId); break;
-      case 'open_error': onOpenError(); break;
+      case 'open_approval': if (approvalId) onFocusApproval(approvalId); break;
+      case 'open_failure': onOpenError(); break;
       case 'wave': onWave(); break;
       case 'nuzzle': onNuzzle(); break;
       default: setDismissed(false);
     }
   }
 
-  return <div ref={layer} className="pixel-interaction-layer" role="group" aria-label="麦田小屋" tabIndex={0}
+  return <div ref={layer} className="pixel-interaction-layer" role="group" aria-label={frame.name} tabIndex={0}
     style={{ '--pixel-focus-size': frame.pixelSize + 'px' } as CSSProperties}
     onKeyDown={event => {
       if (event.key === 'Escape' && targets.some(target => target.id === activeHint && target.hint !== undefined)) {
@@ -153,10 +154,10 @@ export function StageInteractions({ frame, pixel, text, onFocusInput, onFocusApp
           onBlur={() => setFocused(old => old === target.id ? undefined : old)}
           onKeyDown={event => {
             // 等到松开 Enter 再转移焦点，长按不会继续触发授权笺里的按钮。
-            if (target.action === 'focus_approval' && event.key === 'Enter') event.preventDefault();
+            if (target.action === 'open_approval' && event.key === 'Enter') event.preventDefault();
           }}
           onKeyUp={event => {
-            if (target.action !== 'focus_approval' || event.key !== 'Enter') return;
+            if (target.action !== 'open_approval' || event.key !== 'Enter') return;
             event.preventDefault();
             event.currentTarget.click();
           }}

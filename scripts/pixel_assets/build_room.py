@@ -10,7 +10,7 @@ from build_atlases import Frame, keyed_rgba, pack_atlas, palette_image, quantize
 
 
 ROOT = Path(__file__).resolve().parents[2]
-ASSETS = ROOT / 'assets' / 'pixel-room'
+ASSETS = ROOT / 'assets' / 'characters' / 'phainon' / 'workshop'
 TIMES = ('dawn', 'noon', 'afternoon', 'dusk', 'night')
 TIMELINES = ('pre34', 'v36_khaslana')
 FURNITURE = ('bed', 'desk', 'lyre', 'rug', 'shelf', 'tablet', 'jars', 'fence', 'olive')

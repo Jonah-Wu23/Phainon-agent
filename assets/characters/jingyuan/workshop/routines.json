@@ -1,0 +1,15 @@
+{
+  "life":[
+    {"action":"choose_move","station":"board_side","duration":[20,60],"weights":[2,3,3,2,2]},
+    {"action":"pour_tea","station":"tea_seat","duration":[15,35],"weights":[3,2,3,3,1]},
+    {"action":"watch_clouds","station":"cloud_window","duration":[15,45],"weights":[4,1,1,4,1]},
+    {"action":"nap","station":"chaise","duration":[30,90],"weights":[1,2,3,2,4]},
+    {"action":"play_with_mimi","station":"mimi_corner","duration":[15,32],"weights":[2,2,1,2,1]},
+    {"action":"consult_archive","station":"archive","duration":[10,30],"weights":[2,2,2,1,1]}
+  ],
+  "work":[
+    {"action":"assess_position","station":"board_side","duration":[20,40],"weights":[3,3,3,3,3]},
+    {"action":"read_dossier","station":"decree_desk","duration":[18,32],"weights":[2,2,2,2,2]},
+    {"action":"review_position","station":"board_side","duration":[15,35],"weights":[1,1,1,1,1]}
+  ]
+}
