@@ -80,6 +80,7 @@ Thumbs.db
 .vscode/*
 !.vscode/extensions.json
 .idea/
+/.agents/
 *.log
 
 # Android 远程端：SDK 路径、构建产物与签名密钥不进 Git
