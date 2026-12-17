@@ -2,9 +2,13 @@
   <img src="desktop/src-tauri/icons/icon.png" alt="Phainon Agent" width="112" />
 </p>
 
-<h1 align="center">Phainon Agent · 白厄桌面端</h1>
+<h1 align="center">Phainon Agent · 桌面 AI 伴侣</h1>
 
-<p align="center">给白厄写封信，和他一起完成事情。</p>
+<p align="center">在白厄的画室写信，或去景元的云庭棋室坐一会儿。</p>
+
+开发版 v0.2.0 可从标题栏的角色名打开收藏册。选择角色后可以继续当前项目的最近会话，也可以另起一段对话。执行期间请回到原会话处理审批。白厄与景元共享普通时间线里的项目进展，私人记忆留在各自的时间线里。
+
+内置角色由 [角色清单](config/characters) 注册。景元的 [浮生棋局](docs/design/jingyuan-floating-chessboard.md) 支持云庭昼和灯下夜。模型、动作与参考声音由本地打包环境提供，源码仓库不含这些素材。
 
 <p align="center">
   <a href="https://github.com/Jonah-Wu23/Phainon-agent/releases/tag/v0.1.8"><img src="https://img.shields.io/badge/version-v0.1.8-E8B25C" alt="Version 0.1.8" /></a>

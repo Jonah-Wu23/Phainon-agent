@@ -1,6 +1,6 @@
 # 系统总架构设计（System Architecture）
 
-本文档定义 Phainon Agent 的顶层分层、进程与窗口拓扑、桌面版 DSH 复用机制、统一角色数据包规范（`CharacterBundle`）与资源边界。
+本文档定义 Phainon Agent 的进程与窗口拓扑、桌面版 DSH 复用机制、角色体验包与导入素材的分发方式。
 
 ---
 
@@ -9,7 +9,7 @@
 ```mermaid
 flowchart TB
     subgraph Shell["Tauri v2 Windows 桌面主壳 (Rust + WebView2)"]
-        WMain["主窗口 main（画架信笺）\n左侧信纸：自然对话流 · 工作笺/授权笺/细节纸 · 情绪头像 · 小奇美拉 · 设置与画室\n右侧画架（单活跃互斥）：静息官图 / 3D 白厄模块 / PixiJS 像素工坊模块"]
+        WMain["主窗口 main（画架信笺）\n左侧信纸：自然对话流 · 工作笺/授权笺/细节纸 · 情绪头像 · 输入框宠物 · 设置与画室\n右侧画架：静息画 / 3D 舞台 / PixiJS 像素工坊"]
         W3D["可选桌面伙伴窗 stage-3d\n无边框透明窗 · 复用同一 3D 舞台模块\n弹出时主窗画架释放 3D 并退回静息官图"]
         RustHost["Rust 宿主层\n主窗与 stage-3d 伙伴窗生命周期 · Windows Job Object 进程托管\n本地资产协议 phainon-asset://（素材库与角色包作用域）· 原生文件选择"]
     end
@@ -20,7 +20,7 @@ flowchart TB
         Bus["JSONL / WebSocket 服务 + 多窗口 EventFanout"]
         Orch["双轨编排器 (Orchestrator)\n审批裁决 · 文件沙箱 · 在场节拍 · 白盒裁决"]
         VSM["统一视觉状态机 (VisualStateMachine)\n输出归一化 VisualStageEvent"]
-        CharEngine["角色资产引擎\n内置唯一白厄 + SillyTavern v2/v3 + CharacterBundle"]
+        CharEngine["角色注册与素材库\n白厄、景元、SillyTavern v2/v3"]
         Voice["语音子系统\nPTT + Silero VAD · DashScope 默认 · 可选本地 SenseVoice/GPT-SoVITS"]
         Store["SQLite 持久化\n会话 · 消息 · 多维作用域长期记忆 · 资产索引"]
     end
@@ -80,8 +80,8 @@ flowchart TB
   - 3D 舞台模块（`desktop/src/windows/stage-3d/`）与像素工坊模块（`desktop/src/windows/stage-pixel/`）直接挂载在 `main` 的右侧画架中，共享主窗事件流，彼此代码与渲染上下文完全解耦；`stage-pixel` 不再单独开窗；
   - 用户点击「请他到桌面上」时，主窗先释放画架上的 3D 渲染器并退回静息官图，再打开无边框透明窗口 `stage-3d`（加载同一 3D 舞台模块并连接同一本地回环 WS 端点）；任意窗口刷新或重开时执行 `bootstrap/snapshot` 全量对账，保证零漂移。
 - **GPU 显存单活跃互斥策略**：
-  - **平时**：画架运行 3D 白厄（说话、聆听、触摸或鼠标悬停时 60fps，其余时间 30fps），像素工坊 Ticker 保持停止（0fps）；
-  - **执行期间**：白厄自主委派发出 `delegation.dispatched` 后，画架覆笔转到像素工坊（Ticker 上限 30fps）并立即暂停 3D 渲染（`requestAnimationFrame` 与 Ammo.js 物理步进停止）；裁决完成后停留 8 秒自动覆笔回 3D 并停掉像素工坊 Ticker（用户也可随时在画签手动切换）；
+  - **平时**：画架运行当前角色的 3D 舞台（说话、聆听、触摸或鼠标悬停时 60fps，其余时间 30fps），像素工坊 Ticker 保持停止（0fps）；
+  - **执行期间**：角色自主委派发出 `delegation.dispatched` 后，画架转到该角色的像素工坊（Ticker 上限 30fps）并立即暂停 3D 渲染（`requestAnimationFrame` 与 Ammo.js 物理步进停止）；裁决完成后停留 8 秒自动返回 3D 并停掉像素工坊 Ticker（用户也可随时在画签手动切换）；
   - **遮挡、休眠与释放**：窗口隐藏/最小化或细节纸完全盖住画架时，渲染全部暂停；任一舞台暂停满 10 分钟或开启省电时释放几何体、贴图与物理世界；桌面伙伴窗打开且画架进入像素工坊时默认停帧（仅用户主动开启「工作时也让桌面上的他动起来」时以 20fps 运行）；舞台渲染异常或 `webglcontextlost` 就地回退至静息官图并展示原始错误，不影响信纸对话、授权与细节纸。
 
 ---
@@ -111,11 +111,20 @@ flowchart TB
 
 ---
 
-## 四、统一角色数据包规范（`CharacterBundle`）
+## 四、角色体验包与导入角色
 
-软件**内置唯一角色：白厄（Phainon）**；协作编程助手**固定为「神秘的古代机械」（不可更换）**，即使用户导入并绑定其他酒馆角色卡，底层执行、主工作台助手位与像素工坊助手对接的始终是神秘的古代机械。所有用户自建与导入的角色，与内置白厄共享完全同一套数据结构与运行底座。
+白厄为默认角色，委派对象为神秘的古代机械。景元的委派对象为工造司机巧。导入的酒馆角色卡采用古代机械。所有角色沿用同一对话、执行、审批与裁决链路。
 
-### 1. 逻辑结构
+### 1. 内置角色体验包
+
+[角色注册表](../../src/phainon_agent/characters/registry.py)扫描 `config/characters/*/character.yaml`。清单声明角色、时间线、默认主题、委派对象与语音样本，时间线引用该角色目录内的人格、台词规范与世界书。白厄的 `pre34` 时间线声明封存，世界书仅允许 Tier 1。`library.characters.list` 提供角色收藏册所需的角色与时间线，`library.stage.assets` 按当前角色与时间线返回舞台包。
+
+表达素材随安装包分发，放在 `assets/characters/<id>/`。主题由明暗变量 `theme/tokens.json` 与桌面内置皮肤组成。工坊由 `workshop/room.json`、图集、编舞、日程和助手实现组成。像素角色与输入框宠物位于 `pixel/`，头像和静息画分别位于 `avatar/emotions/` 与 `easel/gallery/`。本地 3D 模型与动作依相对路径读取。
+
+SQLite v5 按角色与时间线保存私人记忆。项目记忆按记忆域和项目共享，并记录写入者；全局记忆按记忆域共享。白厄 `pre34`、景元与导入角色使用 `shared`，白厄 `v36_khaslana` 使用独立的 `khaslana`。旧项目和全局记忆迁移时，同域、同目标、同键保留较新的记录。会话历史按会话独立保存。
+
+### 2. 导入角色目录
+
 ```text
 CharacterBundle (持久化于 %LOCALAPPDATA%\PhainonAgent\characters\<character_id>\)
 ├── card.json / card.png          # 标准 SillyTavern Character Card v2/v3（保留所有第三方未知字段）
@@ -137,7 +146,7 @@ CharacterBundle (持久化于 %LOCALAPPDATA%\PhainonAgent\characters\<character_
     └── voice.json                # voice_id、语速、情感参数
 ```
 
-### 2. SillyTavern v2/v3 扩展挂载点
+### 3. SillyTavern v2/v3 扩展挂载点
 导入/导出酒馆卡时，所有本应用专属扩展字段统一写入 `data.extensions.phainon_agent`（协作助手固定为 `ancient_machine`，不支持角色卡覆盖）：
 ```json
 {
