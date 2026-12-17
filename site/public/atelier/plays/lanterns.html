@@ -1,0 +1,127 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>天灯 · 夏夜</title>
+<style>
+*{box-sizing:border-box}html,body{margin:0;height:100%;overflow:hidden}body{background:#090f20;color:#f4e5cc;font-family:"Songti SC","STSong","SimSun",serif}
+main{height:100%;position:relative;isolation:isolate;overflow:hidden;cursor:crosshair;touch-action:manipulation;background:radial-gradient(ellipse at 54% 77%,#654957 0%,#312d46 28%,#141d35 58%,#090f20 90%)}
+canvas,.land{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}canvas{z-index:2}.land{z-index:1}.frame{position:absolute;inset:clamp(14px,3vw,42px);border:1px solid #f3d4a12b;pointer-events:none;z-index:3}
+header{position:absolute;z-index:3;top:clamp(39px,8vh,100px);left:clamp(32px,8vw,120px);pointer-events:none}.label{display:flex;align-items:center;gap:12px;color:#e0bb8b;font-size:.76rem;letter-spacing:.26em;margin:0}.label::before{content:"";width:22px;height:1px;background:currentColor}h1{font-weight:400;font-size:clamp(3.4rem,9vw,8rem);letter-spacing:.16em;margin:.17em 0 .12em;text-shadow:0 4px 45px #f1b86c32}.verse{margin:0;color:#e3cbb9;font-size:clamp(.84rem,1.5vw,1.07rem);letter-spacing:.16em}
+footer{position:absolute;z-index:3;bottom:max(35px,7vh);left:0;right:0;display:grid;justify-items:center;gap:12px;pointer-events:none}button{pointer-events:auto;cursor:pointer;min-height:46px;padding:9px 25px;border:1px solid #edc08c83;border-radius:40px;background:#181621da;color:#ffe2b6;font:inherit;letter-spacing:.18em;transition:background .25s,box-shadow .25s}button:hover,button:focus-visible{background:#493145;box-shadow:0 0 27px #ffad5350}button:focus-visible{outline:2px solid #ffe2b6;outline-offset:4px}output{font-size:.78rem;color:#ead2bc;letter-spacing:.13em}
+</style>
+<main id="night">
+<canvas id="sky" aria-hidden="true"></canvas>
+<svg class="land" viewBox="0 0 1440 900" preserveAspectRatio="none" aria-hidden="true">
+<defs><linearGradient id="lake" x2="0" y2="1"><stop stop-color="#3c3349"/><stop offset="1" stop-color="#101522"/></linearGradient><radialGradient id="haze"><stop stop-color="#d39186" stop-opacity=".24"/><stop offset="1" stop-color="#d39186" stop-opacity="0"/></radialGradient></defs>
+<path fill="#40354a" d="M0 609 Q130 600 214 538 T388 570 Q472 609 548 575 T691 570 T849 583 Q925 558 972 510 T1076 523 Q1167 578 1236 542 T1440 471 V900 H0Z"/>
+<path fill="#29263c" d="M0 558 Q87 543 151 576 T300 597 Q400 575 499 632 T688 647 Q777 634 859 604 T1007 614 Q1093 635 1162 595 T1290 546 Q1362 530 1440 566 V900 H0Z"/>
+<path fill="url(#lake)" d="M0 674 Q370 663 670 672 T1440 662 V900 H0Z"/>
+<ellipse cx="780" cy="684" rx="525" ry="83" fill="url(#haze)"/>
+<path fill="#151a2b" d="M0 585 Q115 592 210 652 T563 684 Q407 706 262 709 Q141 716 0 753Z M1440 579 Q1345 586 1284 624 T1004 674 Q1207 680 1287 702 T1440 740Z"/>
+<path fill="#0c111e" d="M0 761 Q108 752 199 793 T451 900 H0Z M1440 744 Q1343 751 1287 780 T1042 900 H1440Z"/>
+</svg>
+<div class="frame" aria-hidden="true"></div>
+<header><p class="label">夏夜 · 湖畔</p><h1>天灯</h1><p class="verse">山色入夜，灯火随风。</p></header>
+<footer><button id="launch" type="button">放一盏灯</button><output id="count" aria-live="polite">轻点夜空，放飞孔明灯</output></footer>
+</main>
+<script>
+const scene = document.querySelector('#night');
+const canvas = document.querySelector('#sky');
+const launch = document.querySelector('#launch');
+const count = document.querySelector('#count');
+const ctx = canvas.getContext('2d');
+const still = matchMedia('(prefers-reduced-motion: reduce)');
+const tau = 2 * Math.PI;
+let width, height, total = 0;
+const lights = [];
+let seed = 19;
+const random = () => ((seed = (Math.imul(1664525, seed) + 1013904223) >>> 0) / 4294967296);
+const stars = Array.from({length:160}, () => [random(), random() * .63, random(), random()]);
+const ripples = Array.from({length:52}, () => [random(), random(), random()]);
+function resize() {
+  const dpr = Math.min(devicePixelRatio, 2);
+  width = scene.clientWidth; height = scene.clientHeight;
+  canvas.width = Math.round(width * dpr); canvas.height = Math.round(height * dpr);
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+}
+addEventListener('resize', resize);
+resize();
+function halo(x,y,r,rgb,alpha) {
+  const gradient = ctx.createRadialGradient(x,y,0,x,y,r);
+  gradient.addColorStop(0,`rgba(${rgb},${alpha})`);
+  gradient.addColorStop(1,`rgba(${rgb},0)`);
+  ctx.fillStyle = gradient;
+  ctx.fillRect(x-r,y-r,r*2,r*2);
+}
+function lantern(x,y,size,tilt,alpha,heat) {
+  ctx.save(); ctx.translate(x,y); ctx.rotate(tilt); ctx.scale(size,size); ctx.globalAlpha = alpha;
+  halo(0,4,43,'255,127,52',.37 * heat);
+  const paper = ctx.createLinearGradient(-13,-16,13,12);
+  paper.addColorStop(0,'#8d382f'); paper.addColorStop(.42,'#ef8050'); paper.addColorStop(.78,'#ffd285'); paper.addColorStop(1,'#b94c31');
+  ctx.beginPath(); ctx.moveTo(-11,-14); ctx.bezierCurveTo(-6,-19,6,-19,11,-14); ctx.bezierCurveTo(16,-8,15,6,9,13); ctx.quadraticCurveTo(0,16,-9,13); ctx.bezierCurveTo(-15,6,-16,-8,-11,-14); ctx.closePath();
+  ctx.fillStyle=paper; ctx.fill(); ctx.strokeStyle='#ffca8670'; ctx.lineWidth=.7; ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(-4,-16); ctx.quadraticCurveTo(-8,0,-4,13); ctx.moveTo(4,-16); ctx.quadraticCurveTo(8,0,4,13); ctx.stroke();
+  ctx.beginPath(); ctx.ellipse(0,13,8,2.35,0,0,tau); ctx.fillStyle='#843d32'; ctx.fill();
+  halo(0,10,9,'255,221,132',.82 * heat);
+  ctx.beginPath(); ctx.ellipse(0,10,1.8,2.9 * heat,0,0,tau); ctx.fillStyle='#fff3bb'; ctx.fill();
+  ctx.restore();
+}
+const distant = [[.52,.42,.31],[.66,.36,.22],[.71,.49,.41],[.82,.32,.17],[.61,.53,.19],[.89,.47,.21]];
+function frame(now) {
+  const t = still.matches ? 0 : now / 1000;
+  ctx.clearRect(0,0,width,height);
+  for (const [x,y,s,p] of stars) {
+    ctx.fillStyle = `rgba(240,220,204,${.15 + s * .48 + Math.sin(t*.9+p*20)*.1})`;
+    ctx.beginPath(); ctx.arc(x*width,y*height,.35+s*.88,0,tau); ctx.fill();
+  }
+  const mx = width*.77, my = height*.226, mr = Math.min(width*.073,height*.115,102);
+  halo(mx,my,mr*2.8,'255,199,154',.22);
+  const moon = ctx.createLinearGradient(mx,my-mr,mx,my+mr);
+  moon.addColorStop(0,'#fff0d5'); moon.addColorStop(1,'#d69b90');
+  ctx.fillStyle = moon; ctx.beginPath(); ctx.arc(mx,my,mr,0,tau); ctx.fill();
+  ctx.save(); ctx.clip();
+  halo(mx-mr*.37,my+mr*.12,mr*.67,'157,94,101',.34);
+  halo(mx+mr*.34,my-mr*.36,mr*.43,'184,115,105',.27);
+  halo(mx+mr*.32,my+mr*.72,mr*.5,'155,93,110',.4);
+  ctx.restore();
+  for (const [x,y,s] of ripples) {
+    const line = 5+s*(16+y*38);
+    const px = width*(.22+x*.58) + Math.sin(t*.65+y*29)*4;
+    const py = height*(.747+y*.179);
+    ctx.fillStyle=`rgba(239,174,144,${(.035+s*.13)*(1-y*.6)})`;
+    ctx.fillRect(px-line/2,py,line,1);
+  }
+  distant.forEach(([x,y,s],i) => lantern(x*width+Math.sin(t*.45+i)*5,y*height+Math.sin(t*.55+i)*7,s,.08*Math.sin(t+i),.66,1));
+  for (let i=lights.length-1;i>=0;i--) {
+    const light=lights[i], age=(now-light.start)/1000, p=Math.min(age/light.life,1);
+    if (p >= 1 && !still.matches) { lights.splice(i,1); continue; }
+    const x=light.x*width, y=light.y*height;
+    if (still.matches) { lantern(x,y,.78,light.lean,.95,1); continue; }
+    const px=x+light.drift*p+Math.sin(p*8)*20*p;
+    const py=y-(y+55)*Math.pow(p,1.09);
+    lantern(px,py,(.98-.68*p)*Math.min(1,.7+age*1.4),light.lean*Math.sin(age*1.4),Math.min(1,.35+age*2,(1-p)*5),.95+Math.sin(age*13)*.1);
+    if (age < .8) {
+      for (let j=0;j<8;j++) {
+        const angle=j*tau/8;
+        ctx.fillStyle=`rgba(255,193,113,${(1-age/.8)*.8})`;
+        ctx.beginPath(); ctx.arc(x+Math.cos(angle)*age*44,y+Math.sin(angle)*age*44,1.25,0,tau); ctx.fill();
+      }
+    }
+  }
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+function release(x,y) {
+  lights.push({x,y,start:performance.now(),life:8+random()*5,drift:(random()-.4)*155,lean:(random()-.5)*.42});
+  if (lights.length > 80) lights.shift();
+  count.textContent = `已放飞 ${++total} 盏天灯`;
+}
+scene.addEventListener('click',event => {
+  if (launch.contains(event.target)) return;
+  const bounds=scene.getBoundingClientRect();
+  release((event.clientX-bounds.left)/width,(event.clientY-bounds.top)/height);
+});
+launch.addEventListener('click',() => release(.42+random()*.16,.75));
+</script>
+</html>

@@ -99,25 +99,15 @@ const prewarm = new IntersectionObserver(entries => {
 }, { rootMargin: '800px 0px' });
 prewarm.observe(rooms);
 
-const cutSession = document.querySelector<HTMLElement>('.cut-session')!;
-const cutSteps = cutSession.querySelectorAll<HTMLButtonElement>('[data-cut-step]');
-const cutPanes = cutSession.querySelectorAll<HTMLElement>('[data-cut-pane]');
-for (const step of cutSteps) {
-  step.addEventListener('click', () => {
-    for (const button of cutSteps) button.setAttribute('aria-pressed', String(button === step));
-    for (const pane of cutPanes) pane.hidden = pane.dataset.cutPane !== step.dataset.cutStep;
-  });
-}
-
-const portraits = document.querySelectorAll<HTMLButtonElement>('[data-portrait]');
-const images = document.querySelectorAll<HTMLImageElement>('[data-portrait-image]');
-for (const portrait of portraits) {
-  portrait.addEventListener('click', () => {
-    const character = portrait.dataset.portrait;
-    for (const button of portraits) button.setAttribute('aria-pressed', String(button === portrait));
-    for (const image of images) image.hidden = image.dataset.portraitImage !== character;
-    portrait.closest<HTMLElement>('.companions')!.dataset.character = character;
-  });
+for (const session of document.querySelectorAll<HTMLElement>('[data-session]')) {
+  const steps = session.querySelectorAll<HTMLButtonElement>('[data-work-step]');
+  const panes = session.querySelectorAll<HTMLElement>('[data-work-pane]');
+  for (const step of steps) {
+    step.addEventListener('click', () => {
+      for (const button of steps) button.setAttribute('aria-pressed', String(button === step));
+      for (const pane of panes) pane.hidden = pane.dataset.workPane !== step.dataset.workStep;
+    });
+  }
 }
 
 if (__ROOM_FILM__) {
