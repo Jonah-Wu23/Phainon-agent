@@ -5,6 +5,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 from uuid import UUID
 
+from phainon_agent.characters.registry import DEFAULT_CHARACTER_ID
 from phainon_agent.voice.contracts import voice_diagnostic
 
 if TYPE_CHECKING:
@@ -52,17 +53,21 @@ async def dispatch(sidecar: 'Sidecar', method, p, *, guard=None):
         character_id, timeline = p['character_id'], character.timeline_id
         if method == 'settings.voice.enroll':
             if p['source'] == 'bundled_phainon':
-                if character_id != 'phainon':
+                if character_id != DEFAULT_CHARACTER_ID:
                     raise ValueError('内置白厄样本仅可用于白厄。')
                 path = sidecar.desktop_preferences.bundled_phainon_voice_path
                 if path is None or not path.is_file():
                     raise FileNotFoundError('未找到内置白厄参考音频 phainon_concat.wav。')
+            elif p['source'] == 'bundled_character':
+                path = sidecar.library.reference_voice(character_id)
+                if path is None or not path.is_file():
+                    raise FileNotFoundError(f'{character.name}的内置参考音频不可用。')
             elif p['source'] == 'file':
                 if not p.get('path'):
                     raise ValueError('请选择 WAV 格式参考音频')
                 path = Path(p['path'])
             else:
-                raise ValueError('请选择内置白厄样本或本地 WAV 音频。')
+                raise ValueError('请选择内置角色样本或本地 WAV 音频。')
             voice_id = await sidecar.voice_session().cloud().enroll(path)
             saved = sidecar.desktop_preferences.set_voice(
                 character_id, timeline, voice_id, apply_both_timelines=p.get('apply_both_timelines', True),
@@ -117,11 +122,13 @@ async def dispatch(sidecar: 'Sidecar', method, p, *, guard=None):
             return sidecar.library.bind_avatar_upload(p['character_id'], p['emotion'], p['image'], crop=p.get('crop'))
         return sidecar.library.bind_avatar(p['character_id'], p['emotion'], Path(p['path']), crop=p.get('crop'))
     if method == 'library.stage.assets':
-        return sidecar.library.stage_assets(p.get('character_id', 'phainon'), p.get('timeline_id'))
+        return sidecar.library.stage_assets(p.get('character_id', DEFAULT_CHARACTER_ID), p.get('timeline_id'))
     if method == 'library.theme.set':
         return sidecar.library.set_theme(p['character_id'], p['theme'])
     if method == 'library.cards.list':
         return sidecar.library.list_cards()
+    if method == 'library.characters.list':
+        return sidecar.library.list_characters()
     if method == 'library.cards.import':
         return sidecar.library.import_card(Path(p['path']))
     if method == 'library.cards.export':

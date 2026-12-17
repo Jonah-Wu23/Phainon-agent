@@ -1,9 +1,9 @@
 from typing import Any
 
 from .card_codec import CharacterCard
-from .phainon_loader import PhainonProfile, Worldbook, WorldbookEntry, load_ancient_machine_prompt
+from .phainon_loader import CharacterProfile, Worldbook, WorldbookEntry, load_ancient_machine_prompt
+from .registry import IMPORTED_TIMELINE
 
-IMPORTED_TIMELINE = "default"
 _POSITIONS = {0: "before_char", 1: "after_char", 4: "atDepth"}
 _ROLES = {0: "system", 1: "user", 2: "assistant"}
 _THEME_COLORS = ("accent", "accent_2", "shade")
@@ -117,7 +117,7 @@ def _worldbook(raw: object, char_name: str) -> tuple[Worldbook, ...]:
     ),)
 
 
-def profile_from_card(card: CharacterCard, character_id: str) -> PhainonProfile:
+def profile_from_card(card: CharacterCard, character_id: str) -> CharacterProfile:
     data = card.payload["data"]
     theme, _ = applicable_theme(card.phainon_extension)
 
@@ -130,7 +130,7 @@ def profile_from_card(card: CharacterCard, character_id: str) -> PhainonProfile:
         if value := text(key):
             sections.append(f"{label}：\n{value}")
 
-    return PhainonProfile(
+    return CharacterProfile(
         timeline_id=IMPORTED_TIMELINE, character_id=character_id, name=card.name,
         persona_prompt="\n\n".join(sections), assistant_prompt=load_ancient_machine_prompt(),
         default_theme="dawncloud_night" if theme and theme["base"] == "dark" else "okhema_daylight",

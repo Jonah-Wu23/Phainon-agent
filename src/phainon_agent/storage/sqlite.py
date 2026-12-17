@@ -11,7 +11,7 @@ from phainon_agent.core.dialogue import MemoryDraft, MemoryScope
 from phainon_agent.core.dialogue_context import MemoryContext, StoredMemory
 
 Document = dict[str, Any]
-_SCHEMA_VERSION = 4
+_SCHEMA_VERSION = 5
 _SCHEMA = """
 BEGIN IMMEDIATE;
 CREATE TABLE IF NOT EXISTS conversations (id TEXT PRIMARY KEY, data TEXT NOT NULL);
@@ -100,6 +100,48 @@ CREATE INDEX memories_context ON memories (
 PRAGMA user_version = 4;
 COMMIT;
 """
+_MIGRATION_V5 = """
+BEGIN IMMEDIATE;
+CREATE TABLE memories_v5 (
+    memory_id TEXT PRIMARY KEY,
+    scope TEXT NOT NULL CHECK(scope IN ('character', 'project', 'global')),
+    timeline_id TEXT NOT NULL,
+    target TEXT NOT NULL,
+    normalized_key TEXT NOT NULL,
+    key TEXT NOT NULL,
+    content TEXT NOT NULL,
+    character_id TEXT NOT NULL,
+    source_conversation_id TEXT NOT NULL REFERENCES conversations(id),
+    source_message_id TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    UNIQUE(scope, timeline_id, target, normalized_key)
+);
+WITH domains AS (
+    SELECT memory_id, scope,
+           CASE
+               WHEN scope = 'character' THEN timeline_id
+               WHEN timeline_id = 'v36_khaslana' THEN 'khaslana'
+               WHEN timeline_id IN ('pre34', 'default', 'luofu') THEN 'shared'
+               ELSE timeline_id
+           END AS realm,
+           target, normalized_key, key, content, character_id, source_conversation_id, source_message_id, updated_at
+    FROM memories
+), ranked AS (
+    SELECT *, ROW_NUMBER() OVER (
+        PARTITION BY scope, realm, target, normalized_key ORDER BY updated_at DESC, memory_id DESC
+    ) AS priority
+    FROM domains
+)
+INSERT INTO memories_v5 (memory_id, scope, timeline_id, target, normalized_key, key, content,
+                         character_id, source_conversation_id, source_message_id, updated_at)
+SELECT memory_id, scope, realm, target, normalized_key, key, content,
+       character_id, source_conversation_id, source_message_id, updated_at FROM ranked WHERE priority = 1;
+DROP TABLE memories;
+ALTER TABLE memories_v5 RENAME TO memories;
+CREATE INDEX memories_context ON memories (scope, timeline_id, target, updated_at DESC);
+PRAGMA user_version = 5;
+COMMIT;
+"""
 _MILLION = 1_000_000
 _MEMORY_FIELDS = (
     'memory_id', 'scope', 'key', 'content', 'character_id', 'timeline_id',
@@ -117,6 +159,10 @@ def _memory_target(context: MemoryContext, scope: MemoryScope) -> str:
         case 'global':
             return ''
     raise ValueError(f'Unsupported memory scope: {scope}')
+
+
+def _memory_timeline(context: MemoryContext, scope: MemoryScope) -> str:
+    return context.timeline_id if scope == 'character' else context.memory_realm
 
 
 def _memory_record(row: tuple) -> StoredMemory:
@@ -145,6 +191,9 @@ class SQLiteStore:
             version = 3
         if version == 3:
             self._db.executescript(_MIGRATION_V4)
+            version = 4
+        if version == 4:
+            self._db.executescript(_MIGRATION_V5)
         elif version != _SCHEMA_VERSION:
             self.close()
             raise ValueError(f"Unsupported SQLite schema version: {version}")
@@ -197,7 +246,14 @@ class SQLiteStore:
         return self._get("conversations", conversation_id)
 
     def list_conversations(self) -> list[Document]:
-        return self._list("SELECT data FROM conversations ORDER BY rowid")
+        return self._list("""
+            SELECT json_set(c.data, '$.last_message_at', json_extract(m.data, '$.timestamp'))
+            FROM conversations c
+            LEFT JOIN messages m ON m.cursor = (
+                SELECT cursor FROM messages WHERE conversation_id = c.id ORDER BY cursor DESC LIMIT 1
+            )
+            ORDER BY m.cursor DESC, c.rowid DESC
+        """)
 
     def delete_conversation(self, conversation_id: str) -> bool:
         args = (conversation_id,)
@@ -325,14 +381,14 @@ class SQLiteStore:
                     'INSERT INTO memories (memory_id, scope, timeline_id, target, normalized_key, key, '
                     'content, character_id, source_conversation_id, source_message_id, updated_at) '
                     'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) '
-                    'ON CONFLICT (scope, timeline_id, target, project_character_id, normalized_key) '
+                    'ON CONFLICT (scope, timeline_id, target, normalized_key) '
                     'DO UPDATE SET '
                     'key = excluded.key, content = excluded.content, character_id = excluded.character_id, '
                     'source_conversation_id = excluded.source_conversation_id, '
                     'source_message_id = excluded.source_message_id, updated_at = excluded.updated_at '
                     'WHERE memories.content != excluded.content '
                     f'RETURNING {_MEMORY_COLUMNS}',
-                    (uuid4().hex, scope, context.timeline_id, _memory_target(context, scope),
+                    (uuid4().hex, scope, _memory_timeline(context, scope), _memory_target(context, scope),
                      normalized_key, draft.key, draft.content, context.character_id,
                      conversation_id, message_id, now),
                 ).fetchone()
@@ -345,9 +401,8 @@ class SQLiteStore:
     ) -> list[StoredMemory]:
         rows = self._db.execute(
             f'SELECT {_MEMORY_COLUMNS} FROM memories WHERE scope = ? AND timeline_id = ? '
-            'AND target = ? AND project_character_id = ? ORDER BY updated_at DESC, memory_id LIMIT ?',
-            (scope, context.timeline_id, _memory_target(context, scope),
-             context.character_id if scope == 'project' else '', limit),
+            'AND target = ? ORDER BY updated_at DESC, memory_id LIMIT ?',
+            (scope, _memory_timeline(context, scope), _memory_target(context, scope), limit),
         )
         return [_memory_record(row) for row in rows]
 

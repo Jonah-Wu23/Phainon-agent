@@ -5,6 +5,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from phainon_agent.backend.sidecar import Sidecar
+from phainon_agent.characters.registry import DEFAULT_CHARACTER_ID, REGISTRY
 from phainon_agent.storage.sqlite import SQLiteStore
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -14,9 +15,11 @@ TARGET = 'workshop-status.txt'
 MISSING = 'workshop-missing.txt'
 DRAFT = 'status: draft\nnotes: keep\n'
 READY = 'status: ready\nnotes: keep\n'
-CHAT = '古代机械先继续忙。白厄，今天风这么大，你还会去麦田走走吗？只聊聊就好。'
+ROLE = REGISTRY.builtins[os.getenv('PHAINON_WORKSHOP_ACCEPTANCE_CHARACTER', DEFAULT_CHARACTER_ID)]
+CHAT = (f'{ROLE.assistant["name"]}先继续忙。{ROLE.name}，今天风这么大，'
+        '你平时会找什么地方休息？只聊聊就好。')
 TASK = (
-    f'请转交古代机械在当前项目里做一次检查。先用原生 read 读 {TARGET}，再用原生 edit 或 write '
+    f'请转交{ROLE.assistant["name"]}在当前项目里做一次检查。先用原生 read 读 {TARGET}，再用原生 edit 或 write '
     f'把 {TARGET} 中的 draft 改为 ready，保留其他内容。如果需要审批，请等我批准。'
     f'改好后用原生 subagent 工具派一个子代理独立计算 37 + 58，指定 provider={ROUTE["provider"]} '
     f'和 model={ROUTE["model"]}、reasoning_effort=high，等它结束。请用本机命令工具实际执行 git --version，再用原生 read 读一次不存在的 {MISSING}，'
@@ -90,11 +93,16 @@ async def scenario(app, work, pending, details):
         'dialogue': {'channel': 'dsh_subscription', **ROUTE},
     })
     catalog = await app.dispatch('settings.connections.models', {'channel': 'dsh_subscription'})
-    details['route_registered'] = ROUTE in catalog
+    details['route_registered'] = any(
+        all(entry.get(key) == value for key, value in ROUTE.items()) and entry.get('registered')
+        for entry in catalog
+    )
     if not details['route_registered']:
         raise WorkshopAcceptanceError('未注册验收模型')
     details['stage'] = 'session_open'
-    cid = (await app.dispatch('conversation.open', {'project_path': str(work)}))['conversation_id']
+    cid = (await app.dispatch('conversation.open', {
+        'project_path': str(work), 'character_id': ROLE.character_id,
+    }))['conversation_id']
 
     async def rpc(method, **params):
         return await app.dispatch(method, {'conversation_id': cid, **params})

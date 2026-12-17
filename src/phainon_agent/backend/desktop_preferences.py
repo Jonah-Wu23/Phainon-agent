@@ -9,13 +9,13 @@ from pydantic import (
 )
 
 from phainon_agent.backend.windows_credentials import protect_key, recover_key
+from phainon_agent.characters.registry import REGISTRY
 from phainon_agent.storage.sqlite import SQLiteStore
 from phainon_agent.voice.dashscope import parse_dashscope_base_url, resolve_dashscope_endpoint
 
 _PROFILE_ID = 'application.desktop'
 _KEY_REF = 'dashscope_api_key'
 _KEY_SCOPE = f'{_PROFILE_ID}:{_KEY_REF}'
-_PHAINON_TIMELINES = ('pre34', 'v36_khaslana')
 
 
 class DesktopPreferences(BaseModel):
@@ -173,8 +173,10 @@ class DesktopPreferenceStore:
         current, credentials = self._snapshot()
         voices = dict(current.voices)
         timelines = (timeline_id,)
-        if apply_both_timelines and character_id == 'phainon' and timeline_id in _PHAINON_TIMELINES:
-            timelines = _PHAINON_TIMELINES
+        pack = REGISTRY.builtins.get(character_id)
+        if apply_both_timelines and pack:
+            pack.timeline(timeline_id)
+            timelines = tuple(pack.manifest["character"]["timelines"])
         value = value.strip()
         for timeline in timelines:
             binding = f'{character_id}:{timeline}'

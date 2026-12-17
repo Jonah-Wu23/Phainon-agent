@@ -308,7 +308,7 @@ class ExecutionEvidence:
             if result[0] == path:
                 self._results.remove(result)
 
-    def work_result(self) -> str:
+    def work_result(self, assistant: str = '古代机械') -> str:
         if self._state == 'turn.cancelled' or self._last_approval == '取消':
             return '交办的事情取消了。'
         if self._last_approval == '拒绝':
@@ -320,9 +320,9 @@ class ExecutionEvidence:
         if self._state == 'turn.failed':
             return '那次工作没能办完。'
         if self._changed:
-            return ('搭档放行后，古代机械已经改好了。' if self._last_approval == '放行一次'
-                    else '古代机械已经改好了。')
-        return '古代机械已经结束了那次工作。'
+            return (f'搭档放行后，{assistant}已经改好了。' if self._last_approval == '放行一次'
+                    else f'{assistant}已经改好了。')
+        return f'{assistant}已经结束了那次工作。'
 
     def dialogue_facts(self) -> str:
         state = {

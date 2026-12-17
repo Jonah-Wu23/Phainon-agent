@@ -7,7 +7,8 @@ from uuid import uuid4
 
 from pydantic import BaseModel, ConfigDict
 
-from phainon_agent.characters.phainon_loader import PhainonProfile, load_phainon
+from phainon_agent.characters.phainon_loader import CharacterProfile
+from phainon_agent.characters.registry import DEFAULT_CHARACTER_ID, REGISTRY
 from phainon_agent.core.dialogue import CharacterTurn, DialogueMessage, DialogueModel, EmbodimentCue, SystemTail
 from phainon_agent.core.dialogue_context import MemoryContext, MemoryStore, card_worldbook, context_message
 from phainon_agent.core.evidence import ExecutionEvidence
@@ -29,7 +30,7 @@ from phainon_agent.drivers.dialogue.structured import _json_speech, parse_contro
 
 Emit = Callable[[str, dict[str, Any]], Awaitable[None]]
 _SPOKEN_ONLY = (
-    '搭档请你在项目里做事时，可以请古代机械去办。需要放行时，工作笺会请搭档确认。'
+    '搭档请你在项目里做事时，可以请{assistant}去办。需要放行时，工作笺会请搭档确认。'
     '等有实际结果再说办到了哪一步。只说要对搭档说的话，神态和动作不用说出口。'
 )
 _CONTROL_PROMPT = (
@@ -88,21 +89,20 @@ class TouchBatch:
 class ConversationContext:
     conversation_id: str
     project: ProjectRef
-    timeline_id: str = 'pre34'
+    timeline_id: str = REGISTRY.builtins[DEFAULT_CHARACTER_ID].default_timeline
     permission_preset: PermissionPreset = 'workspace-write'
     engine_session: EngineSessionRef | None = None
     model_override: ModelSelection | None = None
-    character_id: str = 'phainon'
+    character_id: str = DEFAULT_CHARACTER_ID
     execution_route_id: str | None = None
     read_history: Callable[[], Sequence[DialogueMessage]] | None = field(default=None, repr=False)
-    profile: PhainonProfile | None = field(default=None, repr=False)
+    profile: CharacterProfile | None = field(default=None, repr=False)
 
-    def character_profile(self) -> PhainonProfile:
+    def character_profile(self) -> CharacterProfile:
         if self.profile is not None:
             return self.profile
-        if self.character_id == 'phainon':
-            return load_phainon(self.timeline_id)
-        raise ValueError('请加载本会话绑定的角色卡')
+        self.profile = REGISTRY.resolve_character(self.character_id, self.timeline_id)
+        return self.profile
 
     visual: VisualStateMachine = field(default_factory=VisualStateMachine, init=False)
     active_turn_id: str | None = field(default=None, init=False)
@@ -130,10 +130,12 @@ class ConversationContext:
 class Orchestrator:
     def __init__(
         self, dialogue: DialogueModel, execution: ExecutionDriver, *, memory_store: MemoryStore | None = None,
+        character_name: Callable[[str], str] | None = None,
     ) -> None:
         self.dialogue = dialogue
         self.execution = execution
         self.memory_store = memory_store
+        self.character_name = character_name
 
     async def _visual(self, context: ConversationContext, state: VisualStateMachine, emit: Emit) -> None:
         if state != context.visual:
@@ -150,22 +152,22 @@ class Orchestrator:
             })
 
     @staticmethod
-    def _memory_context(context: ConversationContext) -> MemoryContext:
-        return MemoryContext(context.character_id, context.timeline_id, context.project.cwd)
+    def _memory_context(context: ConversationContext, profile: CharacterProfile) -> MemoryContext:
+        return MemoryContext(profile.character_id, profile.timeline_id, context.project.cwd, profile.memory_realm)
 
     def _dialogue_messages(
-        self, context: ConversationContext, profile: PhainonProfile,
+        self, context: ConversationContext, profile: CharacterProfile,
         history: Sequence[DialogueMessage], instruction: str,
         *, execution_facts: str | None = None,
     ) -> list[DialogueMessage]:
-        scene = context_message(profile, history, self._memory_context(context), self.memory_store,
-                                conversation_id=context.conversation_id)
+        scene = context_message(profile, history, self._memory_context(context, profile), self.memory_store,
+                                conversation_id=context.conversation_id, character_name=self.character_name)
         if execution_facts is not None:
             instruction = f'执行事实：\n{execution_facts}\n\n{instruction}'
         opening = [profile.persona_prompt]
         history_frames: list[DialogueMessage] = []
         at_depth: dict[int, list[DialogueMessage]] = {}
-        if profile.character_id != 'phainon':
+        if not profile.builtin:
             before = []
             for entry in card_worldbook(profile, history):
                 if entry.position == 'atDepth':
@@ -180,7 +182,7 @@ class Orchestrator:
             history_frames.extend(at_depth.get(i, ()))
             history_frames.append((role, text))
         history_frames.extend(at_depth.get(len(history), ()))
-        opening.extend((scene, _SPOKEN_ONLY))
+        opening.extend((scene, _SPOKEN_ONLY.format(assistant=profile.assistant_name)))
         tail = SystemTail(instruction, profile.post_history_instructions)
         return [('system', '\n\n'.join(opening)), *history_frames, ('system', tail)]
 
@@ -214,7 +216,7 @@ class Orchestrator:
         await emit('visual.3d.embodiment', {**ids, **value.embodiment.model_dump()})
         if self.memory_store is not None and value.memories:
             entries = self.memory_store.save_memories(
-                self._memory_context(context), value.memories,
+                self._memory_context(context, context.character_profile()), value.memories,
                 conversation_id=context.conversation_id, message_id=message_id,
             )
             for entry in entries:
@@ -265,7 +267,7 @@ class Orchestrator:
             await self._visual(context, context.visual.on_conversation('user.message'), emit)
             profile = context.character_profile()
             recent = [*history, ('user', text)]
-            instructions = '接着和搭档聊。需要古代机械动手时，照你平时说话的样子应一声。'
+            instructions = f'接着和搭档聊。需要{profile.assistant_name}动手时，照你平时说话的样子应一声。'
             reply = await self._speak(
                 context, self._dialogue_messages(context, profile, recent, instructions), emit,
                 request_text=text,
@@ -292,7 +294,7 @@ class Orchestrator:
 
     async def _run(
         self, context: ConversationContext, request: TaskRequest | WorkspaceToolReplay,
-        summary: str, emit: Emit, events: AsyncIterator[NormalizedEngineEvent], profile: PhainonProfile,
+        summary: str, emit: Emit, events: AsyncIterator[NormalizedEngineEvent], profile: CharacterProfile,
         history: Sequence[DialogueMessage], *, source_turn_id: str | None = None,
     ) -> None:
         dispatched = {'turn_id': request.turn_id, 'task_id': request.task_id, 'summary': summary}
@@ -328,7 +330,7 @@ class Orchestrator:
                     terminal = event
                 payload = {**event.payload, 'turn_id': event.turn_id}
                 if event is terminal:
-                    payload['work_result'] = evidence.work_result()
+                    payload['work_result'] = evidence.work_result(context.character_profile().assistant_name)
                 await emit(event.event_type, payload)
                 if context.active_turn_id == request.turn_id:
                     await self._visual(context, context.visual.on_execution(event), emit)
@@ -353,7 +355,7 @@ class Orchestrator:
 
     async def _verdict(
         self, context: ConversationContext, turn_id: str, evidence: ExecutionEvidence, emit: Emit,
-        profile: PhainonProfile, history: Callable[[], Sequence[DialogueMessage]],
+        profile: CharacterProfile, history: Callable[[], Sequence[DialogueMessage]],
     ) -> None:
         attempt_id = uuid4().hex
         verdict_event = {'turn_id': turn_id, 'attempt_id': attempt_id}
@@ -380,7 +382,7 @@ class Orchestrator:
     ) -> None:
         await self._verdict(context, turn_id, evidence, emit, context.character_profile(), lambda: history)
 
-    async def _open(self, context: ConversationContext, profile: PhainonProfile) -> EngineSessionRef:
+    async def _open(self, context: ConversationContext, profile: CharacterProfile) -> EngineSessionRef:
         async with context._engine_lock:
             if not context._engine_ready:
                 stored = context.engine_session

@@ -184,3 +184,14 @@ async def test_paired_avatar_uses_custom_gallery_and_request_origin(tmp_path):
             for origin in ('https://other.example.test', 'http://letters.example.test'):
                 wrong = await client.get('/remote/session', headers={**proxy, 'Origin': origin})
                 assert wrong.status == 403
+            selected = sidecar.open({'project_path': str(tmp_path), 'character_id': 'jingyuan'})
+            await remote.select(selected['conversation_id'], None)
+            session = await client.get('/remote/session', headers=proxy)
+            assert session.status == 200
+            role = (await session.json())['conversation']
+            assert (role['character_name'], role['assistant_name'], role['theme_skin'], role['theme_mode']) == (
+                '景元', '工造司机巧', 'jingyuan', 'light',
+            )
+            assert role['theme_tokens'] == sidecar.library.remote_presentation(
+                sidecar.contexts[selected['conversation_id']].character_profile(),
+            )['tokens']

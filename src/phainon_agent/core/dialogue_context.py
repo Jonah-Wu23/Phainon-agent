@@ -1,10 +1,11 @@
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 from typing import Protocol, TypedDict
 
-from phainon_agent.characters.phainon_loader import PhainonProfile, WorldbookEntry
+from phainon_agent.characters.phainon_loader import CharacterProfile, WorldbookEntry
+from phainon_agent.characters.registry import REGISTRY
 from phainon_agent.characters.worldbook_keys import entry_matches
 from phainon_agent.core.dialogue import DialogueMessage, MemoryDraft, MemoryScope
 
@@ -13,6 +14,7 @@ class MemoryContext:
     character_id: str
     timeline_id: str
     project: Path
+    memory_realm: str = "shared"
 
 
 class StoredMemory(TypedDict):
@@ -40,7 +42,7 @@ class MemoryStore(Protocol):
     ) -> list[StoredMemory]: ...
 
 
-def _worldbook(profile: PhainonProfile, recent: Sequence[DialogueMessage]) -> list[dict[str, str]]:
+def _worldbook(profile: CharacterProfile, recent: Sequence[DialogueMessage]) -> list[dict[str, str]]:
     # 倒序检索当前消息与最近数轮；关键词来自角色世界书的显式触发条件。
     texts = [text.casefold() for role, text in reversed(recent) if role in ('user', 'assistant')][:7]
     entries = [(entry, tuple(key.casefold() for key in entry.keys if key))
@@ -62,7 +64,7 @@ def _worldbook(profile: PhainonProfile, recent: Sequence[DialogueMessage]) -> li
     return result
 
 
-def card_worldbook(profile: PhainonProfile, history: Sequence[DialogueMessage]) -> list[WorldbookEntry]:
+def card_worldbook(profile: CharacterProfile, history: Sequence[DialogueMessage]) -> list[WorldbookEntry]:
     texts = [content for role, content in history if role in ('user', 'assistant')]
     selected = []
     for book in profile.worldbooks:
@@ -72,23 +74,29 @@ def card_worldbook(profile: PhainonProfile, history: Sequence[DialogueMessage]) 
     return sorted(selected, key=lambda entry: entry.insertion_order)
 
 
-def _memory_records(store: MemoryStore | None, context: MemoryContext) -> list[dict[str, str]]:
+def _memory_records(
+    store: MemoryStore | None, context: MemoryContext, character_name: Callable[[str], str],
+) -> list[str]:
     if store is None:
         return []
-    picked: list[dict[str, str]] = []
+    picked: list[str] = []
     for scope in ('project', 'character', 'global'):
         budget = 1000
         for entry in store.list_memories(context, scope, limit=4):
             size = len(entry['key']) + len(entry['content'])
             if size <= budget:
-                picked.append({'scope': scope, 'key': entry['key'], 'content': entry['content']})
+                content = entry['content']
+                if scope == 'project':
+                    content = f"{character_name(entry['character_id'])}记下：{content}"
+                picked.append(content)
                 budget -= size
     return picked
 
 
 def context_message(
-    profile: PhainonProfile, history: Sequence[DialogueMessage], memory_context: MemoryContext,
+    profile: CharacterProfile, history: Sequence[DialogueMessage], memory_context: MemoryContext,
     store: MemoryStore | None, *, conversation_id: str | None = None,
+    character_name: Callable[[str], str] | None = None,
 ) -> str:
     now = datetime.now().astimezone()
     project = memory_context.project.resolve().name or '当前项目'
@@ -97,10 +105,14 @@ def context_message(
     if store is not None and conversation_id is not None:
         if results := store.recent_work_results(conversation_id):
             parts.append('最近的工作笺，从早到晚：' + ''.join(results))
-    if profile.character_id == 'phainon':
+    if profile.builtin:
         for entry in _worldbook(profile, history):
             parts.append(f"{entry['title']}：{entry['content']}")
-    memories = _memory_records(store, memory_context)
+    def builtin_name(character_id: str) -> str:
+        pack = REGISTRY.builtins.get(character_id)
+        return pack.name if pack else character_id
+
+    memories = _memory_records(store, memory_context, character_name or builtin_name)
     if memories:
-        parts.append('你还记得：' + '\n'.join(row['content'] for row in memories))
+        parts.append('你还记得：' + '\n'.join(memories))
     return '\n'.join(parts)

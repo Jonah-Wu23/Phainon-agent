@@ -1,0 +1,75 @@
+# 内置角色配置：景元 × 工造司机巧
+schema_version: 1
+pair_id: jingyuan_gongzao_jiqiao
+builtin: true
+default_timeline: luofu
+
+character:
+  id: jingyuan
+  name: 景元
+  english_name: Jing Yuan
+  aliases:
+    - 将军
+    - 神策将军
+    - 景元元帅
+  timelines:
+    luofu:
+      label: 神策将军（建木之乱平定后）
+      summary: 罗浮仙舟神策将军，云骑军统帅，云上五骁中最年轻的一位；建木之乱刚刚平定，正盘算着把将军之位交给后辈。
+      prompt_file: config/characters/jingyuan/persona_luofu.md
+      phi_file: config/characters/jingyuan/anti_slop_jy.md
+      worldbook_files:
+        - config/characters/jingyuan/worldbook_tier1_public.yaml
+      memory_realm: shared
+      default_theme: floating_chessboard_day
+  voice:
+    provider: dashscope
+    voice_id: null
+    reference_audio: assets/characters/jingyuan/reference_voices/jingyuan.wav
+    reference_text: 就是一种气定神闲的状态，看上去无忧无虑。但你知道对方胸有成竹，定有一番担当。
+
+assistant:
+  id: gongzao_jiqiao
+  name: 工造司机巧
+  prompt_file: config/characters/jingyuan/assistant_gongzao_jiqiao.md
+  tts_eligible: false
+
+visual:
+  default_theme: floating_chessboard_day
+  skin: jingyuan
+  available_themes:
+    floating_chessboard_day:
+      label: 浮生棋局 · 云庭昼
+      mode: light
+      accent: "#39766F"
+      gold: "#C2A165"
+      seal: "#A84135"
+      surface: "#F4EFE3"
+      panel: "#E8E0CC"
+      assistant: "#9C7A3C"
+    floating_chessboard_night:
+      label: 浮生棋局 · 灯下夜
+      mode: dark
+      accent: "#6FB3A8"
+      gold: "#D6B677"
+      seal: "#D96C58"
+      surface: "#1E2527"
+      panel: "#182022"
+      assistant: "#C9A15C"
+  stage_3d:
+    default_lighting: cloud_court_noon
+    supported_lighting:
+      - cloud_court_noon
+      - shence_lamplight
+      - minimal_eco
+  stage_pixel:
+    room_preset: cloud_court_chessroom
+    companion: mimi_lion_cat
+    idle_easter_eggs:
+      - replay_chess_record
+      - brew_tea
+      - nap_on_couch
+
+pack:
+  skin: jingyuan
+  workshop_rig: atlas
