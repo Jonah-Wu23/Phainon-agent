@@ -112,6 +112,10 @@
 .connection-channel > header p { min-height: 2.8em; }
 .connection-route { padding: 8px 0; border-bottom: 1px solid var(--line); }
 .connection-route strong { color: var(--ink); }
+.connection-result { border-inline-start: 2px solid var(--link); padding-inline-start: 10px; overflow-wrap: anywhere; }
+.connection-result summary { color: var(--link); cursor: pointer; }
+.connection-result:has([role='alert']) { border-color: var(--bad); }
+.connection-result:has([role='alert']) summary { color: var(--bad); }
 .connection-bound { display: inline-block; margin-inline-start: 8px; color: var(--link); }
 .connection-route .button { margin: 4px 4px 0 0; }
 .preferences-sheet .button.connection-link { color: var(--link); background: transparent; }
