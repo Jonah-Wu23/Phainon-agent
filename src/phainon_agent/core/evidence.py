@@ -92,6 +92,7 @@ class _Tool:
     category: str | None = None
     private_input: bool = False
     path: str | None = None
+    write_excerpt: str = ""
     stdout: _Output = field(default_factory=_Output)
 
 
@@ -167,13 +168,16 @@ class ExecutionEvidence:
         if kind == "tool.started":
             args = payload.get("args")
             args = args if isinstance(args, dict) else {}
+            path = self._path(args.get("file_path") or args.get("path") or args.get("workdir"))
             self._pending[key] = _Tool(
                 name=payload.get("tool_name"), category=payload.get("category"),
                 private_input=any(
                     isinstance(value := args.get(arg), str) and _SENSITIVE_PATH.search(value)
                     for arg in ("file_path", "path", "workdir", "command")
                 ),
-                path=self._path(args.get("file_path") or args.get("path") or args.get("workdir")),
+                path=path,
+                write_excerpt=self._text(args.get("content"), _RESULT_LIMIT)
+                if path and payload.get("tool_name") == "write" else "",
             )
         elif kind == "tool.output":
             tool = self._pending.get(key)
@@ -209,7 +213,7 @@ class ExecutionEvidence:
             text = self._clean(raw).rstrip()
             if text and text.strip() != _REDACTED:
                 lines.append(_excerpt(f"{path}:{number}: {text}", _RESULT_LIMIT))
-                if len(lines) == 2:
+                if sum(map(len, lines)) + len(lines) - 1 >= _RESULT_LIMIT:
                     break
         return _excerpt("\n".join(lines), _RESULT_LIMIT)
 
@@ -270,9 +274,14 @@ class ExecutionEvidence:
                 if failure[:2] == (tool.category, path):
                     self._failures.remove(failure)
         if tool.category == "write":
+            written_path = self._path(meta.get("path"))
             self._add_path(meta.get("path"))
             if path:
                 self._forget_result(path)
+            # 新建文件时 DSH 可以只确认路径，不回传差异。仅在成功且路径一致时引用此次写入。
+            if (written_path and written_path == tool.path and not payload.get("diff_summary")
+                    and tool.write_excerpt and tool.write_excerpt != _REDACTED):
+                self._record_result(written_path, f"{written_path} 写入内容节选：\n{tool.write_excerpt}")
             if isinstance(diffs := payload.get("diff_summary"), list):
                 for item in diffs:
                     if isinstance(item, dict) and (changed := self._path(item.get("path"))):
