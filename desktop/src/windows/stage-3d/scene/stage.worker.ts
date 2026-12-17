@@ -182,10 +182,6 @@ function start({ canvas, url, loadId, rig, motionManifestUrl, size, state, trans
       } });
       relayTimings(observer.takeRecords());
       reply({ kind: 'ready', snapshot }, [snapshot]);
-      if (motionManifestUrl) {
-        void MotionManifest.load(new URL(motionManifestUrl, scope.location.href).href, abort.signal)
-          .then(manifest => { if (!abort.signal.aborted) performanceRig?.setManifest(manifest); }).catch(fail);
-      }
     });
   }
 
@@ -297,6 +293,12 @@ function start({ canvas, url, loadId, rig, motionManifestUrl, size, state, trans
     display.add(loaded.mesh);
     camera = profile('framing', () => new CameraFraming(loaded.mesh, rig?.bone_aliases));
     performanceRig = new StagePerformance(model, loaded.morphs, camera, rig, abort.signal, fail);
+    if (motionManifestUrl) {
+      const manifestUrl = new URL(motionManifestUrl, scope.location.href).href;
+      const manifest = await MotionManifest.load(manifestUrl, abort.signal);
+      await performanceRig.prepareManifest(manifest, state.timeline);
+      abort.signal.throwIfAborted();
+    }
     modelHit = new ModelHit(model, camera.height, rig?.bone_aliases);
     lighting = new StageLighting(scene, camera.box, camera.foot, camera.height, transparent);
     lighting.setTimeline(state.timeline, eco, state.themeId);

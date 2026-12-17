@@ -32,6 +32,15 @@ export class StageVmd {
     this.request(url, false);
   }
 
+  preload(url: string) {
+    let clip = this.clips.get(url);
+    if (!clip) {
+      clip = this.load(url);
+      this.clips.set(url, clip);
+    }
+    return clip;
+  }
+
   restore() {
     if (this.baseline) {
       this.request(this.baseline, true);
@@ -59,12 +68,7 @@ export class StageVmd {
   private request(url: string, repeat: boolean) {
     const revision = ++this.revision;
     this.requested = { url, repeat, revision };
-    let clip = this.clips.get(url);
-    if (!clip) {
-      clip = this.load(url);
-      this.clips.set(url, clip);
-    }
-    void clip.then(value => {
+    void this.preload(url).then(value => {
       if (this.signal.aborted || this.requested?.revision !== revision) return;
       this.pending = { clip: value, repeat, revision };
     }).catch(error => { if (!this.signal.aborted) this.fail(error); });

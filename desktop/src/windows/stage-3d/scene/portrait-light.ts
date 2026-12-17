@@ -20,18 +20,22 @@ const face = `
 `;
 
 const hair = `
-  float crown = smoothstep(-.4,1.3,rest.y);
-  float sweep = rest.y + .28*rest.x*rest.x + .09*rest.x + .055*normal.x;
-  float ribbon = 1.-smoothstep(.054,.088,abs(sweep-.88));
-  float strand = smoothstep(.15,.97,abs(normal.y+.4*normal.x));
-  float satin = pow(max(0.,1.-abs(dot(normal,normalize(vec3(.08,.98,-.3))))),4.);
-  float shine = ribbon * (.48+.58*strand) + satin*.18;
-  vec3 violet = mix(vec3(.56,.62,.82),vec3(.37,.46,.68),lamp);
-  vec3 sun = mix(vec3(1.,1.06,1.14),vec3(1.08,.95,.86),lamp);
-  vec3 dye = mix(violet,sun,.16+.74*band+.10*crown);
-  float separation = smoothstep(.13,.61,edge) * (1.-smoothstep(.45,.95,edge));
-  outgoingLight = base * dye * (.88+.12*crown) * (1.-.12*separation);
-  outgoingLight += base * (.34*shine + .038*crown) + edgeColor * rim * .57;
+  float keySide = dot(normal, normalize(mix(vec3(-.61,.63,.48),key,lamp)));
+  float softEdge = max(fwidth(keySide)*.65,.024);
+  float form = smoothstep(.06-softEdge,.06+softEdge,keySide);
+  float direct = smoothstep(.48-softEdge,.48+softEdge,keySide);
+  vec3 shade = mix(vec3(.43,.46,.59),vec3(.30,.38,.53),lamp);
+  vec3 midtone = mix(vec3(.70,.72,.82),vec3(.62,.60,.64),lamp);
+  vec3 silver = mix(vec3(.99,.98,1.02),vec3(1.03,.94,.85),lamp);
+  vec3 dye = mix(mix(shade,midtone,form),silver,direct);
+  float crown = smoothstep(-.38,1.22,rest.y);
+  float sweep = rest.y + .28*rest.x*rest.x + .1*rest.x + .15*normal.x;
+  float streak = 1.-smoothstep(.028,.074,abs(sweep-.9));
+  float strand = smoothstep(.11,.67,normal.y + .4*normal.x);
+  float fold = smoothstep(.27,.79,edge) * (1.-.65*direct);
+  outgoingLight = base * dye * (.91+.09*crown) * (1.-.25*fold);
+  outgoingLight += base * streak * strand * direct * .17;
+  outgoingLight += edgeColor * rim * .18;
 `;
 
 const outfit = `

@@ -28,9 +28,10 @@ export class StagePerformance {
     this.mouth = this.index(visemes?.a ?? Object.values(visemes ?? {})[0]);
   }
 
-  setManifest(manifest: MotionManifest) {
+  async prepareManifest(manifest: MotionManifest, timeline: string) {
+    const idle = manifest.pipeline(timeline, 'idle');
+    if (idle) await this.vmd.preload(idle);
     this.manifest = manifest;
-    this.timeline = undefined;
   }
 
   touch(now: number, x: number) {

@@ -10,9 +10,19 @@
   border-radius: 2px; border-block: 3px double var(--gold);
   background: linear-gradient(110deg,var(--paper-deep),var(--paper));
 }
-[data-skin="jingyuan"] .approval-seal {
-  border: 3px double currentColor; border-radius: 3px; color: var(--seal); transform: rotate(-6deg);
+[data-skin="jingyuan"] .work-letters .approval-strip {
+  border-left: 2px solid var(--seal);
 }
+[data-skin="jingyuan"] .approval-actions::before {
+  content: ""; width: 22px; height: 22px; border: 1px dashed var(--seal);
+  border-radius: 2px; transform: rotate(-5deg); justify-self: end;
+}
+[data-skin="jingyuan"] .approval-receipt .approval-seal {
+  border: 3px double var(--paper); border-radius: 3px; background: var(--seal);
+  color: var(--paper); rotate: -5deg; font: bold 16px/1 KaiTi,serif;
+}
+[data-skin="jingyuan"] .approval-seal svg { display: none; }
+[data-skin="jingyuan"] .approval-seal::before { content: "准"; }
 [data-skin="jingyuan"] .easel::after {
   content: ""; position: absolute; inset: 8px; border: 4px double var(--gold);
   box-shadow: 0 0 0 9px #242d30, inset 0 0 0 2px #242d30; pointer-events: none; z-index: 6;

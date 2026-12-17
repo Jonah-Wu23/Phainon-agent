@@ -220,7 +220,7 @@ export function ApprovalReceipt({ record }: { record: ApprovalRecord }) {
   const label = { 'allowed-once': '已允许', rejected: '已拒绝', cancelled: '已取消' }[resolution.outcome];
   const seconds = Math.max(0, Math.round((Date.parse(resolution.timestamp) - Date.parse(record.requestedAt)) / 1000));
   return <div className="approval-receipt" role="status" data-outcome={resolution.outcome} data-stamp={resolution.live && resolution.outcome === 'allowed-once' || undefined}>
-    {resolution.outcome === 'allowed-once' ? <span className="approval-seal"><Crest size={19} /></span> : null}
+    {resolution.outcome === 'allowed-once' ? <span className="approval-seal" aria-hidden="true"><Crest size={19} /></span> : null}
     <strong>{label}</strong><span>{record.command_or_path ?? record.summary}</span><time dateTime={resolution.timestamp}>{seconds} 秒</time>
   </div>;
 }
@@ -279,7 +279,7 @@ export function ApprovalStrip({ approval, busy, choose }: {
       </details> : null}
     </div>
     <div className="approval-actions">
-      <button className="button amber" disabled={busy} onClick={() => choose('allowed-once')}>允许一次</button>
+      <button className="button amber" disabled={busy} onClick={() => choose('allowed-once')}>允许这一次</button>
       <button className="button quiet" disabled={busy} onClick={() => choose('rejected')}>拒绝</button>
       <button className="button quiet" disabled={busy} onClick={() => choose('cancelled')}>取消</button>
     </div>
