@@ -31,10 +31,10 @@ def test_manifest_declares_runtime_window_plugin_catalog_and_bundle_hashes():
     }
     lower, upper = manifest['runtimes']
     assert set(manifest['packages'].values()) == {lower['baseline']}
-    assert (lower['baseline'], upper['baseline']) == ('0.3.0-rc.1', '0.3.0-rc.2')
+    assert (lower['baseline'], upper['baseline']) == ('0.3.0-rc.2', '0.3.0-rc.3')
     catalog = manifest['pluginCatalog']
     assert catalog['package'] == '@eddyskywalker/dsh-chatgpt-subscription'
-    assert (catalog['previousVersion'], catalog['version']) == ('1.38.1', '1.41.1')
+    assert (catalog['previousVersion'], catalog['version']) == ('1.41.1', '1.47.0')
     assert 'codearts' in catalog['providers']
     assert len(catalog['providers']) == len(set(catalog['providers'])) == 30
     assert manifest['serverInfo'] == {'name': 'deepseek-harness-sdk-runtime', 'version': '0.0.1'}

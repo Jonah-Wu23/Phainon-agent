@@ -16,6 +16,9 @@ const targets = ['dialogue', 'execution'] as const;
 type Keys = Partial<Record<ConnectionTarget, string>>;
 type Models = Partial<Record<ConnectionTarget, DshModelRoute[]>>;
 type Notice = { text: string; error?: boolean };
+const TEST_NAMES = { dialogue: '文字回复', execution: '执行会话', tools: '只读工具' };
+type TestKind = keyof typeof TEST_NAMES;
+type TestHistory = Partial<Record<TestKind, Notice>>;
 
 // 分类取自订阅插件的供应线路指南，未知线路仅显示本机目录提供的标识。
 const NONPUBLIC_ROUTES = new Set(['claude-subscription', 'aws-quick', 'workbuddy-subscription', 'qoder', 'codearts']);
@@ -75,7 +78,7 @@ function matchesBinding(route: DshModelRoute, profile: ConnectionProfile) {
 function bindingStatus(rows: DshModelRoute[], profile: ConnectionProfile) {
   const provider = rows.filter(route => route.provider === profile.provider);
   const match = provider.find(route => matchesBinding(route, profile) && selectable(route));
-  if (match) return '本机目录已列出此模型，连接仍需检测。';
+  if (match) return '本机目录已列出此模型。';
   const issue = provider.find(route => route.status && route.status !== 'ok')?.status;
   if (issue) return `此线路${STATUS_LABELS[issue] ?? issue}。请在 DSH 中检查后重新读取。`;
   return provider.length ? '此线路未列出所选模型，请核对模型名称或重新选择。' : '本机目录未列出此线路，请检查 DSH 配置。';
@@ -96,6 +99,7 @@ export function ConnectionSettingsPanel({ onSaved, footer }: { onSaved: () => vo
   const [pending, setPending] = useState('');
   const busy = !!pending;
   const [notice, setNotice] = useState<Notice>();
+  const [results, setResults] = useState<TestHistory>({});
   const [reload, setReload] = useState(0);
   const dirty = saved !== draft || Object.keys(keys).length > 0;
   useEffect(() => {
@@ -126,10 +130,25 @@ export function ConnectionSettingsPanel({ onSaved, footer }: { onSaved: () => vo
     setBoundOnly(false);
   }
   const shareChanged = settings.share_dialogue !== saved?.share_dialogue;
+  function invalidate(target: ConnectionTarget) {
+    setNotice(undefined);
+    setResults(previous => {
+      const next = { ...previous };
+      delete next[target];
+      if (target === 'execution' || settings.share_dialogue) {
+        delete next.execution;
+        delete next.tools;
+      }
+      return next;
+    });
+  }
   function changeProfile(target: ConnectionTarget, patch: Partial<ConnectionProfile>) {
+    invalidate(target);
+    if (patch.base_url !== undefined) setModels(previous => ({ ...previous, [target]: undefined }));
     setDraft({ ...settings, [target]: { ...settings[target], ...patch } });
   }
   function changeChannel(target: ConnectionTarget, channel: ConnectionChannel) {
+    invalidate(target);
     setBoundOnly(false);
     setKeys(previous => { const next = { ...previous }; delete next[target]; return next; });
     setModels(previous => { const next = { ...previous }; delete next[target]; return next; });
@@ -138,6 +157,8 @@ export function ConnectionSettingsPanel({ onSaved, footer }: { onSaved: () => vo
     else setDraft({ ...settings, [target]: { channel, provider: '', model: '', base_url: '', api_key_set: false, reasoning_effort: null } });
   }
   function setDshPath(path: string) {
+    if (settings.dialogue.channel === 'dsh_subscription') setResults({});
+    else invalidate('execution');
     setDraft({ ...settings, dsh_exe: path });
     setProbe(undefined);
     setDirectory(undefined);
@@ -168,15 +189,38 @@ export function ConnectionSettingsPanel({ onSaved, footer }: { onSaved: () => vo
     });
   }
   function test(target: ConnectionTarget, tools = false) {
-    const label = tools ? '只读工具检测' : '连接检测';
-    return perform('正在执行' + TARGETS[target] + label + '…', async () => {
+    const kind = tools ? 'tools' : target;
+    const label = TEST_NAMES[kind];
+    return perform(`正在检测${label}…`, async () => {
       const params = {
         target, dsh_exe: settings.dsh_exe, tools,
         profile: profile(settings.share_dialogue ? 'dialogue' : target),
       };
-      const result = await request('settings.connections.test', params);
-      setNotice({ text: TARGETS[target] + label + (result.ok ? '通过：' : '未通过：') + checkSummary(result),
-        error: !result.ok });
+      setResults(previous => ({ ...previous, [kind]: undefined }));
+      const outcome = await request('settings.connections.test', params).then(
+        result => ({ text: checkSummary(result), error: !result.ok }),
+        cause => ({ text: errorText(cause), error: true }),
+      );
+      setResults(previous => ({ ...previous, [kind]: outcome }));
+      setNotice({ text: label + (outcome.error ? '检测未通过，请查看对应的检测详情。' : '检测通过。'), error: outcome.error });
+    });
+  }
+  function testResult(kind: TestKind) {
+    const result = results[kind];
+    if (!result) return null;
+    return <details key={kind} className="connection-result" open={result.error}>
+      <summary>{TEST_NAMES[kind]} · {result.error ? '未通过' : '通过'}</summary>
+      <small role={result.error ? 'alert' : undefined}>{result.text}</small>
+    </details>;
+  }
+  function editKey(target: ConnectionTarget, value: string | undefined) {
+    invalidate(target);
+    setModels(previous => ({ ...previous, [target]: undefined }));
+    setKeys(previous => {
+      const next = { ...previous };
+      if (value === undefined) delete next[target];
+      else next[target] = value;
+      return next;
     });
   }
   function probeRuntime() {
@@ -207,13 +251,10 @@ export function ConnectionSettingsPanel({ onSaved, footer }: { onSaved: () => vo
         <label>API 地址<input type="url" value={row.base_url} placeholder="留空使用提供方默认地址" onChange={event => changeProfile(target, { base_url: event.target.value })} /></label>
         <label>API 密钥<input type="password" autoComplete="new-password" value={keys[target] ?? ''}
           placeholder={row.api_key_set ? '已配置，变更来源后需重新填写' : row.provider === 'ollama' ? '本地默认无需密钥' : '尚未配置'}
-          onChange={event => {
-            const value = event.target.value;
-            setKeys(previous => { const next = { ...previous }; if (value) next[target] = value; else delete next[target]; return next; });
-          }} /></label>
-        {row.api_key_set ? <button type="button" className="button quiet" aria-pressed={keys[target] === ''} onClick={() => setKeys(previous => {
-          const next = { ...previous }; if (next[target] === '') delete next[target]; else next[target] = ''; return next;
-        })}>{keys[target] === '' ? '取消清除密钥' : '清除已保存密钥'}</button> : null}
+          onChange={event => editKey(target, event.target.value || undefined)} /></label>
+        {row.api_key_set ? <button type="button" className="button quiet" aria-pressed={keys[target] === ''}
+          onClick={() => editKey(target, keys[target] === '' ? undefined : '')}>
+          {keys[target] === '' ? '取消清除密钥' : '清除已保存密钥'}</button> : null}
       </> : <label>订阅线路<input value={row.provider} onChange={event => changeProfile(target, { provider: event.target.value })} /></label>}
       <label>模型<input value={row.model} onChange={event => changeProfile(target, { model: event.target.value })} /></label>
       {!standard && directory && row.provider && row.model &&
@@ -230,7 +271,9 @@ export function ConnectionSettingsPanel({ onSaved, footer }: { onSaved: () => vo
         {target === 'execution' ? <button type="button" className="button quiet" disabled={!row.model || shareChanged} onClick={() => void test(target, true)}>只读工具检测</button> : null}
         <button type="button" className="button connection-link" disabled={target === 'execution' && shareChanged} onClick={() => void getModels(target)}>读取模型列表</button>
       </div>
-      {target === 'execution' ? <small>只读工具检测会主动发起一次真实模型调用并消耗额度，受桌面 DSH 原生权限与审批约束；遇到审批不会自动放行。</small> : null}
+      {testResult(target)}
+      {target === 'execution' && testResult('tools')}
+      {target === 'execution' ? <small>执行检测只打开只读会话。只读工具检测会调用模型并消耗额度，遇到审批不会自动放行。</small> : null}
     </fieldset>;
   }
   const grouped = new Map<string, DshModelRoute[]>();
@@ -252,6 +295,7 @@ export function ConnectionSettingsPanel({ onSaved, footer }: { onSaved: () => vo
     <fieldset disabled={busy}>
       <legend>模型绑定</legend>
       <label className="settings-check"><input type="checkbox" checked={settings.share_dialogue} onChange={event => {
+        invalidate('execution');
         setBoundOnly(false);
         setDraft({ ...settings, share_dialogue: event.target.checked });
       }} />编程执行共用角色对话模型</label>
@@ -262,8 +306,11 @@ export function ConnectionSettingsPanel({ onSaved, footer }: { onSaved: () => vo
           <button type="button" className="button quiet" disabled={!executionRouteReady() || shareChanged} onClick={() => void test('execution')}>检测执行（运行时 + SDK）</button>
           <button type="button" className="button quiet" disabled={!executionRouteReady() || shareChanged} onClick={() => void test('execution', true)}>只读工具检测</button>
         </div>
-        <small>只读工具检测会主动发起真实模型调用并消耗额度；未保存共用开关时禁用检测，遇到原生审批不会自动放行。</small>
+        {testResult('execution')}
+        {testResult('tools')}
+        <small>执行检测只打开只读会话。只读工具检测会调用模型并消耗额度，遇到审批不会自动放行。</small>
       </div> : null}</div>
+      {shareChanged && <small role="status">请先保存共用设置，再检测编程执行。</small>}
     </fieldset>
     <fieldset disabled={busy}>
       <legend>运行环境</legend>
