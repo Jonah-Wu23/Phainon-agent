@@ -10,10 +10,6 @@ const fieldReturn = field.querySelector<HTMLElement>('[data-field-return]')!;
 const collection = field.querySelector<HTMLElement>('[data-collection]')!;
 const jadeOpen = jade.querySelector<HTMLElement>('[data-jade-open]')!;
 const jadeWork = jade.querySelector<HTMLElement>('[data-jade-work]')!;
-const approval = jade.querySelector<HTMLImageElement>('[data-approval-open]')!;
-const verdict = jade.querySelector<HTMLImageElement>('[data-approval-result]')!;
-const requestLine = jade.querySelector<HTMLElement>('[data-current-request]')!;
-const resultLine = jade.querySelector<HTMLElement>('[data-current-result]')!;
 const chapters = Array.from(rooms.querySelectorAll<HTMLButtonElement>('[data-chapter]'));
 const motion = matchMedia('(prefers-reduced-motion: reduce)');
 const compact = matchMedia('(max-width: 390px) and (max-height: 740px)');
@@ -39,7 +35,6 @@ function paint() {
   const night = open >= .52;
   const active = top <= 30 && bottom >= sticky.offsetHeight - 20;
   const working = progress >= .51;
-  const stamped = progress >= .675;
   const chapter = progress >= .78 ? 3 : progress >= .51 ? 2 : progress >= .20 ? 1 : 0;
   const returning = progress >= .79;
 
@@ -57,7 +52,6 @@ function paint() {
   sticky.style.setProperty('--book-opacity', String(motion.matches ? Number(book >= .5) : book));
   sticky.style.setProperty('--book-shift', (1 - book) * 16 + 'px');
   sticky.dataset.chapterState = String(chapter);
-  sticky.dataset.seal = stamped ? 'stamped' : 'pending';
 
   jade.inert = !night;
   field.inert = night;
@@ -67,10 +61,6 @@ function paint() {
   fieldReturn.hidden = !returning;
   jadeOpen.hidden = working;
   jadeWork.hidden = !working;
-  approval.hidden = stamped;
-  verdict.hidden = !stamped;
-  requestLine.hidden = stamped;
-  resultLine.hidden = !stamped;
   collection.setAttribute('aria-hidden', String(book < .5));
   root.dataset.room = active && night ? 'court' : 'field';
 
@@ -109,13 +99,13 @@ const prewarm = new IntersectionObserver(entries => {
 }, { rootMargin: '800px 0px' });
 prewarm.observe(rooms);
 
-const compare = document.querySelector<HTMLElement>('#chess-record')!;
-const phases = compare.querySelectorAll<HTMLButtonElement>('[data-record-phase]');
-const frames = compare.querySelectorAll<HTMLElement>('[data-record-frame]');
-for (const phase of phases) {
-  phase.addEventListener('click', () => {
-    for (const button of phases) button.setAttribute('aria-pressed', String(button === phase));
-    for (const frame of frames) frame.hidden = frame.dataset.recordFrame !== phase.dataset.recordPhase;
+const cutSession = document.querySelector<HTMLElement>('.cut-session')!;
+const cutSteps = cutSession.querySelectorAll<HTMLButtonElement>('[data-cut-step]');
+const cutPanes = cutSession.querySelectorAll<HTMLElement>('[data-cut-pane]');
+for (const step of cutSteps) {
+  step.addEventListener('click', () => {
+    for (const button of cutSteps) button.setAttribute('aria-pressed', String(button === step));
+    for (const pane of cutPanes) pane.hidden = pane.dataset.cutPane !== step.dataset.cutStep;
   });
 }
 

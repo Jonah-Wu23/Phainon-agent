@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#f4efe3">
-  <meta name="description" content="和白厄边聊边做事。翻开角色收藏册，再去景元的云庭棋室，看看一次真正的委派与批准。">
+  <meta name="description" content="和白厄边聊边做事。从一个剪辑想法到写好的剪辑点，再沿画轴走进景元的云庭棋室。">
   <meta property="og:title" content="白厄 · Phainon Agent">
   <meta property="og:description" content="从午后的麦田，到灯下的云庭棋室。每位角色都有自己的书房。">
   <meta property="og:image" content="https://jonah-wu23.github.io/Phainon-agent/atelier/first-letter.webp">
@@ -28,32 +28,71 @@
         <p class="scene-label">哀丽秘榭<span></span>午后</p>
         <h1 id="cover-title">白厄</h1>
         <p class="cover__tagline">和白厄边聊边做事</p>
-        <p class="cover__intro">小事留在聊天里说。遇到要动手的事，他会请古代机械接过去，把进展和结果带回来。</p>
+        <p class="cover__intro">把想做的事告诉白厄。他会接住你的想法，弄清要做什么，再把过程和结果说给你听。</p>
         <div class="cover__actions">
           <a class="download-button" href="https://github.com/Jonah-Wu23/Phainon-agent/releases/download/v0.1.8/Phainon_0.1.8_x64-setup.exe">下载 Windows 版 <span aria-hidden="true">↗</span></a>
-          <a class="text-link" href="#rooms">去景元的书房 <span aria-hidden="true">↓</span></a>
+          <a class="text-link" href="#conversation">看我们剪一支片子 <span aria-hidden="true">↓</span></a>
         </div>
         <p class="release-note">当前发布版 0.1.8 · Windows 10 / 11 x64</p>
       </div>
       <figure class="cover__painting">
         <picture>
-          <source media="(max-width: 640px)" srcset="atelier/phainon-cover-460.webp">
-          <img src="atelier/phainon-cover.webp" alt="应用画架中，白厄站在麦田和晴空之间" width="570" height="780" fetchpriority="high">
+          <source type="image/avif" srcset="art/wheat-book-960.avif 960w, art/wheat-book-1600.avif 1600w" sizes="(max-width: 720px) 100vw, 53vw">
+          <img src="art/wheat-book-1600.webp" alt="白厄躺在金色的麦田里读书，暖光透过麦穗落在脸上" width="1920" height="1080" fetchpriority="high" decoding="async">
         </picture>
-        <figcaption>画架信笺 <span>正午麦田 · 3.4 前</span></figcaption>
+        <figcaption>画架信笺 <span>麦田读书 · 3.4 前</span></figcaption>
       </figure>
     </section>
 
-    <section class="introduction" id="conversation" aria-labelledby="conversation-title">
-      <figure class="desktop-print">
-        <img src="atelier/first-letter.webp" alt="真实的白厄会话。左侧是信纸与问候，右侧是麦田画架。" width="1260" height="790" loading="lazy" decoding="async">
-        <figcaption>白厄的画架信笺 · 安装版实录</figcaption>
-      </figure>
-      <div class="introduction__copy">
-        <p class="scene-label">画架信笺</p>
-        <h2 id="conversation-title">在聊天里<br>把事情做完</h2>
-        <p>说出你想做的事。需要读文件、动手修改时，委派与进度会写进同一封信。轮到你做决定，批准理由就出现在对话旁。</p>
-        <a class="text-link" href="#rooms">翻开角色收藏册 <span aria-hidden="true">↓</span></a>
+    <section class="cut-session" id="conversation" aria-labelledby="conversation-title">
+      <header class="cut-session__heading">
+        <div>
+          <p class="scene-label">跟白厄剪一支片子</p>
+          <h2 id="conversation-title">在聊天里<br>把事情做完</h2>
+        </div>
+        <p>一支 26 秒的短片，为片名留<span class="file-name">最后 3 秒</span>。看看白厄怎样从一句想法走到能直接用的剪辑点。</p>
+      </header>
+      <div class="cut-session__body">
+        <div class="cut-session__capture">
+          <figure class="desktop-print" data-cut-pane="goal">
+            <img src="atelier/first-letter.webp" alt="用户请白厄查看短片，给片名留最后三秒，并把剪辑点写进剪辑点.txt" width="1260" height="790" loading="lazy" decoding="async">
+            <figcaption>用户交代剪辑想法 · 安装版实录</figcaption>
+          </figure>
+          <figure class="desktop-print" data-cut-pane="work" hidden>
+            <img src="atelier/clip-work.webp" alt="白厄在麦田小屋旁解释，剪辑点要从视频的总时长往回数三秒" width="1260" height="790" loading="lazy" decoding="async">
+            <figcaption>白厄解释怎么计算入点 · 安装版实录</figcaption>
+          </figure>
+          <figure class="desktop-print" data-cut-pane="result" hidden>
+            <img src="atelier/clip-result.webp" alt="安装版中的工作笺显示已完成，白厄回信说明片名的起点已经写进剪辑点.txt" width="1260" height="790" loading="lazy" decoding="async">
+            <figcaption>白厄交回剪辑点 · 安装版实录</figcaption>
+          </figure>
+        </div>
+        <div class="cut-notes">
+          <div class="cut-controls" role="group" aria-label="剪辑协作进程">
+            <button type="button" data-cut-step="goal" aria-pressed="true">想法</button>
+            <button type="button" data-cut-step="work" aria-pressed="false">核对</button>
+            <button type="button" data-cut-step="result" aria-pressed="false">剪辑点</button>
+          </div>
+          <div class="cut-notes__entry" data-cut-pane="goal">
+            <h3>片名放在最后</h3>
+            <p>你请白厄看看项目里的视频，帮你确定片名该从哪一秒开始，并把剪辑点写进文件。</p>
+          </div>
+          <div class="cut-notes__entry" data-cut-pane="work" hidden>
+            <h3>先看实际片长</h3>
+            <blockquote>我会从短片的总时长往回数三秒。</blockquote>
+            <p>古代机械检查项目里的视频。你也可以继续问白厄时间轴上的数字怎么算。</p>
+          </div>
+          <div class="cut-notes__entry" data-cut-pane="result" hidden>
+            <h3>23 秒切入片名</h3>
+            <p>片名从 00:23 出现，到 00:26 结束。两个时间都已写进 <span class="file-name">剪辑点.txt</span>。</p>
+            <a class="text-link" href="atelier/剪辑点.txt" target="_blank" rel="noopener" type="text/plain">打开剪辑点.txt <span aria-hidden="true">↗</span></a>
+          </div>
+          <div class="cut-clock" aria-label="正片 00:00 至 00:23。片名 00:23 至 00:26。">
+            <div class="cut-clock__readout"><span>剪辑点</span><strong>00:23</strong></div>
+            <div class="cut-clock__rule" aria-hidden="true"><span></span></div>
+            <div class="cut-clock__times" aria-hidden="true"><span>00:00</span><span>片名 · 最后 3 秒</span><span>00:26</span></div>
+          </div>
+        </div>
       </div>
     </section>
 
@@ -64,13 +103,13 @@
             <div data-field-open>
               <p class="scene-label">画架信笺</p>
               <h2>换一间<br>书房</h2>
-              <p>在开发预览的角色收藏册里翻一页。麦田之外，还有一间能凭窗看云的棋室。</p>
+              <p>在角色收藏册里翻一页。麦田之外，还有一间能凭窗看云的棋室。</p>
             </div>
             <div data-field-return hidden>
               <p class="scene-label">哀丽秘榭</p>
               <h2>回到<br>麦田</h2>
-              <p>话说完了，棋谱也改好了。画轴卷起，白厄仍在这边。</p>
-              <a class="text-link" href="#companions">走近画架 <span aria-hidden="true">↓</span></a>
+              <p>画轴卷回，白厄仍在麦田边。你们可以接着聊，也可以打开刚写好的剪辑点。</p>
+              <a class="text-link" href="#conversation">回看剪辑过程 <span aria-hidden="true">↑</span></a>
             </div>
           </div>
           <figure class="room__art room__art--field">
@@ -94,18 +133,18 @@
             </div>
             <div data-jade-work hidden>
               <p class="scene-label">云庭棋室</p>
-              <h2>只改<br>这一份</h2>
-              <blockquote data-current-request>好说。先让机巧读一遍棋谱，等你放行再落笔，改完我让它重读核对。</blockquote>
-              <blockquote data-current-result hidden>办妥了，棋谱上已经是白先。我让机巧重读核对过，别的文件没动。</blockquote>
-              <div class="approval-print">
-                <img data-approval-open src="atelier/approval.webp" width="820" height="200" loading="lazy" alt="编辑棋谱.txt 的真实授权：仅将黑先替换为白先。可以允许这一次、拒绝或取消。">
-                <img data-approval-result src="atelier/approval-result.webp" width="814" height="192" loading="lazy" alt="已允许。景元回信：办妥了，棋谱上已经是白先。我让机巧重读核对过，别的文件没动。" hidden>
+              <h2>最后一组<br>是帧数</h2>
+              <blockquote>时间轴上那四组数字通常是时、分、秒、帧，最后一组数的是这一秒里的第几格画面。</blockquote>
+              <p class="study-note">景元写下的入点是 <code>00:00:23:00</code>，也就是第 23 秒的第一帧。</p>
+              <div class="study-links">
+                <a class="text-link letter-link" href="atelier/study-clip.webp" target="_blank" rel="noopener">看实际对话 <span aria-hidden="true">↗</span></a>
+                <a class="text-link letter-link" href="atelier/study/剪辑点.txt" target="_blank" rel="noopener" type="text/plain">打开景元的剪辑点 <span aria-hidden="true">↗</span></a>
               </div>
             </div>
           </div>
           <figure class="room__art room__art--court">
             <img class="court-portrait" src="atelier/jingyuan.webp" width="850" height="1184" alt="应用画架中，景元在灯下与你交谈" loading="lazy" decoding="async">
-            <img class="court-workshop" src="atelier/court.webp" width="900" height="1255" alt="真实授权时的云庭棋室，书案上的印盒亮起，咪咪在地板上" loading="lazy" decoding="async">
+            <img class="court-workshop" src="atelier/court.webp" width="900" height="1255" alt="像素画架里的云庭棋室，景元在书案旁，咪咪在地板上" loading="lazy" decoding="async">
           </figure>
         </div>
         <span class="roller roller--start" aria-hidden="true"></span>
@@ -113,54 +152,9 @@
         <nav class="chapter-nav" aria-label="书房章节">
           <button type="button" aria-current="step" data-chapter="0">收藏册</button>
           <button type="button" data-chapter="1">浮生棋局</button>
-          <button type="button" data-chapter="2">一纸裁决</button>
+          <button type="button" data-chapter="2">云庭棋室</button>
           <button type="button" data-chapter="3">卷回麦田</button>
         </nav>
-      </div>
-    </section>
-
-    <section class="chess-record" id="chess-record" aria-labelledby="chess-record-title">
-      <header>
-        <div>
-          <p class="scene-label">两间书房的执行记录</p>
-          <h2 id="chess-record-title">同一局棋</h2>
-        </div>
-        <p>两次实际委派都只改棋谱.txt，将「黑先」改为「白先」，经你放行后重新读取核对。</p>
-      </header>
-      <div class="record-controls" role="group" aria-label="比较两间书房的执行阶段">
-        <button type="button" data-record-phase="ask" aria-pressed="true">待批文书</button>
-        <button type="button" data-record-phase="seal" aria-pressed="false">落印</button>
-        <button type="button" data-record-phase="done" aria-pressed="false">回信</button>
-      </div>
-      <div class="chess-record__cases">
-        <article class="record-case record-case--field" aria-labelledby="record-field-title">
-          <h3 id="record-field-title">白厄 <span>古代机械</span></h3>
-          <div class="record-case__frames">
-            <figure data-record-frame="ask">
-              <img src="atelier/field-ask.webp" width="823" height="199" loading="lazy" decoding="async" alt="古代机械等待裁决。允许这一次写入，将棋谱.txt 的黑先替换为白先。">
-            </figure>
-            <figure data-record-frame="seal" hidden>
-              <img src="atelier/field-seal.webp" width="360" height="79" loading="lazy" decoding="async" alt="白厄会话里，棋谱.txt 的金色圆印显示已允许。">
-            </figure>
-            <figure data-record-frame="done" hidden>
-              <img src="atelier/field-done.webp" width="819" height="123" loading="lazy" decoding="async" alt="白厄回信：改好了，搭档。棋谱上现在写着云庭，白先，我让古代机械核对过了，别的文件没动。">
-            </figure>
-          </div>
-        </article>
-        <article class="record-case record-case--court" aria-labelledby="record-court-title">
-          <h3 id="record-court-title">景元 <span>工造司机巧</span></h3>
-          <div class="record-case__frames">
-            <figure data-record-frame="ask">
-              <img src="atelier/approval.webp" width="820" height="200" loading="lazy" decoding="async" alt="工造司机巧等待裁决。允许编辑棋谱.txt，仅将黑先替换为白先。">
-            </figure>
-            <figure data-record-frame="seal" hidden>
-              <img src="atelier/court-seal.webp" width="360" height="81" loading="lazy" decoding="async" alt="景元会话里，棋谱.txt 的朱砂方印显示已允许。">
-            </figure>
-            <figure data-record-frame="done" hidden>
-              <img src="atelier/court-done.webp" width="815" height="124" loading="lazy" decoding="async" alt="景元回信：办妥了，棋谱上已经是白先。我让机巧重读核对过，别的文件没动。">
-            </figure>
-          </div>
-        </article>
       </div>
     </section>
 
@@ -182,7 +176,7 @@
 
     <section class="film-strip" data-room-film hidden aria-labelledby="room-film-title">
       <div>
-        <p class="scene-label">安装版实录 <span></span> 25 秒</p>
+        <p class="scene-label">安装版实录 <span></span> 26 秒</p>
         <h2 id="room-film-title">换一间书房</h2>
       </div>
       <video controls playsinline preload="none" poster="atelier/room-poster.webp" aria-label="播放换一间书房短片">
