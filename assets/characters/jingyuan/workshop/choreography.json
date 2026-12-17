@@ -1,0 +1,19 @@
+{
+  "approval.wait":{"station":"dialogue","action":"await_decree","facing":"up"},
+  "delegate.collect":{"station":"dialogue","action":"read_dossier","seconds":0.7},
+  "delegate.deliver":{"station":"assistant","action":"place_stone","facing":"right","seconds":0.85,"carrying":true,"single":true},
+  "work.supervise":{"station":"assistant","action":"assess_position","facing":"right"},
+  "result.celebrate":{"station":"assistant","action":"finish_game","facing":"right","seconds":1.1,"single":true},
+  "result.error":{"station":"assistant","action":"assess_position","seconds":0.8,"single":true},
+  "result.recover":{"station":"assistant","action":"review_position","seconds":1.3},
+  "dialogue.listen":{"station":"dialogue","action":"read_dossier","seconds":0.4},
+  "dialogue.think":{"station":"dialogue","action":"ponder"},
+  "dialogue.reply":{"station":"dialogue","action":"address","mouth":"address_open","facing":"down"},
+  "dialogue.gaze.user":{"station":"dialogue","lookAt":"entry","facing":"down","seconds":3},
+  "dialogue.gaze.desk":{"station":"dialogue","lookAt":"desk","facing":"up","seconds":1.2},
+  "dialogue.gaze.assistant":{"station":"dialogue","lookAt":"assistant","seconds":1.2},
+  "dialogue.gaze.away":{"station":"dialogue","lookAt":"away","seconds":1.2},
+  "life.sleep":{"station":"rest","action":"nap"},
+  "life.wake":{"action":"rise","seconds":1.2},
+  "greet.wave":{"action":"acknowledge","facing":"down","seconds":0.7,"single":true}
+}

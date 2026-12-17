@@ -1,0 +1,153 @@
+{
+  "frames": {
+    "room": {
+      "frame": {
+        "x": 0,
+        "y": 0,
+        "w": 256,
+        "h": 320
+      },
+      "rotated": false,
+      "trimmed": false
+    },
+    "window_view": {
+      "frame": {
+        "x": 258,
+        "y": 0,
+        "w": 86,
+        "h": 67
+      },
+      "rotated": false,
+      "trimmed": false
+    },
+    "extension_left": {
+      "frame": {
+        "x": 346,
+        "y": 0,
+        "w": 32,
+        "h": 320
+      },
+      "rotated": false,
+      "trimmed": false
+    },
+    "extension_right": {
+      "frame": {
+        "x": 380,
+        "y": 0,
+        "w": 32,
+        "h": 320
+      },
+      "rotated": false,
+      "trimmed": false
+    },
+    "extension_top": {
+      "frame": {
+        "x": 0,
+        "y": 322,
+        "w": 256,
+        "h": 4
+      },
+      "rotated": false,
+      "trimmed": false
+    },
+    "extension_bottom": {
+      "frame": {
+        "x": 258,
+        "y": 322,
+        "w": 256,
+        "h": 4
+      },
+      "rotated": false,
+      "trimmed": false
+    },
+    "inkstone": {
+      "frame": {
+        "x": 516,
+        "y": 322,
+        "w": 15,
+        "h": 10
+      },
+      "rotated": false,
+      "trimmed": false
+    },
+    "chaise_edge": {
+      "frame": {
+        "x": 0,
+        "y": 334,
+        "w": 65,
+        "h": 7
+      },
+      "rotated": false,
+      "trimmed": false
+    },
+    "desk_edge": {
+      "frame": {
+        "x": 67,
+        "y": 334,
+        "w": 57,
+        "h": 8
+      },
+      "rotated": false,
+      "trimmed": false
+    },
+    "window_view_luofu_dawn": {
+      "frame": {
+        "x": 126,
+        "y": 334,
+        "w": 86,
+        "h": 67
+      },
+      "rotated": false,
+      "trimmed": false
+    },
+    "window_view_luofu_noon": {
+      "frame": {
+        "x": 214,
+        "y": 334,
+        "w": 86,
+        "h": 67
+      },
+      "rotated": false,
+      "trimmed": false
+    },
+    "window_view_luofu_afternoon": {
+      "frame": {
+        "x": 302,
+        "y": 334,
+        "w": 86,
+        "h": 67
+      },
+      "rotated": false,
+      "trimmed": false
+    },
+    "window_view_luofu_dusk": {
+      "frame": {
+        "x": 390,
+        "y": 334,
+        "w": 86,
+        "h": 67
+      },
+      "rotated": false,
+      "trimmed": false
+    },
+    "window_view_luofu_night": {
+      "frame": {
+        "x": 478,
+        "y": 334,
+        "w": 86,
+        "h": 67
+      },
+      "rotated": false,
+      "trimmed": false
+    }
+  },
+  "animations": {},
+  "meta": {
+    "image": "room-atlas.png",
+    "size": {
+      "w": 580,
+      "h": 401
+    },
+    "scale": "1"
+  }
+}

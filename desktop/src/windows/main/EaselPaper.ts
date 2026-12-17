@@ -5,13 +5,14 @@ import { flushSync } from 'react-dom';
 import type { LightPreference, TimelineId } from '../../shared/protocol';
 import type { Direction } from './EaselBrush.worker';
 import './easel-transition.css';
+import { hasGallery } from '../../shared/protocol';
 
 interface Selection { id?: string; timeline: TimelineId }
 const initial: Selection = { timeline: 'pre34' };
 export const LETTER_SWEEP_CLOCK = 'letter-sweep-clock';
 
 function lightFor(timeline: TimelineId, preference: LightPreference): TimelineId {
-  return timeline === 'default' || preference === 'timeline' ? timeline : preference;
+  return !hasGallery(timeline) || preference === 'timeline' ? timeline : preference;
 }
 
 export function useEaselPaper(onConversationChange: () => void, preference: LightPreference) {
@@ -40,7 +41,7 @@ export function useEaselPaper(onConversationChange: () => void, preference: Ligh
     view.current?.skipTransition();
     setTarget(next);
     const nextLight = lightFor(next.timeline, preference);
-    if (nextLight === light || next.timeline === 'default' || shown.timeline === 'default') {
+    if (nextLight === light || !hasGallery(next.timeline) || !hasGallery(shown.timeline)) {
       setLight(nextLight);
       commit(next);
     }

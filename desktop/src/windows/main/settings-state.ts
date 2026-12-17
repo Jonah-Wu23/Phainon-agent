@@ -19,7 +19,7 @@ function useVoiceEnrollment(onSaved: (value: DesktopPreferences) => void) {
     if (pending.current) return;
     pending.current = true;
     try {
-      let source: VoiceEnrollmentSource = { source: 'bundled_phainon' };
+      let source: VoiceEnrollmentSource = { source: 'bundled_character' };
       if (kind === 'file') {
         setState({ role, phase: 'choosing' });
         const path = await open({ title: '选择用于复刻的 WAV 音频', multiple: false,

@@ -14,9 +14,13 @@ if ($LASTEXITCODE -ne 0) { throw '需要已安装 PyInstaller 的 Windows x64 Py
 
 New-Item -ItemType Directory -Path $work -Force | Out-Null
 $data = @()
-foreach ($file in Get-ChildItem -LiteralPath (Join-Path $root 'config/characters/phainon') -File) {
-    if ($file.Extension -in '.yaml', '.md') {
-        $data += '--add-data', "$( $file.FullName ):phainon_agent/config/characters/phainon"
+foreach ($folder in Get-ChildItem -LiteralPath (Join-Path $root 'config/characters') -Directory) {
+    if (Test-Path -LiteralPath (Join-Path $folder.FullName 'character.yaml') -PathType Leaf) {
+        foreach ($file in Get-ChildItem -LiteralPath $folder.FullName -File) {
+            if ($file.Extension -in '.yaml', '.md') {
+                $data += '--add-data', "$($file.FullName):phainon_agent/config/characters/$($folder.Name)"
+            }
+        }
     }
 }
 foreach ($path in (& (Join-Path $PSScriptRoot 'prepare-dsh-bundle.ps1'))) {

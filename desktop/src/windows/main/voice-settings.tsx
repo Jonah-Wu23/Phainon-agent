@@ -2,6 +2,7 @@ import { Eye, EyeOff } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { errorText, onSidecarEvent, request, voiceErrorText } from '../../shared/protocol';
 import type { StageRequest } from '../../shared/protocol';
+import { useStageAssets } from './stage';
 import type { DesktopState, StudioRole } from './settings-state';
 
 export function VoiceSecretInput({ label, placeholder, value, shown, onChange, onToggle }: {
@@ -90,7 +91,8 @@ export function VoiceBinding({ role, desktop, active }: { role: StudioRole; desk
   const [notice, setNotice] = useState<{ text: string; error?: boolean }>();
   const { settings: preferences, voiceEnrollment: enrollment } = desktop;
   const params = { character_id: role.id, timeline_id: role.timeline };
-  const phainon = role.id === 'phainon';
+  const pack = useStageAssets(role.id, role.timeline, active)?.assets?.pack;
+  const multiple = (pack?.timelines.length ?? 0) > 1;
   const bound = preferences?.voices_set.includes(role.id + ':' + role.timeline);
   const attempt = enrollment.state;
   const ownAttempt = attempt?.role.id === role.id && attempt.role.timeline === role.timeline;
@@ -116,19 +118,19 @@ export function VoiceBinding({ role, desktop, active }: { role: StudioRole; desk
       return value ? '角色音色已保存。' : '已恢复应用默认音色。';
     });
   }
-  function enroll(source: 'bundled_phainon' | 'file') {
+  function enroll(source: 'bundled_character' | 'file') {
     setNotice(undefined);
-    void enrollment.enroll(role, source, phainon && applyBoth);
+    void enrollment.enroll(role, source, multiple && applyBoth);
   }
   if (preferences?.voice_provider === 'local') return null;
   return <fieldset className="preferences-fields" disabled={!active || busy || enrollment.busy || !preferences}>
     <legend>角色音色</legend>
     <p>{bound ? '已绑定专属音色。' : preferences?.default_voice_set ? '使用应用默认音色。' : '尚未绑定音色。'}</p>
-    {phainon ? <label className="preferences-check"><input type="checkbox" checked={applyBoth}
+    {multiple ? <label className="preferences-check"><input type="checkbox" checked={applyBoth}
       onChange={event => setApplyBoth(event.target.checked)} />同时绑定到 3.4 前与 3.4 后</label> : null}
     <div className="preferences-actions">
-      {phainon && preferences?.bundled_phainon_voice_available ?
-        <button type="button" className="button primary" onClick={() => enroll('bundled_phainon')}>使用内置白厄样本一键复刻</button> : null}
+      {pack?.voice_reference_available ?
+        <button type="button" className="button primary" onClick={() => enroll('bundled_character')}>使用内置语音样本一键复刻</button> : null}
       <button type="button" className="button quiet" onClick={() => enroll('file')}>选择本地 WAV 音频复刻</button>
     </div>
     <VoiceSecretInput label="已有音色 ID" placeholder="输入待绑定的音色 ID" value={voice} shown={showVoice}

@@ -1,4 +1,5 @@
 import { Fragment } from 'react';
+import { useAssistantName } from '../../shared/assistant';
 import type { ReactNode, RefObject } from 'react';
 import { CircleAlert, FolderOpen } from 'lucide-react';
 import type { ApprovalOutcome, StageAssets } from '../../shared/protocol';
@@ -34,6 +35,7 @@ export function LetterTranscript({
   busy, recentRows, firstRun, chooseProject, openRun, retryVerdict, resolveApproval, directReceipt,
 }: Props) {
   const messages = conversation?.messages ?? [];
+  const assistant = useAssistantName();
   const runs = Object.values(conversation?.runs ?? {});
   const records = Object.values(conversation?.approvalRecords ?? {});
   const latestCharacter = messages.filter(message => message.role === 'character').at(-1)?.message_id;
@@ -58,7 +60,7 @@ export function LetterTranscript({
               retryVerdict={retryVerdict && (() => retryVerdict(run.id))}
             />
             {directReceipt?.turnId === run.id ? (
-              <p className="steer-receipt" role="status">已补充给古代机械 · {directReceipt.text}</p>
+              <p className="steer-receipt" role="status">已补充给{assistant} · {directReceipt.text}</p>
             ) : null}
             {records.filter(record => record.turn_id === run.id).map(record => {
               const id = record.approval_id;

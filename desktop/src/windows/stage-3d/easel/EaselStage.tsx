@@ -40,7 +40,7 @@ export function EaselStage(props: Props) {
   const [attempt, setAttempt] = useState(0);
   const [drawer, setDrawer] = useState(false);
   return <>
-    <StageAttempt key={JSON.stringify([props.session, props.assets.character_id, props.url, props.timeline, attempt])} {...props} drawer={drawer}
+    <StageAttempt key={JSON.stringify([props.session, props.assets.character_id, props.assets.theme_id, props.url, props.timeline, attempt])} {...props} drawer={drawer}
       retry={() => setAttempt(value => value + 1)} />
     <Wardrobe assets={props.assets} open={drawer} onOpen={setDrawer} onChange={props.onAssetsChanged} />
   </>;
@@ -50,7 +50,12 @@ function StageAttempt({ actions, url, timeline, assets, session, suspended, redu
   const signals = useStageSignals(session);
   const [eco, setEco] = useState(false);
   type Shot = Framing | 'auto';
-  const [framing, setFraming] = useState<Shot>('full');
+  const name = assets.pack.name;
+  const presets = assets.pack.theme.tokens.stage;
+  const lighting = presets
+    ? (assets.theme_id === presets.dark.id ? presets.dark.lighting : presets.light.lighting)
+    : (timeline === 'v36_khaslana' ? 'dawncloud_blaze' : 'elysiae_noon');
+  const [framing, setFraming] = useState<Shot>(presets?.shot ?? 'full');
   const labels = { full: '全身', half: '半身', bust: '胸像', auto: '自动取景' };
   const next: Record<Shot, Shot> = { full: 'half', half: 'bust', bust: 'auto', auto: 'full' };
   const shot = drawer ? 'full' : framing === 'auto' ? undefined : framing;
@@ -112,17 +117,17 @@ function StageAttempt({ actions, url, timeline, assets, session, suspended, redu
     return () => onStatusChange('loading');
   }, [shown, error, onStatusChange]);
 
-  let label = '正在载入白厄…';
-  if (shown) label = '白厄在身边';
-  else if (snapshot) label = '正在画上白厄';
-  else if (progress !== undefined) label = `正在载入白厄 · ${Math.floor(progress * 100)}%`;
+  let label = `正在载入${name}…`;
+  if (shown) label = `${name}在身边`;
+  else if (snapshot) label = `正在画上${name}`;
+  else if (progress !== undefined) label = `正在载入${name} · ${Math.floor(progress * 100)}%`;
 
   return <>
     <div className="easel-character" data-visible={shown && !error ? '' : undefined}
-      data-lighting={eco ? 'minimal_eco' : timeline === 'v36_khaslana' ? 'dawncloud_blaze' : 'elysiae_noon'}
-      aria-hidden={!shown || !!error} aria-label="白厄的 3D 舞台">
+      data-lighting={eco ? 'minimal_eco' : lighting}
+      aria-hidden={!shown || !!error} aria-label={`${name}的 3D 舞台`}>
       {Scene && !error ? <StageBoundary onError={failed}>
-        <Scene url={assetUrl(url)!} timeline={timeline} framing={shot} eco={eco} rig={assets.rig} {...signals} onTouch={touch}
+        <Scene url={assetUrl(url)!} timeline={timeline} themeId={assets.theme_id} characterName={name} framing={shot} eco={eco} rig={assets.rig} {...signals} onTouch={touch}
           motionManifestUrl={assets.motion_manifest_url ? assetUrl(assets.motion_manifest_url) : null} active={!suspended && (!snapshot || shown)}
           onReady={ready} onError={failed} onProgress={reportProgress} />
       </StageBoundary> : null}
@@ -138,7 +143,7 @@ function StageAttempt({ actions, url, timeline, assets, session, suspended, redu
           <Scan size={15} strokeWidth={1.5} />{labels[framing]}
         </button>}
         {shown && <button type="button" aria-label="省电光线" aria-pressed={eco} onClick={() => setEco(value => !value)}>
-          {eco ? '省电光线' : '时间线光线'}
+          {eco ? '省电光线' : lighting === 'shence_lamplight' ? '神策府灯下' : lighting === 'cloud_court_noon' ? '云庭午后' : '时间线光线'}
         </button>}
         {touchError && <span role="alert">触摸未送达：{touchError}</span>}
         {error ? <>

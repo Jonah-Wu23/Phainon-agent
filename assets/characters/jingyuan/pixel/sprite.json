@@ -1,0 +1,490 @@
+{
+  "frames": {
+    "front": {
+      "frame": {
+        "x": 0,
+        "y": 0,
+        "w": 32,
+        "h": 48
+      },
+      "rotated": false,
+      "trimmed": false
+    },
+    "back": {
+      "frame": {
+        "x": 34,
+        "y": 0,
+        "w": 32,
+        "h": 48
+      },
+      "rotated": false,
+      "trimmed": false
+    },
+    "right": {
+      "frame": {
+        "x": 68,
+        "y": 0,
+        "w": 32,
+        "h": 48
+      },
+      "rotated": false,
+      "trimmed": false
+    },
+    "step_right": {
+      "frame": {
+        "x": 102,
+        "y": 0,
+        "w": 32,
+        "h": 48
+      },
+      "rotated": false,
+      "trimmed": false
+    },
+    "step_a": {
+      "frame": {
+        "x": 136,
+        "y": 0,
+        "w": 32,
+        "h": 48
+      },
+      "rotated": false,
+      "trimmed": false
+    },
+    "step_b": {
+      "frame": {
+        "x": 170,
+        "y": 0,
+        "w": 32,
+        "h": 48
+      },
+      "rotated": false,
+      "trimmed": false
+    },
+    "rear_a": {
+      "frame": {
+        "x": 204,
+        "y": 0,
+        "w": 32,
+        "h": 48
+      },
+      "rotated": false,
+      "trimmed": false
+    },
+    "rear_b": {
+      "frame": {
+        "x": 238,
+        "y": 0,
+        "w": 32,
+        "h": 48
+      },
+      "rotated": false,
+      "trimmed": false
+    },
+    "carry": {
+      "frame": {
+        "x": 0,
+        "y": 50,
+        "w": 32,
+        "h": 48
+      },
+      "rotated": false,
+      "trimmed": false
+    },
+    "scroll": {
+      "frame": {
+        "x": 34,
+        "y": 50,
+        "w": 32,
+        "h": 48
+      },
+      "rotated": false,
+      "trimmed": false
+    },
+    "thought": {
+      "frame": {
+        "x": 68,
+        "y": 50,
+        "w": 32,
+        "h": 48
+      },
+      "rotated": false,
+      "trimmed": false
+    },
+    "speak": {
+      "frame": {
+        "x": 102,
+        "y": 50,
+        "w": 32,
+        "h": 48
+      },
+      "rotated": false,
+      "trimmed": false
+    },
+    "chess": {
+      "frame": {
+        "x": 136,
+        "y": 50,
+        "w": 32,
+        "h": 48
+      },
+      "rotated": false,
+      "trimmed": false
+    },
+    "tea": {
+      "frame": {
+        "x": 170,
+        "y": 50,
+        "w": 32,
+        "h": 48
+      },
+      "rotated": false,
+      "trimmed": false
+    },
+    "nap": {
+      "frame": {
+        "x": 204,
+        "y": 50,
+        "w": 32,
+        "h": 48
+      },
+      "rotated": false,
+      "trimmed": false
+    },
+    "wave": {
+      "frame": {
+        "x": 238,
+        "y": 50,
+        "w": 32,
+        "h": 48
+      },
+      "rotated": false,
+      "trimmed": false
+    },
+    "speak_open": {
+      "frame": {
+        "x": 0,
+        "y": 100,
+        "w": 32,
+        "h": 48
+      },
+      "rotated": false,
+      "trimmed": false
+    },
+    "right_up": {
+      "frame": {
+        "x": 34,
+        "y": 100,
+        "w": 32,
+        "h": 48
+      },
+      "rotated": false,
+      "trimmed": false
+    },
+    "front_up": {
+      "frame": {
+        "x": 68,
+        "y": 100,
+        "w": 32,
+        "h": 48
+      },
+      "rotated": false,
+      "trimmed": false
+    },
+    "thought_up": {
+      "frame": {
+        "x": 102,
+        "y": 100,
+        "w": 32,
+        "h": 48
+      },
+      "rotated": false,
+      "trimmed": false
+    },
+    "carry_up": {
+      "frame": {
+        "x": 136,
+        "y": 100,
+        "w": 32,
+        "h": 48
+      },
+      "rotated": false,
+      "trimmed": false
+    },
+    "chess_up": {
+      "frame": {
+        "x": 170,
+        "y": 100,
+        "w": 32,
+        "h": 48
+      },
+      "rotated": false,
+      "trimmed": false
+    },
+    "nap_up": {
+      "frame": {
+        "x": 204,
+        "y": 100,
+        "w": 32,
+        "h": 48
+      },
+      "rotated": false,
+      "trimmed": false
+    },
+    "tea_up": {
+      "frame": {
+        "x": 238,
+        "y": 100,
+        "w": 32,
+        "h": 48
+      },
+      "rotated": false,
+      "trimmed": false
+    }
+  },
+  "animations": {
+    "idle_down": [
+      "front",
+      "front",
+      "front",
+      "front",
+      "front",
+      "front",
+      "front",
+      "front",
+      "front_up",
+      "front_up"
+    ],
+    "idle_side": [
+      "right",
+      "right",
+      "right",
+      "right",
+      "right",
+      "right",
+      "right",
+      "right",
+      "right_up",
+      "right_up"
+    ],
+    "idle_up": [
+      "back"
+    ],
+    "walk_down": [
+      "step_a",
+      "step_a",
+      "front",
+      "step_b",
+      "step_b",
+      "front"
+    ],
+    "walk_up": [
+      "rear_a",
+      "rear_a",
+      "back",
+      "rear_b",
+      "rear_b",
+      "back"
+    ],
+    "walk_side": [
+      "step_right",
+      "step_right",
+      "right",
+      "right_up",
+      "right"
+    ],
+    "walk_carry_down": [
+      "scroll",
+      "carry",
+      "scroll",
+      "front_up"
+    ],
+    "walk_carry_side": [
+      "carry",
+      "carry",
+      "carry_up",
+      "carry_up"
+    ],
+    "await_decree": [
+      "scroll",
+      "scroll",
+      "scroll",
+      "scroll",
+      "scroll",
+      "scroll",
+      "scroll",
+      "thought",
+      "thought",
+      "thought"
+    ],
+    "read_dossier": [
+      "scroll",
+      "scroll",
+      "scroll",
+      "scroll",
+      "scroll",
+      "scroll",
+      "scroll",
+      "scroll",
+      "thought",
+      "thought"
+    ],
+    "choose_move": [
+      "thought",
+      "thought",
+      "chess",
+      "chess_up",
+      "chess"
+    ],
+    "place_stone": [
+      "carry",
+      "thought",
+      "chess",
+      "chess_up",
+      "chess",
+      "right"
+    ],
+    "finish_game": [
+      "chess",
+      "chess_up",
+      "right",
+      "front",
+      "wave",
+      "front"
+    ],
+    "assess_position": [
+      "right",
+      "thought",
+      "thought",
+      "thought_up",
+      "thought"
+    ],
+    "review_position": [
+      "thought",
+      "chess",
+      "chess_up",
+      "chess",
+      "thought"
+    ],
+    "ponder": [
+      "thought",
+      "thought",
+      "thought",
+      "thought",
+      "thought",
+      "thought",
+      "thought",
+      "thought",
+      "thought",
+      "thought_up",
+      "thought_up"
+    ],
+    "address": [
+      "front",
+      "speak",
+      "speak",
+      "front"
+    ],
+    "address_open": [
+      "speak_open",
+      "speak",
+      "speak_open",
+      "front"
+    ],
+    "nap": [
+      "nap",
+      "nap",
+      "nap",
+      "nap",
+      "nap",
+      "nap",
+      "nap",
+      "nap",
+      "nap",
+      "nap_up",
+      "nap_up"
+    ],
+    "rise": [
+      "nap",
+      "nap",
+      "tea",
+      "tea",
+      "right",
+      "front"
+    ],
+    "acknowledge": [
+      "front",
+      "wave",
+      "wave",
+      "front_up",
+      "front"
+    ],
+    "pour_tea": [
+      "tea",
+      "tea",
+      "tea",
+      "tea",
+      "tea",
+      "tea",
+      "tea",
+      "tea_up",
+      "tea_up",
+      "tea_up"
+    ],
+    "watch_clouds": [
+      "back",
+      "back",
+      "back",
+      "back",
+      "back",
+      "back",
+      "back",
+      "back",
+      "back",
+      "back",
+      "rear_b",
+      "rear_b"
+    ],
+    "play_with_mimi": [
+      "right",
+      "tea",
+      "tea",
+      "wave",
+      "right"
+    ],
+    "consult_archive": [
+      "back",
+      "rear_a",
+      "carry",
+      "scroll",
+      "scroll"
+    ],
+    "emote_joy": [
+      "front",
+      "wave",
+      "wave",
+      "front"
+    ],
+    "emote_worried": [
+      "thought",
+      "thought_up",
+      "thought"
+    ]
+  },
+  "meta": {
+    "image": "sheet.png",
+    "size": {
+      "w": 272,
+      "h": 148
+    },
+    "scale": "1"
+  },
+  "motion_tags": {
+    "choose_move": "choose_move",
+    "pour_tea": "pour_tea",
+    "watch_clouds": "watch_clouds",
+    "nap": "nap",
+    "play_with_mimi": "play_with_mimi",
+    "consult_archive": "consult_archive",
+    "acknowledge": "acknowledge"
+  }
+}

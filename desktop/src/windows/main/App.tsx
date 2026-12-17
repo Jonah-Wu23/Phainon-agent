@@ -1,6 +1,8 @@
 import { useEffect, useLayoutEffect, useReducer, useRef, useState } from 'react';
-import type { CSSProperties } from 'react';
-import { open } from '@tauri-apps/plugin-dialog';
+import { defaultRole, hasGallery, type CharacterSummary } from '../../shared/protocol';
+import { usePackTheme } from '../../shared/theme';
+import { Album, pickProject } from './Album';
+import { AssistantName } from '../../shared/assistant';
 import { Check, ChevronDown, CircleAlert, CircuitBoard, FolderOpen, Plus, Settings2, X } from 'lucide-react';
 import {
   errorText, onSidecarEvent, onSidecarStatus, request, sidecarStatus,
@@ -42,6 +44,8 @@ export function App() {
   const [assetsRevision, setAssetsRevision] = useState(0);
   const [sideMenu, setSideMenu] = useState<'timeline' | 'sessions'>();
   const [cardNames, setCardNames] = useState<Record<string, string>>({});
+  const [roles, setRoles] = useState<CharacterSummary[]>([]);
+  const [album, showAlbum] = useState(false);
   const [detailRun, setDetailRun] = useState<{ conversationId: string; turnId: string }>();
   const [mechanicalRecipient, setMechanicalRecipient] = useState<string>();
   const [directReceipt, setDirectReceipt] = useState<{ turnId: string; text: string }>();
@@ -62,10 +66,9 @@ export function App() {
   useRemoteSelection(activeId, activeTimeline, desktop.galleryKey, isConnected);
   const { draft, setDraft } = paper;
   const conversation = activeId ? state.conversations[activeId] : undefined;
-  const characterId = conversation?.character_id ?? 'phainon';
+  const characterId = conversation?.character_id ?? defaultRole;
   const characterName = nameOf(conversation);
-  const activeEra = activeTimeline === 'default' ? characterName
-    : `${TIMELINES[activeTimeline].title} · ${TIMELINES[activeTimeline].era}`;
+  const activeEra = hasGallery(activeTimeline) ? `${TIMELINES[activeTimeline].title} · ${TIMELINES[activeTimeline].era}` : undefined;
   const conversationTitle = conversation?.messages.find(message => message.role === 'user' && message.text.trim())?.text.trim().split(/\r?\n/, 1)[0]
     ?? (conversation ? '新会话' : '会话');
   const activeProjectName = conversation ? projectName(conversation.project_path) : undefined;
@@ -77,24 +80,15 @@ export function App() {
   const hasQueuedFollowup = !!activeRun && runs.some(run => run.phase === 'queued' && run.sourceTurnId === activeRun.id);
   const approvals = Object.values(conversation?.approvals ?? {});
   const diagnostics = Object.values(conversation?.diagnostics ?? {});
-  const preStage = useStageAssets('phainon', 'pre34', isConnected, assetsRevision);
-  const postStage = useStageAssets('phainon', 'v36_khaslana', isConnected, assetsRevision);
-  const customStage = useStageAssets(characterId, 'default', isConnected && activeTimeline === 'default', assetsRevision);
-  const stage = activeTimeline === 'pre34' ? preStage : activeTimeline === 'v36_khaslana' ? postStage : customStage;
-  const characterTheme = characterId === 'phainon' ? undefined : stage?.assets?.theme;
-  const colors = characterTheme ? {
-    '--custom-accent': characterTheme.accent,
-    '--custom-gold': characterTheme.accent_2,
-    '--custom-shade': characterTheme.shade,
-  } as CSSProperties : undefined;
-  const paperDark = paper.light === 'v36_khaslana' || characterTheme?.base === 'dark';
+  const stage = useStageAssets(characterId, activeTimeline, isConnected, assetsRevision);
+  const { skin, colors, dark: paperDark, adjustable, choose, easelAssets } = usePackTheme(stage?.assets, paper.light === 'v36_khaslana');
   const touchLetters = useTouchLetters();
   const [workshopEvents] = useState(() => new WorkshopEvents());
   const signals = useLetterSignals(activeId, approvals);
 
   function nameOf(row?: ConversationRef) {
-    const id = row?.character_id ?? 'phainon';
-    return id === 'phainon' ? '白厄' : row?.character_name ?? cardNames[id] ?? `导入角色 #${id.slice(0, 6)}`;
+    const id = row?.character_id ?? defaultRole;
+    return row?.character_name ?? cardNames[id] ?? roles.find(role => role.character_id === id)?.name ?? '白厄';
   }
 
   useEffect(() => {
@@ -127,8 +121,8 @@ export function App() {
   useEffect(() => {
     if (!isConnected) return;
     let disposed = false;
-    void request('library.cards.list', {}).then(cards => {
-      if (!disposed) setCardNames(previous => ({ ...previous, ...Object.fromEntries(cards.map(card => [card.card_id, card.name])) }));
+    void request('library.characters.list', {}).then(items => {
+      if (!disposed) setRoles(items);
     }, cause => { if (!disposed) setError(errorText(cause)); });
     return () => { disposed = true; };
   }, [isConnected]);
@@ -160,6 +154,7 @@ export function App() {
   }
 
   async function openProject(path: string, nextTimeline: TimelineId, nextCharacter: string, resume?: string) {
+    if (activeRun || approvals.length) throw new Error(characterName + '还在处理手头的事，请先完成或取消任务。');
     const result = await request('conversation.open', {
       project_path: path, timeline_id: nextTimeline, character_id: nextCharacter, conversation_id: resume,
       model_override: resume ? undefined : modelChoice ?? undefined,
@@ -173,22 +168,16 @@ export function App() {
     await loadHistory(result.conversation_id);
   }
 
-  async function pickProject() {
-    const path = await open({ directory: true, multiple: false, title: '选择 Phainon 工作区' });
-    return typeof path === 'string' ? path : undefined;
-  }
-
   function chooseProject() {
     void act('project', async () => {
       const selected = await pickProject();
       if (selected) {
         const saved = recent?.find(row => row.project_path === selected && row.timeline_id === activeTimeline
-          && (row.character_id ?? 'phainon') === characterId);
+          && (row.character_id ?? defaultRole) === characterId);
         await openProject(selected, activeTimeline, characterId, saved?.conversation_id);
       }
     });
   }
-
   function newConversation() {
     if (conversation) void act('project', () => openProject(conversation.project_path, activeTimeline, characterId));
     else chooseProject();
@@ -198,13 +187,13 @@ export function App() {
     if (next === activeTimeline) return;
     if (!conversation) { paper.select({ timeline: next }); return; }
     const saved = recent?.find(row => row.project_path === conversation.project_path && row.timeline_id === next
-      && (row.character_id ?? 'phainon') === 'phainon');
-    void act('project', () => openProject(conversation.project_path, next, 'phainon', saved?.conversation_id));
+      && (row.character_id ?? defaultRole) === defaultRole);
+    void act('project', () => openProject(conversation.project_path, next, defaultRole, saved?.conversation_id));
   }
 
   function reopen(row: ConversationRef) {
     if (row.conversation_id !== activeId) void act('project', () =>
-      openProject(row.project_path, row.timeline_id, row.character_id ?? 'phainon', row.conversation_id));
+      openProject(row.project_path, row.timeline_id, row.character_id ?? defaultRole, row.conversation_id));
   }
 
   function startCard(card: CardSummary) {
@@ -323,7 +312,7 @@ export function App() {
   }, []);
   const recentRows = (recent ?? []).map(row => {
     const preview = state.conversations[row.conversation_id]?.messages.find(message => message.role === 'user' && message.text.trim())?.text.trim().slice(0, 24);
-    const name = row.timeline_id === 'default' ? nameOf(row) : TIMELINES[row.timeline_id].title;
+    const name = hasGallery(row.timeline_id) ? TIMELINES[row.timeline_id].title : nameOf(row);
     const cached = state.conversations[row.conversation_id];
     return <RecentConversation key={row.conversation_id} path={row.project_path} project={projectName(row.project_path)}
       name={name} preview={preview} active={row.conversation_id === activeId} disabled={!isConnected || busy.has('project')}
@@ -342,15 +331,34 @@ export function App() {
   const toggleMenu = (menu: typeof sideMenu) => setSideMenu(current => current === menu ? undefined : menu);
   const connectionError = state.status?.error?.message;
   const connectionLabel = state.status === null ? '正在连接' : isConnected ? '已连接' : '未连接';
-  return <div className="shell easel-shell" data-timeline={activeTimeline} data-paper={paperDark ? 'dark' : 'light'}
-    data-character-custom={characterTheme ? 'true' : undefined} data-motion={desktop.settings?.motion} style={colors}>
+  return <AssistantName.Provider value={stage?.assets?.pack.assistant.name ?? '古代机械'}>
+    <div className="shell easel-shell" data-timeline={activeTimeline} data-paper={paperDark ? 'dark' : 'light'}
+    data-skin={skin} data-light={paperDark ? 'night' : 'day'} data-motion={desktop.settings?.motion} style={colors}>
+    {album && roles.length > 0 && <Album roles={roles} active={characterId} recent={(recent ?? []).map(row => ({
+      ...row, last_message_at: state.conversations[row.conversation_id]?.messages.at(-1)?.timestamp ?? row.last_message_at,
+    }))} project={conversation?.project_path}
+      working={activeRun || approvals.length ? characterName : undefined} cancel={cancel} onClose={() => showAlbum(false)}
+      onSelect={(role, saved) => void act('project', async () => {
+        const path = conversation?.project_path ?? await pickProject();
+        if (!path) return;
+        await openProject(path, saved?.timeline_id ?? role.default_timeline, role.character_id, saved?.conversation_id);
+        showAlbum(false);
+      })} />}
     <div className="letter-paper">
       <div className="easel-paper-base" aria-hidden="true" />
       <div className="easel-paper-front" aria-hidden="true" />
       <header className="letter-topbar">
-        <div className="letter-identity">{activeTimeline !== 'default' ? <button className="letter-name" aria-expanded={sideMenu === 'timeline'}
-          onClick={() => toggleMenu('timeline')}>{activeEra}<ChevronDown size={13} /></button> : <span className="letter-name">{characterName}</span>}
-          {sideMenu === 'timeline' && activeTimeline !== 'default' ? <div className="letter-menu timeline-menu">
+        <div className="letter-identity"><button className="letter-name" disabled={!isConnected} title="角色收藏册" onClick={() => {
+          void request('library.characters.list', {}).then(items => {
+            setRoles(items);
+            showAlbum(true);
+          }, cause => setError(errorText(cause)));
+        }}>{characterName}</button>
+          {(activeEra || adjustable) && <button className="letter-name" aria-expanded={sideMenu === 'timeline'}
+            onClick={() => toggleMenu('timeline')}>{activeEra ?? stage?.assets?.pack.theme.tokens.stage?.[paperDark ? 'dark' : 'light'].label}<ChevronDown size={13} /></button>}
+          {sideMenu === 'timeline' && adjustable && <div className="letter-menu timeline-menu">
+            {(['light','dark'] as const).map(mode => <button key={mode} onClick={() => { choose(mode); setSideMenu(undefined); }}>{stage?.assets?.pack.theme.tokens.stage?.[mode].label}</button>)}</div>}
+          {sideMenu === 'timeline' && activeEra ? <div className="letter-menu timeline-menu">
             {(Object.keys(TIMELINES) as PhainonTimeline[]).map(id => <button key={id} aria-pressed={id === activeTimeline} disabled={busy.has('project')}
               onClick={() => { setSideMenu(undefined); switchTimeline(id); }}>{TIMELINES[id].title} · {TIMELINES[id].era}{id === activeTimeline ? <Check size={14} /> : null}</button>)}
             {approvals.length ? <p>当前对话还有 {approvals.length} 项待批准</p> : null}
@@ -441,9 +449,10 @@ export function App() {
         </div>
       </main>
     </div>
-    <Easel onAssetsChanged={() => setAssetsRevision(value => value + 1)} timeline={paper.targetLight} assets={stage?.assets} onBrush={paper.sweep} onPaperTimeline={paper.settle}
+    <Easel onAssetsChanged={() => setAssetsRevision(value => value + 1)} timeline={paper.targetLight} assets={easelAssets} onBrush={paper.sweep} onPaperTimeline={paper.settle}
       galleryKey={desktop.galleryKey} motion={desktop.settings?.motion} settingsOpen={!!preferencesPage} onOpenSettings={() => openPreferences('studio')}
-      workshop={{ session: activeId, pixel: conversation?.pixel, connected: isConnected, speaking: signals.speaking,
+      workshop={{ characterId: stage?.assets?.pack.builtin && stage.assets.pack.workshop ? characterId : defaultRole, characterName,
+        session: activeId, pixel: conversation?.pixel, connected: isConnected, speaking: signals.speaking,
         typing: !!draft, events: workshopEvents, approval: focusApproval, openFailure: () => {
           const turn = workshopEvents.failedTurn(activeId);
           if (turn) openRunDetails(turn);
@@ -492,5 +501,5 @@ export function App() {
         : confirmation.preset === 'auto' ? <p>实验模式：DSH 会逐项审查工具调用，通过的操作将在完整访问权限下执行，需要人工裁决的操作会显示审批条。</p>
         : <p>DSH 工具将拥有完整文件访问权限。请确认这个会话需要这档权限。</p>}
     </ConfirmDialog> : null}
-  </div>;
+  </div></AssistantName.Provider>;
 }

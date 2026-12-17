@@ -3,7 +3,14 @@ import { listen } from '@tauri-apps/api/event';
 import type { LibraryMethods } from '../windows/main/library';
 
 export type PhainonTimeline = 'pre34' | 'v36_khaslana';
-export type TimelineId = PhainonTimeline | 'default';
+export type TimelineId = string;
+export const defaultRole = 'phainon';
+export const hasGallery = (id: string): id is PhainonTimeline => id === 'pre34' || id === 'v36_khaslana';
+export interface CharacterSummary {
+  character_id: string; name: string; builtin: boolean; default_timeline: TimelineId;
+  timelines: { id: TimelineId; label: string; summary: string }[];
+  assistant: { id: string; name: string };
+}
 export type PermissionPreset = 'read-only' | 'workspace-write' | 'danger-full-access' | 'auto';
 export type ApprovalOutcome = 'allowed-once' | 'rejected' | 'cancelled';
 export type Role = 'user' | 'character';
@@ -57,7 +64,7 @@ export type PreferencePatch = Partial<Pick<DesktopPreferences,
   | 'voice_provider' | 'sensevoice_url' | 'gpt_sovits_url' | 'voice_reference_audio' | 'voice_reference_text'
   | 'dashscope_base_url'>> & { dashscope_api_key?: string; clear_dashscope_api_key?: boolean };
 export type StageRequest = { character_id: string; timeline_id?: TimelineId };
-export type VoiceEnrollmentSource = { source: 'bundled_phainon'; path?: never } | { source: 'file'; path: string };
+export type VoiceEnrollmentSource = { source: 'bundled_character' | 'bundled_phainon'; path?: never } | { source: 'file'; path: string };
 type VoiceEnrollmentRequest = Required<StageRequest> & VoiceEnrollmentSource & { apply_both_timelines?: boolean };
 type ScopedAssetUrl = `phainon-asset://localhost/${'characters' | 'bundled' | 'backdrops'}/${string}`;
 interface StageOutfit {
@@ -70,6 +77,12 @@ interface StageOutfit {
 }
 interface AvatarAsset { url: ScopedAssetUrl; preview_44_url?: ScopedAssetUrl; preview_96_url?: ScopedAssetUrl }
 export interface StageAssets extends StageRequest {
+  pack: Pick<CharacterSummary, 'name' | 'builtin' | 'timelines' | 'assistant'> & {
+    voice_reference_available: boolean; workshop: object | null;
+    theme: { skin: string; mode: 'light' | 'dark'; tokens: Partial<Record<'light' | 'dark', Record<string, string>>> & {
+      stage?: { shot: 'bust' | 'full' } & Record<'light' | 'dark', { id: string; label: string; lighting: string }>;
+    } };
+  };
   theme_id: string; theme: Record<string, string> | null; pmx_url: ScopedAssetUrl | null;
   rig_url: ScopedAssetUrl | null; motion_manifest_url: ScopedAssetUrl | null; outfit_id: string | null;
   outfits: StageOutfit[];
@@ -78,7 +91,11 @@ export interface StageAssets extends StageRequest {
   composer_pet: { manifest_url: ScopedAssetUrl; states: Record<string, ScopedAssetUrl[]> } | null;
   avatar: { static_url: ScopedAssetUrl | null; emotions: Partial<Record<Embodiment['emotion'], AvatarAsset>> };
 }
-export interface ConversationRef { conversation_id: string; project_path: string; timeline_id: TimelineId; character_id?: string; character_name?: string }
+export interface ConversationRef {
+  last_message_at?: string | null;
+  conversation_id: string; project_path: string; timeline_id: TimelineId; character_id?: string; character_name?: string;
+  assistant_name?: string; theme_skin?: string; theme_tokens?: Partial<Record<'light' | 'dark', Record<string,string>>>;
+}
 export interface ModelRoute { provider: string; model: string }
 export interface DshModelRoute extends ModelRoute {
   display_name?: string; name?: string; description?: string; badge?: string;
@@ -217,6 +234,7 @@ interface Methods extends LibraryMethods {
   'settings.connections.probe': [{ dsh_exe?: string }, DshProbeResult];
   'settings.connections.open_destination': [{ destination: 'download' | 'desktop' | 'plugin'; dsh_exe?: string }, { opened: true }];
   'library.stage.assets': [StageRequest, StageAssets];
+  'library.characters.list': [Record<string, never>, CharacterSummary[]];
   'library.theme.set': [{ character_id: string; theme: Record<string, string> | null }, StageAssets];
   'library.outfits.import': [{ character_id: string; path: string; outfit_id?: string }, string];
   'library.outfits.select': [StageRequest & { outfit_id: string }, StageAssets];

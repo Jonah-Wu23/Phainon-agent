@@ -27,7 +27,7 @@ export function PixelStage({ timeline, reduced, visible, suspended, requested, o
   const [attempt, setAttempt] = useState(0);
   const [frame, onFrame] = useState<InteractionFrame | null>(null);
   const reportError = useCallback((cause: unknown) => {
-    console.error('麦田小屋加载或绘制失败', cause);
+    console.error('像素工坊加载或绘制失败', cause);
     renderer.current?.stop();
     setError(String(cause));
     onPrepared(undefined);
@@ -46,6 +46,7 @@ export function PixelStage({ timeline, reduced, visible, suspended, requested, o
 
   const manifestUrl = character?.manifestUrl;
   const imageUrl = character?.imageUrl;
+  const characterId = workshop.characterId;
   useLayoutEffect(() => {
     if (!loaded) return;
     let disposed = false;
@@ -58,7 +59,7 @@ export function PixelStage({ timeline, reduced, visible, suspended, requested, o
     import('./engine/renderer').then(async ({ createRenderer }) => {
       if (disposed) return;
       const stage = await createRenderer(element, () => current.current,
-        manifestUrl ? { manifestUrl, imageUrl } : undefined);
+        manifestUrl ? { manifestUrl, imageUrl } : undefined, undefined, characterId);
       if (disposed) stage.destroy();
       else {
         renderer.current = stage;
@@ -74,7 +75,7 @@ export function PixelStage({ timeline, reduced, visible, suspended, requested, o
       renderer.current?.destroy();
       renderer.current = undefined;
     };
-  }, [loaded, attempt, manifestUrl, imageUrl, workshop.session, onPrepared, reportError]);
+  }, [loaded, attempt, manifestUrl, imageUrl, characterId, workshop.session, onPrepared, reportError]);
 
   useLayoutEffect(() => {
     if (active && !error) renderer.current?.start();

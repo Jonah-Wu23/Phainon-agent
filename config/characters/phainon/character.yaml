@@ -38,6 +38,7 @@ character:
 assistant:
   id: ancient_machine
   name: 神秘的古代机械
+  short_name: 古代机械
   prompt_file: config/characters/phainon/assistant_ancient_machine.md
   tts_eligible: false
 
@@ -80,3 +81,17 @@ visual:
       - strum_guitar
       - appraise_antique
       - watch_wheat
+
+pack:
+  skin: phainon
+  workshop_rig: ancient_machine
+  companion: chimera
+  imported_surface_defaults: true
+  sealed_worldbooks:
+    - config/characters/phainon/worldbook_tier2_truth.yaml
+  timeline_settings:
+    pre34:
+      memory_realm: shared
+      sealed: true
+    v36_khaslana:
+      memory_realm: khaslana

@@ -1,302 +1,242 @@
 <!doctype html>
-<html lang="zh-CN" data-timeline="pre34" data-hour="noon">
+<html lang="zh-CN">
 <head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-  <title>白厄 · Phainon Agent｜和白厄边聊边做事</title>
-  <meta name="description" content="白厄把手里的画架递给你。聊天、委派、进度和回信都在同一封信里，事情在对话里慢慢做完。" />
-  <meta name="theme-color" content="#F4EFE3" />
-  <meta property="og:title" content="白厄 · Phainon Agent" />
-  <meta property="og:description" content="走进一间午后的画室，和白厄边聊边把事情做完。" />
-  <meta property="og:image" content="art/kv-sword-1600.webp" />
-  <link rel="icon" href="favicon.svg" type="image/svg+xml" />
-  <link rel="preload" href="fonts/boot-serif.woff2" as="font" type="font/woff2" crossorigin />
-  <link rel="preload" as="image" href="art/kv-sword-1600.avif" type="image/avif" fetchpriority="high" />
-  <script>
-    (() => {
-      try {
-        const saved = localStorage.getItem('phainon-site-timeline');
-        if (saved === 'v36_khaslana') document.documentElement.dataset.timeline = 'v36_khaslana';
-      } catch {}
-      const h = new Date().getHours();
-      document.documentElement.dataset.hour = h < 6 ? 'night' : h < 10 ? 'dawn' : h < 17 ? 'noon' : h < 20 ? 'dusk' : 'night';
-    })();
-  </script>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#f4efe3">
+  <meta name="description" content="和白厄边聊边做事。在麦田点一朵烟花，沿画轴走进景元的云庭棋室，再把一盏天灯放进夏夜。">
+  <meta property="og:title" content="白厄 · Phainon Agent">
+  <meta property="og:description" content="从午后的麦田，到灯下的云庭棋室。每位角色都有自己的书房。">
+  <meta property="og:image" content="https://jonah-wu23.github.io/Phainon-agent/atelier/first-letter.webp">
+  <title>白厄 · Phainon Agent｜换一间书房</title>
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
 </head>
 <body>
   <a class="skip-link" href="#main">跳到正文</a>
-  <div class="hour-wash" aria-hidden="true"></div>
-  <div class="paper-grain" aria-hidden="true"></div>
-
-  <header class="topbar" data-topbar>
-    <div class="timeline-switch">
-      <button class="timeline-switch__button" type="button" aria-expanded="false" aria-controls="timeline-menu" data-timeline-button>
-        <span data-timeline-label>正午麦田 · 3.4 前</span>
-        <svg viewBox="0 0 12 8" aria-hidden="true"><path d="M1 1.5 6 6.5l5-5" /></svg>
-      </button>
-      <div class="timeline-switch__menu" id="timeline-menu" role="menu" hidden data-timeline-menu>
-        <button type="button" role="menuitemradio" aria-checked="true" data-set-timeline="pre34">
-          <span>正午麦田 · 3.4 前</span><span class="timeline-switch__check" aria-hidden="true">✓</span>
-        </button>
-        <button type="button" role="menuitemradio" aria-checked="false" data-set-timeline="v36_khaslana">
-          <span>重逢的黎明 · 3.4 后</span><span class="timeline-switch__check" aria-hidden="true">✓</span>
-        </button>
-      </div>
-    </div>
-    <nav class="topbar__links" aria-label="站点">
-      <a href="https://github.com/Jonah-Wu23/Phainon-agent" target="_blank" rel="noreferrer">GitHub</a>
-      <a href="https://github.com/Jonah-Wu23/Phainon-agent/releases/download/v0.1.8/Phainon_0.1.8_x64-setup.exe" data-download-link>下载</a>
+  <header class="masthead">
+    <a class="wordmark" href="#top">外光画室 <span>PHAINON AGENT</span></a>
+    <nav aria-label="站点">
+      <a class="masthead__room" href="#rooms">换一间书房</a>
+      <a class="masthead__github" href="https://github.com/Jonah-Wu23/Phainon-agent">GitHub</a>
+      <a class="masthead__download" href="#download">下载 <span aria-hidden="true">↗</span></a>
     </nav>
   </header>
 
   <main id="main">
     <section class="cover" id="top" aria-labelledby="cover-title">
       <div class="cover__copy">
-        <p class="eyebrow"><span>外光画室</span><span class="eyebrow__en">PHAINON AGENT</span></p>
-        <h1 class="cover__wordmark" id="cover-title" aria-label="白厄"><span>白</span><span>厄</span></h1>
-        <span class="cover__rule" aria-hidden="true"></span>
+        <p class="scene-label">哀丽秘榭<span></span>午后</p>
+        <h1 id="cover-title">白厄</h1>
         <p class="cover__tagline">和白厄边聊边做事</p>
-        <div class="cover__actions" style="flex-wrap:wrap">
-          <a class="button button--primary" href="https://github.com/Jonah-Wu23/Phainon-agent/releases/download/v0.1.8/Phainon_0.1.8_x64-setup.exe" data-download-link>下载 Windows 版</a>
-          <button class="text-action" type="button" data-open-film>看 50 秒短片</button>
-          <a class="text-action" style="flex-basis:100%;justify-content:flex-start" href="https://github.com/Jonah-Wu23/Phainon-agent/releases/latest/download/Phainon_0.1.2_android.apk"><span aria-hidden="true">↘</span>下载 Android 版 · 1.9 MB</a>
+        <p class="cover__intro">把想做的事告诉白厄。他会接住你的想法，弄清要做什么，再把过程和结果说给你听。</p>
+        <div class="cover__actions">
+          <a class="download-button" href="https://github.com/Jonah-Wu23/Phainon-agent/releases/download/v0.1.8/Phainon_0.1.8_x64-setup.exe">下载 Windows 版 <span aria-hidden="true">↗</span></a>
+          <a class="text-link" href="#conversation">看白厄做一朵烟花 <span aria-hidden="true">↓</span></a>
         </div>
-        <p class="cover__meta">Windows 版 0.1.8 · Windows 10 / 11 x64 · Android 版 0.1.2 适用于 Android 8.0+</p>
+        <p class="release-note">当前发布版 0.1.8 · Windows 10 / 11 x64</p>
       </div>
-      <div class="cover__paint paper-cut easel-frame" data-easel="cover">
-        <img class="paint" src="art/kv-sword-1600.avif" width="1920" height="1080" alt="白厄持剑站在麦田与晴空之间" fetchpriority="high" decoding="sync" />
-      </div>
+      <figure class="cover__painting">
+        <picture>
+          <source type="image/avif" srcset="art/wheat-book-960.avif 960w, art/wheat-book-1600.avif 1600w" sizes="(max-width: 720px) 100vw, 53vw">
+          <img src="art/wheat-book-1600.webp" alt="白厄躺在金色的麦田里读书，暖光透过麦穗落在脸上" width="1920" height="1080" fetchpriority="high" decoding="async">
+        </picture>
+        <figcaption>画架信笺 <span>麦田读书 · 3.4 前</span></figcaption>
+      </figure>
     </section>
 
-    <section class="story" id="conversation" aria-labelledby="story-title" data-deferred-media>
-      <div class="story__track" data-story-track>
-        <div class="story__sticky">
-          <div class="story__sign">
-            <p class="story__eyebrow">一场对话</p>
-            <div class="story__titles">
-              <h2 id="story-title" class="story__title is-current" data-step-title>你开口</h2>
-              <h2 class="story__title" aria-hidden="true" data-step-title>他接过去</h2>
-              <h2 class="story__title" aria-hidden="true" data-step-title>一边聊，一边做</h2>
-              <h2 class="story__title" aria-hidden="true" data-step-title>他回信</h2>
-              <h2 class="story__title" aria-hidden="true" data-step-title>在聊天里做完</h2>
-            </div>
-            <p class="story__count"><span data-step-count>01</span><span>/ 05</span></p>
+    <section class="work-session" id="conversation" aria-labelledby="conversation-title" data-session>
+      <header class="work-session__heading">
+        <div>
+          <p class="scene-label">白厄 · 麦田小屋</p>
+          <h2 id="conversation-title">在聊天里<br>把事情做完</h2>
+        </div>
+        <p>你想做一个夏夜的网页，点到哪里，哪里就开一朵烟花。白厄把这回事交给古代机械，画架随即变成麦田小屋。</p>
+      </header>
+      <div class="work-session__body">
+        <div class="work-session__capture">
+          <figure class="desktop-print" data-work-pane="goal">
+            <img src="atelier/first-letter.webp" alt="画架信笺中的白厄接下做一个点击烟花网页的请求" width="1260" height="790" loading="lazy" decoding="async">
+            <figcaption>白厄接下烟花网页 · 安装版实录</figcaption>
+          </figure>
+          <figure class="desktop-print" data-work-pane="work" hidden>
+            <img src="atelier/sun-work.webp" alt="古代机械在麦田小屋工作，信纸上的工作笺正在更新" width="1260" height="790" loading="lazy" decoding="async">
+            <figcaption>古代机械在麦田小屋工作 · 安装版实录</figcaption>
+          </figure>
+          <figure class="desktop-print" data-work-pane="result" hidden>
+            <img src="atelier/sun-result.webp" alt="白厄交回烟花网页" width="1260" height="790" loading="lazy" decoding="async">
+            <figcaption>白厄交回烟花网页 · 安装版实录</figcaption>
+          </figure>
+        </div>
+        <div class="work-notes">
+          <div class="work-controls" role="group" aria-label="白厄的协作进程">
+            <button type="button" data-work-step="goal" aria-pressed="true">想法</button>
+            <button type="button" data-work-step="work" aria-pressed="false">动手</button>
+            <button type="button" data-work-step="result" aria-pressed="false">回信</button>
           </div>
-
-          <div class="story__letter" data-letter>
-            <div class="letter-date"><span>6月21日 12:00</span></div>
-            <div class="chat">
-              <article class="msg msg--user" data-reveal="1">
-                <p>把麦田的风声留在这段音乐里，陪我一起做完吧。</p>
-              </article>
-              <article class="msg msg--phainon" data-reveal="2">
-                <div class="avatar avatar--message"><img data-src="art/avatars/neutral.webp" alt="" /></div>
-                <p class="bubble bubble--phainon" data-typewrite>风穿过麦穗的时候，声音很轻。我把这一段留给你，等旋律响起，我们再一起听。</p>
-              </article>
-              <div class="exec" data-reveal="2" aria-label="古代机械执行记录">
-                <span class="exec__stem" aria-hidden="true"></span>
-                <p class="exec__head"><span class="exec__gear" aria-hidden="true">✳</span>交给古代机械 · 把麦田风声编进旋律</p>
-                <ol class="exec__rows">
-                  <li data-reveal="3"><code>edit</code><span>调整环境声淡入</span></li>
-                  <li data-reveal="3"><code>render_audio</code><span>试听混合效果</span></li>
-                  <li data-reveal="3"><code>export_audio</code><span>已允许</span></li>
-                </ol>
-                <span class="exec__seal" data-reveal="3" aria-label="已允许"></span>
-                <p class="exec__done" data-reveal="4">做完了 · <code>src/audio/mixer.ts</code></p>
-              </div>
-              <article class="msg msg--phainon" data-reveal="4">
-                <div class="avatar avatar--message"><img data-src="art/avatars/gentle.webp" alt="" /></div>
-                <p class="bubble bubble--phainon" data-typewrite>改动和测试我都看过了，采样率那处报错已经修干净，随时能用。</p>
-              </article>
-            </div>
-            <div class="composer" aria-hidden="true">
-              <span class="composer__lead">和白厄说点什么</span>
-              <span class="composer__draft" data-draft></span>
-              <span class="composer__caret" data-caret></span>
-              <span class="composer__permission"><span class="composer__permission-dot"></span>工作区内修改</span>
-              <span class="composer__send" aria-hidden="true">
-                <svg viewBox="0 0 20 20"><path d="M10 16V4M4.5 9.5 10 4l5.5 5.5" /></svg>
-              </span>
-            </div>
-            <p class="sr-only" aria-live="polite" data-story-announcement></p>
+          <div class="work-notes__entry" data-work-pane="goal">
+            <h3>点哪儿，就在哪儿放</h3>
+            <blockquote>放心，交给我吧。我请古代机械给夏夜添点烟花。</blockquote>
           </div>
-
-          <div class="story__paint paper-cut">
-            <div class="paper-cut__media easel-frame" data-story-easel>
-              <div class="stage is-active" data-stage="pre34">
-                <video data-video-pre muted loop playsinline preload="none" data-poster="media/pre34-poster.webp" aria-label="正午麦田里的白厄胸像">
-                  <source src="media/pre34.mp4" type="video/mp4" />
-                </video>
-              </div>
-              <div class="stage" data-stage="pixel">
-                <video data-pixel="a" muted loop playsinline preload="none" data-poster="media/pixel-scroll-poster.webp" aria-hidden="true">
-                  <source src="media/pixel-scroll.mp4" type="video/mp4" />
-                </video>
-                <video data-pixel="b" muted loop playsinline preload="none" data-poster="media/pixel-gears-poster.webp" aria-hidden="true">
-                  <source src="media/pixel-gears-owls.mp4" type="video/mp4" />
-                </video>
-              </div>
-              <div class="stage" data-stage="wheat">
-                <picture class="paint">
-                  <source type="image/avif" data-srcset="art/wheat-book-960.avif 960w, art/wheat-book-1600.avif 1600w, art/wheat-book-2400.avif 2400w" sizes="56vw" />
-                  <img data-src="art/wheat-book-1600.webp" width="1920" height="1080" alt="白厄躺在麦田里读书" loading="lazy" data-paint-image="wheat-book" />
-                </picture>
-              </div>
-            </div>
+          <div class="work-notes__entry" data-work-pane="work" hidden>
+            <h3>麦田小屋动起来了</h3>
+            <p>右边的古代机械正在做网页，左边的工作笺跟着更新。聊到哪里，事情就做到哪里。</p>
+          </div>
+          <div class="work-notes__entry" data-work-pane="result" hidden>
+            <h3>第一朵烟花</h3>
+            <blockquote>做好了，搭档！打开网页，点哪儿，烟花就在哪儿绽放。</blockquote>
+            <a class="text-link" href="#fireworks">去放烟花 <span aria-hidden="true">↓</span></a>
           </div>
         </div>
       </div>
-      <p class="story__coda" data-story-coda>你们只是聊了一会儿，事情就做完了。</p>
     </section>
 
-    <section class="duality" id="duality" aria-labelledby="duality-title">
-      <div class="duality__track" data-duality-track>
-        <div class="duality__sticky">
-          <div class="duality__copy">
-            <p class="eyebrow">两段光影</p>
-            <h2 id="duality-title" class="display">两段光影，<br />同一段陪伴</h2>
-            <p class="duality__sub" data-duality-sub>哀丽秘榭，午后。</p>
-            <div class="duality__time" aria-hidden="true"><span>3.4 前</span><i></i><span>3.4 后</span></div>
+    <section class="rooms" id="rooms" aria-label="换一间书房">
+      <div class="rooms__sticky">
+        <div class="room room--field" data-field>
+          <div class="room__copy">
+            <div data-field-open>
+              <p class="scene-label">画架信笺</p>
+              <h2>换一间<br>书房</h2>
+              <p>在角色收藏册里翻一页。麦田之外，还有一间能凭窗看云的棋室。</p>
+            </div>
+            <div data-field-return hidden>
+              <p class="scene-label">哀丽秘榭</p>
+              <h2>回到<br>麦田</h2>
+              <p>画轴卷回，白厄仍在麦田边。烟花和天灯都已经写成了网页。</p>
+              <a class="text-link" href="#night">亲手点亮夏夜 <span aria-hidden="true">↓</span></a>
+            </div>
           </div>
-          <div class="duality__paint easel-frame" data-easel="duality">
-            <picture class="paint paint--pre" data-duality-pre>
-              <source type="image/avif" srcset="art/kv-sword-960.avif 960w, art/kv-sword-1600.avif 1600w, art/kv-sword-2400.avif 2400w" sizes="56vw" />
-              <img src="art/kv-sword-1600.webp" width="1920" height="1080" alt="" loading="lazy" />
+          <figure class="room__art room__art--field">
+            <picture>
+              <source media="(max-width: 640px)" srcset="atelier/phainon-460.webp">
+              <img src="atelier/phainon.webp" width="904" height="1300" alt="站在麦田画架里的白厄" loading="lazy">
             </picture>
-            <picture class="paint paint--v36" data-duality-v36>
-              <source type="image/avif" srcset="art/gold-eyes-960.avif 960w, art/gold-eyes-1600.avif 1600w, art/gold-eyes-2400.avif 2400w" sizes="56vw" />
-              <img src="art/gold-eyes-1600.webp" width="1920" height="1080" alt="重逢的黎明里，白厄金色的眼睛" loading="lazy" />
-            </picture>
-            <div class="daylight" data-daylight aria-hidden="true"></div>
-            <div class="grade-shade" aria-hidden="true"></div>
-            <div class="grade-light" aria-hidden="true"></div>
-            <canvas class="torn-edge" data-torn-edge aria-hidden="true"></canvas>
-            <span class="paint-label" data-duality-label>持剑的晴空 · 午后</span>
+          </figure>
+          <figure class="collection-print" data-collection>
+            <img src="atelier/collection.webp" alt="应用里的角色收藏册翻到景元：神策将军，工造司机巧" width="980" height="721" loading="lazy" decoding="async">
+          </figure>
+        </div>
+
+        <div class="room room--court" data-jade data-work="false">
+          <div class="room__copy">
+            <div data-jade-open>
+              <p class="scene-label">浮生棋局<span></span>灯下夜</p>
+              <h2>景元</h2>
+              <p>画轴另一侧，宣纸上有宋体写的信，画架里坐着景元。换一间书房，再做一件夏夜里的小事。</p>
+            </div>
+            <div data-jade-work hidden>
+              <p class="scene-label">云庭棋室</p>
+              <h2>放一盏<br>天灯</h2>
+              <p>景元接下做一页天灯的想法。棋盘和机巧鸟动起来，咪咪就在棋室里。</p>
+              <a class="text-link letter-link" href="#lantern-story">看景元接过这件事 <span aria-hidden="true">↓</span></a>
+            </div>
           </div>
-          <div class="duality__sweep" data-duality-sweep aria-hidden="true"></div>
+          <figure class="room__art room__art--court">
+            <img class="court-portrait" src="atelier/jingyuan.webp" width="850" height="1184" alt="应用画架中，景元在灯下与你交谈" loading="lazy" decoding="async">
+            <img class="court-workshop" src="atelier/court.webp" width="900" height="1255" alt="像素画架里的云庭棋室，景元在书案旁，咪咪在地板上" loading="lazy" decoding="async">
+          </figure>
+        </div>
+        <span class="roller roller--start" aria-hidden="true"></span>
+        <span class="roller roller--end" aria-hidden="true"></span>
+        <nav class="chapter-nav" aria-label="书房章节">
+          <button type="button" aria-current="step" data-chapter="0">收藏册</button>
+          <button type="button" data-chapter="1">浮生棋局</button>
+          <button type="button" data-chapter="2">云庭棋室</button>
+          <button type="button" data-chapter="3">卷回麦田</button>
+        </nav>
+      </div>
+    </section>
+
+    <section class="work-session work-session--court" id="lantern-story" aria-labelledby="lantern-title" data-session>
+      <header class="work-session__heading">
+        <div>
+          <p class="scene-label">景元 · 云庭棋室</p>
+          <h2 id="lantern-title">让天灯<br>慢慢升起</h2>
+        </div>
+        <p>这次的想法是做一页能放飞天灯的夏夜。景元请工造司机巧动手，做好后回到信纸上交给你。</p>
+      </header>
+      <div class="work-session__body">
+        <div class="work-session__capture">
+          <figure class="desktop-print" data-work-pane="goal">
+            <img src="atelier/moon-goal.webp" alt="景元接下做天灯网页的请求" width="1260" height="790" loading="lazy" decoding="async">
+            <figcaption>景元接下天灯网页 · 安装版实录</figcaption>
+          </figure>
+          <figure class="desktop-print" data-work-pane="work" hidden>
+            <img src="atelier/moon-work.webp" alt="云庭棋室和正在更新的工作笺同框" width="1260" height="790" loading="lazy" decoding="async">
+            <figcaption>工造司机巧在云庭棋室工作 · 安装版实录</figcaption>
+          </figure>
+          <figure class="desktop-print" data-work-pane="result" hidden>
+            <img src="atelier/moon-result.webp" alt="景元交回天灯网页" width="1260" height="790" loading="lazy" decoding="async">
+            <figcaption>景元交回天灯网页 · 安装版实录</figcaption>
+          </figure>
+        </div>
+        <div class="work-notes">
+          <div class="work-controls" role="group" aria-label="景元的协作进程">
+            <button type="button" data-work-step="goal" aria-pressed="true">想法</button>
+            <button type="button" data-work-step="work" aria-pressed="false">动手</button>
+            <button type="button" data-work-step="result" aria-pressed="false">回信</button>
+          </div>
+          <div class="work-notes__entry" data-work-pane="goal">
+            <h3>给夏夜添一盏灯</h3>
+            <blockquote>点在哪儿，哪儿就亮起一盏孔明灯，慢慢飘上去。</blockquote>
+          </div>
+          <div class="work-notes__entry" data-work-pane="work" hidden>
+            <h3>棋室里有动静</h3>
+            <p>画架切到云庭棋室，工作笺记录机巧正在做的事。整个过程留在景元的会话里。</p>
+          </div>
+          <div class="work-notes__entry" data-work-pane="result" hidden>
+            <h3>现在可以放灯了</h3>
+            <blockquote>夜景做好了。打开页面，点一下，就有一盏孔明灯从你点的地方慢慢升起来。</blockquote>
+            <a class="text-link" href="#lanterns">去放天灯 <span aria-hidden="true">↓</span></a>
+          </div>
         </div>
       </div>
     </section>
 
-    <section class="near" id="near" aria-labelledby="near-title" data-deferred-media>
-      <div class="near__copy">
-        <p class="eyebrow">近一点</p>
-        <h2 id="near-title" class="display">他就在画旁</h2>
-        <p class="near__sub">会看你，会回应你的触摸，说话时口型跟着声音走。</p>
-        <button class="listen" type="button" data-listen aria-pressed="false">
-          <span class="listen__icon" aria-hidden="true">
-            <svg class="listen__play" viewBox="0 0 24 24"><path d="M8 4.8 19 12 8 19.2Z" /></svg>
-            <svg class="listen__pause" viewBox="0 0 24 24"><path d="M8.5 5v14M15.5 5v14" /></svg>
-          </span>
-          <span data-listen-label>听他说一句</span>
-        </button>
-        <div class="waveform" data-waveform aria-hidden="true"></div>
-        <p class="near__line" data-listen-line>好久不见，搭档。长夜已经过去，接下来也一起走吧。</p>
-      </div>
-      <div class="near__paint easel-frame" data-easel="near">
-        <video class="near__video" data-near-pre muted loop playsinline preload="none" data-poster="media/pre34-poster.webp" aria-label="正午麦田里的白厄胸像">
-          <source src="media/pre34.mp4" type="video/mp4" />
-        </video>
-        <video class="near__video" data-near-v36 muted loop playsinline preload="none" data-poster="media/v36-poster.webp" aria-label="重逢的黎明里的白厄胸像">
-          <source src="media/v36_khaslana.mp4" type="video/mp4" />
-        </video>
-        <div class="daylight" data-daylight aria-hidden="true"></div>
-        <div class="grade-shade" aria-hidden="true"></div>
-        <div class="grade-light" aria-hidden="true"></div>
-        <canvas class="torn-edge" data-torn-edge aria-hidden="true"></canvas>
-      </div>
-      <div class="near__moods">
-        <span class="near__moods-line" aria-hidden="true"></span>
-        <div class="avatars" aria-label="白厄的神情">
-          <button class="avatar" type="button" data-emotion="neutral" aria-label="平静"><img data-src="art/avatars/neutral.webp" alt="" /><span>平静</span></button>
-          <button class="avatar" type="button" data-emotion="happy" aria-label="开心"><img data-src="art/avatars/happy.webp" alt="" /><span>开心</span></button>
-          <button class="avatar" type="button" data-emotion="gentle" aria-label="温柔"><img data-src="art/avatars/gentle.webp" alt="" /><span>温柔</span></button>
-          <button class="avatar" type="button" data-emotion="focused" aria-label="专注"><img data-src="art/avatars/focused.webp" alt="" /><span>专注</span></button>
-          <button class="avatar" type="button" data-emotion="surprised" aria-label="惊讶"><img data-src="art/avatars/surprised.webp" alt="" /><span>惊讶</span></button>
-          <button class="avatar" type="button" data-emotion="sad" aria-label="难过"><img data-src="art/avatars/sad.webp" alt="" /><span>难过</span></button>
-          <button class="avatar" type="button" data-emotion="worried" aria-label="担心"><img data-src="art/avatars/worried.webp" alt="" /><span>担心</span></button>
-        </div>
-      </div>
-      <audio data-voice preload="none">
-        <source src="media/line03_dawn.opus" type="audio/ogg; codecs=opus" />
-        <source src="media/line03_dawn.m4a" type="audio/mp4" />
-      </audio>
-    </section>
-
-    <section class="gallery" id="gallery" aria-labelledby="gallery-title">
-      <div class="gallery__track" data-gallery-track>
-        <div class="gallery__sticky">
-          <div class="gallery__head">
-            <p class="eyebrow">画架上的光</p>
-            <h2 id="gallery-title" class="sr-only">画廊</h2>
-          </div>
-          <div class="gallery__rail" data-gallery-rail></div>
-          <div class="gallery__caption" aria-live="polite">
-            <span class="gallery__counter" data-gallery-index>01 / 05</span>
-            <span class="gallery__title" data-gallery-title>溪畔白衣</span>
-            <span class="gallery__hour" data-gallery-hour>清晨</span>
-          </div>
-        </div>
+    <section class="night" id="night" aria-labelledby="night-title">
+      <header class="night__heading">
+        <h2 id="night-title">点亮这个夏夜</h2>
+        <p>两份做好的网页，就在这里试玩。</p>
+      </header>
+      <div class="night__works">
+        <article id="fireworks" aria-labelledby="fireworks-title">
+          <header><h3 id="fireworks-title">白厄的烟花</h3><a class="text-link" href="atelier/plays/fireworks.html" target="_blank" rel="noopener">全屏打开 <span aria-hidden="true">↗</span></a></header>
+          <iframe src="atelier/plays/fireworks.html" title="白厄的烟花网页" loading="lazy" sandbox="allow-scripts" referrerpolicy="no-referrer"></iframe>
+        </article>
+        <article id="lanterns" aria-labelledby="lanterns-title">
+          <header><h3 id="lanterns-title">景元的天灯</h3><a class="text-link" href="atelier/plays/lanterns.html" target="_blank" rel="noopener">全屏打开 <span aria-hidden="true">↗</span></a></header>
+          <iframe src="atelier/plays/lanterns.html" title="景元的天灯网页" loading="lazy" sandbox="allow-scripts" referrerpolicy="no-referrer"></iframe>
+        </article>
       </div>
     </section>
 
-    <section class="finale" id="finale" aria-labelledby="finale-title">
-      <div class="film-block" data-deferred-media>
-        <button class="film-poster easel-frame" type="button" data-open-film data-edges="four" data-fringe="off" aria-label="播放 50 秒宣传短片">
-          <span class="film-poster__clip">
-            <img data-src="media/promo-poster-art.webp" width="1600" height="900" alt="白厄回眸，短片封面" loading="lazy" />
-          </span>
-          <span class="film-poster__play" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M8 4.8 19 12 8 19.2Z" /></svg></span>
-          <span class="film-poster__time">0:50</span>
-        </button>
+    <section class="film-strip" data-room-film hidden aria-labelledby="room-film-title">
+      <div>
+        <p class="scene-label">安装版实录</p>
+        <h2 id="room-film-title">换一间书房</h2>
       </div>
-      <div class="download-block">
-        <div class="download-block__copy">
-          <p class="eyebrow">开始</p>
-          <h2 id="finale-title" class="display">写下第一封信</h2>
-          <a class="button button--primary button--large" href="https://github.com/Jonah-Wu23/Phainon-agent/releases/download/v0.1.8/Phainon_0.1.8_x64-setup.exe" data-download-link>下载 Windows 版</a>
-          <a href="https://github.com/Jonah-Wu23/Phainon-agent/releases/latest/download/Phainon_0.1.2_android.apk" style="display:inline-block;margin-top:12px;color:var(--ink-2);border-bottom:1px solid var(--line);padding-bottom:3px;font-size:13px;text-decoration:none"><span aria-hidden="true">↘</span>下载 Android 版 · 1.9 MB</a>
-          <p class="download-block__note">Windows 版 0.1.8 · 270.90 MB · 已安装 0.1.7 的用户可在「设置 → 软件更新」中升级。编程和订阅对话需要 DSH 0.3.0-rc.2 或 0.3.0-rc.3。第三方订阅插件支持 1.41.1 至 1.47.0 正式版。</p>
-          <a class="text-link" href="https://github.com/Jonah-Wu23/Phainon-agent/releases/tag/v0.1.8">查看更新说明与 SHA-256 校验值</a>
-          <a class="text-link" href="https://github.com/Jonah-Wu23/Phainon-agent" target="_blank" rel="noreferrer">在 GitHub 上看源码</a>
-          <p class="mobile-download-note">Windows 版请在电脑上下载；Android 手机可直接安装。</p>
-        </div>
-        <div class="download-block__paint easel-frame" data-easel="finale">
-          <img class="paint" src="art/winged-clean-1600.webp" width="2048" height="2048" alt="白厄张开光翼，站在雪原上" loading="lazy" />
-          <div class="daylight" data-daylight aria-hidden="true"></div>
-          <div class="grade-shade" aria-hidden="true"></div>
-          <div class="grade-light" aria-hidden="true"></div>
-          <canvas class="torn-edge" data-torn-edge aria-hidden="true"></canvas>
-        </div>
+      <video controls playsinline preload="none" poster="atelier/room-poster.webp" aria-label="播放换一间书房短片">
+        <track kind="captions" srclang="zh" label="简体中文" src="room.zh.vtt">
+      </video>
+    </section>
+
+    <section class="download" id="download" aria-labelledby="download-title">
+      <div>
+        <p class="scene-label">Phainon Agent</p>
+        <h2 id="download-title">写下第一封信</h2>
       </div>
-      <footer class="footer">
-        <p>原创代码采用 Apache-2.0。</p>
-        <p>白厄及相关官图、语音与模型为《崩坏：星穹铁道》同人衍生内容，版权归上海米哈游海渊城科技有限公司 / HoYoverse 所有，本站不作任何商用。</p>
-      </footer>
+      <div class="download__links">
+        <a class="download-button" href="https://github.com/Jonah-Wu23/Phainon-agent/releases/download/v0.1.8/Phainon_0.1.8_x64-setup.exe">下载 Windows 版 <span aria-hidden="true">↗</span></a>
+        <p class="release-note">Windows 版 0.1.8 · Windows 10 / 11 x64</p>
+        <a class="text-link" href="https://github.com/Jonah-Wu23/Phainon-agent/releases/tag/v0.1.8">更新说明与 SHA-256 校验值</a>
+        <a class="text-link" href="https://github.com/Jonah-Wu23/Phainon-agent/releases/download/v0.1.8/Phainon_0.1.2_android.apk">下载 Android 版 0.1.2</a>
+      </div>
     </section>
   </main>
-
-  <div class="pet" data-pet data-state="idle" hidden>
-    <span class="pet__label" data-pet-label>待机</span>
-    <button class="pet__button" type="button" data-pet-button aria-label="小奇美拉：待机">
-      <span class="pet__shadow" aria-hidden="true"></span>
-      <span class="pet__crop"><img alt="" data-pet-image fetchpriority="low" /></span>
-    </button>
-  </div>
-
-  <dialog class="film-dialog" data-film-dialog aria-label="50 秒宣传短片">
-    <div class="film-dialog__frame">
-      <button class="film-dialog__close" type="button" data-close-film aria-label="关闭短片">
-        <svg viewBox="0 0 20 20" aria-hidden="true"><path d="m4 4 12 12M16 4 4 16" /></svg>
-      </button>
-      <video data-film-video controls playsinline preload="none" data-poster="media/promo-poster-art.webp">
-        <source src="media/promo-v2.mp4" type="video/mp4" />
-        <track kind="captions" srclang="zh" label="中文" data-src="media/promo-v2.zh.vtt" default />
-      </video>
-    </div>
-  </dialog>
-
-  <p class="toast" role="status" aria-live="polite" data-toast hidden></p>
-  <script type="module" src="/src/main.ts"></script>
+  <footer class="footer">
+    <p>原创代码采用 Apache-2.0。</p>
+    <p>白厄、景元及相关图像为《崩坏：星穹铁道》同人衍生内容，版权归上海米哈游海渊城科技有限公司 / HoYoverse 所有，本站不作商业用途。</p>
+  </footer>
+  <script type="module" src="/src/atelier.ts"></script>
 </body>
 </html>

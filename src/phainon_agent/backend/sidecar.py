@@ -98,7 +98,8 @@ class Sidecar:
         if ctx.execution_route_id != route_id or incompatible_driver:
             ctx.execution_route_id = route_id
             self.save(ctx)
-        engine = Orchestrator(pair.dialogue, pair.execution, memory_store=self.store)
+        engine = Orchestrator(pair.dialogue, pair.execution, memory_store=self.store,
+                              character_name=self.library.character_name)
         self.engines[cid] = engine
         return engine
 

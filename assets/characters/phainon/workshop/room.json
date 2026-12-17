@@ -1,4 +1,16 @@
 {
+  "name": "麦田小屋",
+  "timeline": "pre34",
+  "assistant": {"rig":"ancient_machine","atlas":"machine-atlas.json","furniture":"machine","signal":"tablet"},
+  "companion": {"idle":"chimera","sleep":"chimera","x":154,"y":240,"animateSleep":false},
+  "anchors": {"entry":"front","dialogue":"tablet","assistant":"machine","rest":"bed","desk":"desk_seat","away":"window"},
+  "ambient": [
+    {"frame":"window_view","fps":3},
+    {"frame":"light_beam"},
+    {"frame":"sun_patch"}
+  ],
+  "frontEdges": {"desk":32,"bed":45},
+  "lamp": {"x":103,"y":171},
   "world": {
     "width": 256,
     "height": 320
@@ -376,7 +388,7 @@
       "states": [
         "WAITING_APPROVAL"
       ],
-      "action": "focus_approval"
+      "action": "open_approval"
     },
     "machine_error": {
       "layer": "entities",
@@ -390,12 +402,12 @@
       "states": [
         "ERROR_ALERT"
       ],
-      "action": "open_error"
+      "action": "open_failure"
     },
     "phainon": {
       "layer": "entities",
       "label": "白厄",
-      "relativeTo": "phainon",
+      "relativeTo": "actor",
       "rect": {
         "x": -16,
         "y": -48,
@@ -407,7 +419,7 @@
     "chimera": {
       "layer": "entities",
       "label": "奇美拉",
-      "relativeTo": "chimera",
+      "relativeTo": "companion",
       "rect": {
         "x": -12,
         "y": -16,
@@ -419,7 +431,7 @@
     "owl": {
       "layer": "entities",
       "label": "铜枭",
-      "relativeTo": "owl",
+      "relativeTo": "helper",
       "rect": {
         "x": -8,
         "y": -16,

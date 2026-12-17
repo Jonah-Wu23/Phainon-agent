@@ -1,4 +1,5 @@
-import type { DirectorRoom, DirectorSprite } from '../brain/director';
+import { stationAt, verifyChoreography, type Choreography, type DirectorRoom, type DirectorSprite } from '../brain/director';
+import type { Routines } from '../brain/life';
 import type { RoomHotspot } from '../interaction/StageInteractions';
 import { Container, ImageSource, Rectangle, Sprite, Spritesheet, Texture, TilingSprite } from 'pixi.js';
 import type { Application, SpritesheetData } from 'pixi.js';
@@ -9,7 +10,7 @@ export interface SceneState {
   action: string;
   time: number;
   lookAt?: { x: number; y: number };
-  chimeraSleep?: boolean;
+  companionSleep?: boolean;
   actionTime?: number;
   actionFrame?: "first" | "last";
   timeline: string;
@@ -38,6 +39,14 @@ interface ExtensionTile {
 }
 
 interface RoomManifest extends DirectorRoom {
+  name: string;
+  timeline: string;
+  assistant: { rig: 'ancient_machine' | 'atlas'; atlas: string; furniture: string; signal: string;
+    perches?: { x: number; y: number }[] };
+  companion: { idle: string; sleep: string; x: number; y: number; animateSleep?: boolean; steps?: number };
+  ambient: { frame: string; fps?: number }[];
+  frontEdges?: Record<string, number>;
+  lamp: { x: number; y: number };
   hotspots: Record<string, RoomHotspot>;
   world: { width: number; height: number };
   layers: ({ id: string; kind: 'static' | 'depth'; sprites: RoomSprite[]; blendMode?: 'add' }
@@ -49,23 +58,21 @@ export interface PixelScene {
   room: RoomManifest;
   sprite: DirectorSprite;
   customSprite?: DirectorSprite;
+  choreography: Choreography;
+  routines: Routines;
   world: Container;
   entities: Container;
   roomLayer: Container;
   furnishings: Container[];
   character: Sprite;
-  chimera: Sprite;
+  companion: Sprite;
   tablet: Sprite;
   machine: { container: Container; body: Sprite; runes: Sprite; atlas: Spritesheet };
   update(state: SceneState): void;
   destroy(): void;
 }
 
-const ROOM_ROOT = 'pixel-room/';
-const CHARACTER_ROOT = 'characters/phainon/pixel/';
 const EXTENSION_MARGIN = 256;
-// 图集中的局部像素行：桌沿和床沿仍可以挡住腿，椅背和床头留在身后。
-const FRONT_EDGE: Readonly<Partial<Record<string, number>>> = { desk: 32, bed: 45 };
 
 async function fetchResource(url: string): Promise<Response> {
   const response = await fetch(url);
@@ -77,13 +84,13 @@ async function loadJson<T>(url: string): Promise<T> {
   return (await fetchResource(url)).json();
 }
 
-function frame(atlas: Spritesheet, key: string): Texture {
+export function frame(atlas: Spritesheet, key: string): Texture {
   const texture = atlas.textures[key];
   if (!texture) throw new Error(`图集 ${atlas.data.meta.image} 缺少帧：${key}`);
   return texture;
 }
 
-function animationFrame(frames: Texture[] | undefined, time: number, fps: number): Texture | undefined {
+export function animationFrame(frames: Texture[] | undefined, time: number, fps: number): Texture | undefined {
   if (!frames?.length) return undefined;
   return frames[Math.floor(Math.max(0, time) * fps) % frames.length];
 }
@@ -120,18 +127,24 @@ export async function createScene(
   app: Application,
   bundled: (path: string) => string,
   customCharacter?: CharacterAtlas,
+  characterId = 'phainon',
 ): Promise<PixelScene> {
-  const [room, roomData, machineData, actorData, customData] = await Promise.all([
-    loadJson<RoomManifest>(bundled(ROOM_ROOT + 'room.json')),
-    loadJson<SpritesheetData>(bundled(ROOM_ROOT + 'room-atlas.json')),
-    loadJson<SpritesheetData>(bundled(ROOM_ROOT + 'machine-atlas.json')),
-    loadJson<SpritesheetData & DirectorSprite>(bundled(CHARACTER_ROOT + 'sprite.json')),
+  const roomRoot = `characters/${characterId}/workshop/`;
+  const characterRoot = `characters/${characterId}/pixel/`;
+  const [room, roomData, actorData, choreography, routines, customData] = await Promise.all([
+    loadJson<RoomManifest>(bundled(roomRoot + 'room.json')),
+    loadJson<SpritesheetData>(bundled(roomRoot + 'room-atlas.json')),
+    loadJson<SpritesheetData & DirectorSprite>(bundled(characterRoot + 'sprite.json')),
+    loadJson<Choreography>(bundled(roomRoot + 'choreography.json')),
+    loadJson<Routines>(bundled(roomRoot + 'routines.json')),
     customCharacter && loadJson<SpritesheetData & DirectorSprite>(customCharacter.manifestUrl),
   ]);
+  verifyChoreography(room, actorData, choreography, routines);
+  const assistantData = await loadJson<SpritesheetData>(bundled(roomRoot + room.assistant.atlas));
   const specs = [
-    { data: roomData, url: bundled(ROOM_ROOT + roomData.meta.image) },
-    { data: machineData, url: bundled(ROOM_ROOT + machineData.meta.image) },
-    { data: actorData, url: bundled(CHARACTER_ROOT + actorData.meta.image) },
+    { data: roomData, url: bundled(roomRoot + roomData.meta.image) },
+    { data: assistantData, url: bundled(roomRoot + assistantData.meta.image) },
+    { data: actorData, url: bundled(characterRoot + actorData.meta.image) },
   ];
   if (customCharacter && customData) {
     const image = customCharacter.imageUrl ?? customData.meta.image;
@@ -174,15 +187,16 @@ export async function createScene(
       return sheet;
     }
     const roomAtlas = parse(0);
-    const machineAtlas = parse(1);
+    const assistantAtlas = parse(1);
     const actorAtlas = parse(2);
     const customAtlas = customData ? parse(3) : undefined;
     const layers = new Map<string, Container>();
     const sprites = new Map<string, Sprite>();
     const furnishings: Container[] = [];
     const machineContainer = new Container({ label: 'machine' });
-    const machineBody = new Sprite(frame(machineAtlas, 'machine'));
-    const machineRunes = new Sprite({ texture: frame(machineAtlas, 'machine_runes'), blendMode: 'add' });
+    const ancient = room.assistant.rig === 'ancient_machine';
+    const machineBody = new Sprite(ancient ? frame(assistantAtlas, 'machine') : frame(assistantAtlas, 'board'));
+    const machineRunes = new Sprite({ texture: ancient ? frame(assistantAtlas, 'machine_runes') : Texture.EMPTY, blendMode: 'add' });
     machineBody.anchor.set(0);
     machineRunes.anchor.set(0);
     machineContainer.addChild(machineBody, machineRunes);
@@ -197,7 +211,7 @@ export async function createScene(
         continue;
       }
       for (const item of config.sprites) {
-        if (item.frame === 'machine') {
+        if (item.frame === room.assistant.furniture) {
           machineContainer.position.set(item.x, item.y);
           machineContainer.zIndex = item.sortY ?? item.y + item.height;
           machineBody.setSize(item.width, item.height);
@@ -206,7 +220,7 @@ export async function createScene(
           continue;
         }
         const texture = frame(roomAtlas, item.frame);
-        const edge = FRONT_EDGE[item.frame];
+        const edge = room.frontEdges?.[item.frame];
         if (edge !== undefined) {
           const { x, y, width, height } = texture.frame;
           const cut = item.height * edge / height;
@@ -230,25 +244,33 @@ export async function createScene(
     }
 
     const entities = layers.get('entities')!;
-    const tablet = sprites.get('tablet')!;
-    const windowView = sprites.get('window_view')!;
-    const lightBeam = sprites.get('light_beam')!;
-    const sunPatch = sprites.get('sun_patch')!;
-    const idle = frame(actorAtlas, 'idle_down_00');
+    const tablet = sprites.get(room.assistant.signal);
+    if (!tablet) throw new Error(`工坊缺少交互道具：${room.assistant.signal}`);
+    const ambient = room.ambient.map(({ frame: name, fps }) => {
+      const sprite = sprites.get(name);
+      if (!sprite) throw new Error(`工坊缺少环境图层：${name}`);
+      return { name, fps, sprite, base: frame(roomAtlas, name) };
+    });
+    const idleKey = actorData.animations?.idle_down?.[0];
+    if (!idleKey) throw new Error('工坊角色图集缺少待机动画：idle_down');
+    const idle = frame(actorAtlas, idleKey);
     const character = new Sprite({ texture: idle, label: 'character', roundPixels: true });
-    const chimera = new Sprite({ texture: frame(machineAtlas, 'chimera_00'), label: 'chimera', roundPixels: true });
-    chimera.anchor.set(0.5, 1);
-    const patch = room.stations.sun_patch;
-    chimera.position.set(patch.x + 14, patch.y + 2);
-    chimera.zIndex = chimera.y;
-    entities.addChild(chimera, character);
+    const pet = room.companion;
+    const idlePet = assistantAtlas.animations[pet.idle];
+    const sleepingPet = assistantAtlas.animations[pet.sleep];
+    if (!idlePet?.length || !sleepingPet?.length) throw new Error('工坊助手图集缺少伙伴动画');
+    const companion = new Sprite({ texture: idlePet[0], label: 'companion', roundPixels: true });
+    companion.anchor.set(0.5, 1);
+    companion.position.set(pet.x, pet.y);
+    companion.zIndex = pet.y;
+    entities.addChild(companion, character);
 
-    function update({ x, y, action, time, actionTime = time, actionFrame, timeline, period, flip, lookAt, chimeraSleep }: SceneState): void {
+    function update({ x, y, action, time, actionTime = time, actionFrame, timeline, period, flip, lookAt, companionSleep }: SceneState): void {
       const variant = `${timeline}_${period}`;
-      windowView.texture = animationFrame(roomAtlas.animations[`window_view_${variant}`], time, 3)
-        ?? frame(roomAtlas, 'window_view');
-      lightBeam.texture = roomAtlas.textures[`light_beam_${variant}`] ?? frame(roomAtlas, 'light_beam');
-      sunPatch.texture = roomAtlas.textures[`sun_patch_${variant}`] ?? frame(roomAtlas, 'sun_patch');
+      for (const { name, fps, sprite, base } of ambient) {
+        const key = `${name}_${variant}`;
+        sprite.texture = fps ? animationFrame(roomAtlas.animations[key], time, fps) ?? base : roomAtlas.textures[key] ?? base;
+      }
 
       const pose = customAtlas?.animations[action] ?? actorAtlas.animations[action] ?? actorAtlas.animations.idle_down;
       const actorFrame = (actionFrame === 'first' ? pose?.[0] : actionFrame === 'last' ? pose?.at(-1)
@@ -260,17 +282,23 @@ export async function createScene(
       const glancing = lookAt && (action.startsWith('idle') || action.startsWith('sit_'));
       character.scale.x = (glancing ? lookAt.x < x : flip) ? -1 : 1;
       character.zIndex = character.y;
-      chimera.texture = animationFrame(machineAtlas.animations.chimera, chimeraSleep ? 0 : time, 4) ?? chimera.texture;
+      companion.texture = animationFrame(companionSleep ? sleepingPet : idlePet,
+        companionSleep && !pet.animateSleep ? 0 : time, 4) ?? companion.texture;
+      if (pet.steps) {
+        const offset = companionSleep ? 0 : Math.sin(time * 0.9) * pet.steps;
+        companion.x = pet.x + Math.round(offset);
+        companion.scale.x = companionSleep || Math.cos(time * 0.9) >= 0 ? 1 : -1;
+      }
       machineRunes.alpha = 0.18 + 0.1 * Math.sin(time * Math.PI / 3);
     }
 
-    update({ ...room.stations.front, action: 'idle_down', time: 0,
-      timeline: 'pre34', period: 'noon', flip: false });
+    update({ ...stationAt(room, room.anchors.entry), action: 'idle_down', time: 0,
+      timeline: room.timeline, period: 'noon', flip: false });
     app.stage.addChild(world);
     attached = true;
-    return { room, sprite: actorData, customSprite: customData, world, entities, roomLayer: layers.get('room')!,
-      furnishings, character, chimera, tablet, update, destroy,
-      machine: { container: machineContainer, body: machineBody, runes: machineRunes, atlas: machineAtlas } };
+    return { room, sprite: actorData, customSprite: customData, choreography, routines, world, entities,
+      roomLayer: layers.get('room')!, furnishings, character, companion, tablet, update, destroy,
+      machine: { container: machineContainer, body: machineBody, runes: machineRunes, atlas: assistantAtlas } };
   } finally {
     if (!attached) destroy();
   }

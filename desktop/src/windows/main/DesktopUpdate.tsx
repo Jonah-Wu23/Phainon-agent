@@ -136,7 +136,7 @@ export function DesktopUpdatePage({ update, drafts, close }: { update: DesktopUp
       <span>{megabytes(progress.bytes)}{progress.total ? ` / ${megabytes(progress.total)}` : ''}</span>
     </div> : null}
     {failure ? <p className="preferences-service-error" role="alert">{failure}</p> : status ? <p role="status">{status}</p> : null}
-    {offer?.ready ? <p className="update-verified">签名已验证 · 安装会保存草稿并重启白厄。请先完成当前任务和审批。</p> : null}
+    {offer?.ready ? <p className="update-verified">签名已验证 · 安装会保存草稿并重启应用。请先完成当前任务和审批。</p> : null}
     <div className="preferences-actions update-actions">
       {update.blocked && <button type="button" className="button primary" onClick={close}>返回处理当前任务</button>}
       <button type="button" className="button quiet" disabled={!!operation || !version} onClick={() => void update.check()}><RotateCw size={15} />检查更新</button>

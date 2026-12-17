@@ -187,7 +187,7 @@ export function VoiceControls({ conversationId, enabled, shortcut, openVoice }: 
     }
   }
 
-  const label = INPUT_LABEL[input] || (playback === 'synthesizing' ? '正在准备对白' : playback === 'playing' ? '白厄正在说话' : '');
+  const label = INPUT_LABEL[input] || (playback === 'synthesizing' ? '正在准备对白' : playback === 'playing' ? '正在说话' : '');
   return <div className="voice-controls">
     <div className="voice-keys" role="group" aria-label="语音控制">
       <button type="button" className="voice-key voice-ptt" aria-label="按住说话，松开发送"
@@ -201,8 +201,8 @@ export function VoiceControls({ conversationId, enabled, shortcut, openVoice }: 
       <button type="button" className="voice-key" aria-label="自动聆听" aria-pressed={switches.vad}
         title="自动聆听" disabled={(!enabled && !switches.vad) || held || settling || switching !== null}
         onClick={() => { void toggle('vad'); }}><AudioLines size={15} aria-hidden="true" /></button>
-      <button type="button" className="voice-key" aria-label="朗读白厄对白" aria-pressed={switches.tts}
-        title="朗读白厄对白" disabled={switching !== null} onClick={() => { void toggle('tts'); }}>
+      <button type="button" className="voice-key" aria-label="朗读角色对白" aria-pressed={switches.tts}
+        title="朗读角色对白" disabled={switching !== null} onClick={() => { void toggle('tts'); }}>
         {switches.tts ? <Volume2 size={15} aria-hidden="true" /> : <VolumeX size={15} aria-hidden="true" />}
       </button>
       {playback !== 'idle' && <button type="button" className="voice-key" aria-label="停止本次朗读"

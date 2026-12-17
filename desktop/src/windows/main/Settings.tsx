@@ -19,13 +19,13 @@ import type { DesktopUpdateState } from './DesktopUpdate';
 import './settings.css';
 
 const PAGES = {
-  studio: { title: '画室', icon: Palette, lead: '为白厄与导入角色整理服装、音色和表情。' },
+  studio: { title: '画室', icon: Palette, lead: '为每位角色选择服装和音色，整理表情。' },
   gallery: { title: '素材', icon: Images, lead: '扫描本地官图库，查看图片能否正常读取。' },
   connections: { title: '连接', icon: Cable, lead: '为角色对话选择模型；所有编程执行与订阅对话依赖本机桌面 DSH。' },
   voice: { title: '声音', icon: Mic, lead: '调整听写、朗读与录音按键。' },
-  remote: { title: '远程', icon: Smartphone, lead: '查看手机能否连接这台电脑上的白厄。' },
+  remote: { title: '远程', icon: Smartphone, lead: '在手机上继续这台电脑里的对话。' },
   stage: { title: '舞台', icon: Film, lead: '调整画架用电、信纸光色和界面动效。' },
-  update: { title: '软件更新', icon: ArrowDownToLine, lead: '查看版本、下载并安装白厄的桌面更新。' },
+  update: { title: '软件更新', icon: ArrowDownToLine, lead: '查看当前版本，下载并安装桌面更新。' },
 } as const;
 export type SettingsPageId = keyof typeof PAGES;
 
@@ -47,7 +47,7 @@ export function SettingsView({ firstPage, timeline, characterId, connected, conn
   return <dialog className="preferences-sheet" ref={dialog} aria-labelledby="preferences-title" onCancel={event => {
     event.preventDefault(); close();
   }} onKeyDown={event => { if (event.key === 'Escape') event.stopPropagation(); }}>
-    <SettingsBanner timeline={timeline === 'default' || !desktop.settings || desktop.settings.theme === 'timeline'
+    <SettingsBanner timeline={(timeline !== 'pre34' && timeline !== 'v36_khaslana') || !desktop.settings || desktop.settings.theme === 'timeline'
       ? timeline : desktop.settings.theme} galleryKey={desktop.galleryKey} />
     <header className="preferences-masthead">
       <button type="button" className="preferences-return" onClick={close} autoFocus><ArrowLeft size={16} />回到对话</button>
@@ -89,7 +89,7 @@ function SettingsBanner({ timeline, galleryKey }: { timeline: TimelineId; galler
   const artEdge = useRef<HTMLCanvasElement>(null);
   useEffect(() => {
     setFrame(undefined); setError('');
-    if (timeline === 'default') return;
+    if (timeline !== 'pre34' && timeline !== 'v36_khaslana') return;
     let active = true;
     void (async () => {
       const select = await listPaintings(!!galleryKey);
@@ -299,7 +299,7 @@ function StagePage({ desktop, partnerLocation }: { desktop: DesktopState; partne
       <dl className="preferences-data"><dt>桌面窗口</dt><dd>{PARTNER_LOCATION[partnerLocation]}</dd></dl>
       <label className="preferences-check"><input type="checkbox" checked={settings?.partner_active_during_work ?? false}
         onChange={event => void save({ partner_active_during_work: event.target.checked })} />工作时也让桌面上的他动起来</label>
-      <p>画架切到麦田小屋时，伙伴窗默认停帧。开启后以每秒 20 帧运行；省电模式仍会暂停伙伴窗。</p>
+      <p>画架切到像素工坊时，伙伴窗默认停帧。开启后以每秒 20 帧运行；省电模式仍会暂停伙伴窗。</p>
     </fieldset>
     {status}
   </>;

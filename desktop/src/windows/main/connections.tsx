@@ -263,7 +263,7 @@ export function ConnectionSettingsPanel({ onSaved, footer }: { onSaved: () => vo
         const option = list[Number(event.target.value)];
         if (option) changeProfile(target, { provider: option.provider, model: option.model });
       }}><option value="" disabled>选择模型</option>{list.map((item, index) => <option key={item.provider + ':' + item.model} value={index}>{item.provider} / {item.model}</option>)}</select></label> : null}
-      {target === 'execution' ? <p><small>编程执行始终依赖本机桌面 DSH；共用只复用模型连接，执行仍由古代机械在原生权限下完成。</small></p> : null}
+      {target === 'execution' ? <p><small>编程助手通过本机桌面 DSH 执行任务。共用模型连接时仍使用 DSH 原生权限。</small></p> : null}
       <div className="preferences-actions preferences-connection-actions">
         <button type="button" className="button quiet" disabled={!row.model || (target === 'execution' && shareChanged)} onClick={() => void test(target)}>
           {target === 'execution' ? '检测执行（运行时 + SDK）' : '检测文字连通'}
@@ -301,7 +301,7 @@ export function ConnectionSettingsPanel({ onSaved, footer }: { onSaved: () => vo
       }} />编程执行共用角色对话模型</label>
       <div className="preferences-connections-grid">{independent.map(target => <label key={target}>{TARGETS[target]}<select value={settings[target].channel} onChange={event => changeChannel(target, event.target.value as ConnectionChannel)}>
         {Object.entries(CHANNELS).map(([id, name]) => <option key={id} value={id}>{name}</option>)}
-      </select></label>)}{settings.share_dialogue ? <div className="connection-shared-model"><p>共用模型后，编程仍由古代机械执行。</p>
+      </select></label>)}{settings.share_dialogue ? <div className="connection-shared-model"><p>共用模型后，编程任务仍交给角色的编程助手。</p>
         <div className="preferences-actions">
           <button type="button" className="button quiet" disabled={!executionRouteReady() || shareChanged} onClick={() => void test('execution')}>检测执行（运行时 + SDK）</button>
           <button type="button" className="button quiet" disabled={!executionRouteReady() || shareChanged} onClick={() => void test('execution', true)}>只读工具检测</button>

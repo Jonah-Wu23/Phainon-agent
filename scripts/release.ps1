@@ -107,7 +107,7 @@ function Get-BundleFiles([string]$folder) {
 }
 
 function Assert-Assets([string[]]$files) {
-    foreach ($folder in 'assets/pixel-room', 'assets/characters/phainon/pixel', 'assets/vendor') {
+    foreach ($folder in 'assets/characters/phainon/workshop', 'assets/characters/phainon/pixel', 'assets/characters/jingyuan/workshop', 'assets/characters/jingyuan/pixel', 'assets/vendor') {
         foreach ($item in (Get-BundleFiles $folder)) {
             $path = [IO.Path]::GetRelativePath($root, $item.FullName).Replace('\', '/')
             if ($path -notin $files -or $path -match $unsafePath -or $item.Length -gt 2MB -or
@@ -120,10 +120,21 @@ function Assert-Assets([string[]]$files) {
         'desktop/dist/index.html', 'desktop/dist/mobile/index.html', 'LICENSE', 'THIRD_PARTY_NOTICES.md') {
         if (!(Test-Path -LiteralPath $file -PathType Leaf)) { throw "缺少安装资源：$file" }
     }
+    # 角色立绘由 Vite 原样复制，逐一比对来源，避免任意图片进入安装包。
+    $portraits = @{}
+    foreach ($source in 'assets/characters/jingyuan/easel/gallery/portrait.webp', 'assets/characters/jingyuan/easel/collection/portrait.png') {
+        if (Test-Path -LiteralPath $source -PathType Leaf) {
+            $image = Get-Item -LiteralPath $source
+            if ($image.Attributes -band [IO.FileAttributes]::ReparsePoint) { throw "立绘来源不能是链接：$source" }
+            $portraits[$image.Extension] = (Get-FileHash -LiteralPath $source).Hash
+        }
+    }
     foreach ($item in (Get-BundleFiles 'desktop/dist')) {
         $ext = $item.Extension
+        $portrait = $item.Name -cmatch '^portrait-[\w-]+\.(png|webp)$' -and
+            $portraits.ContainsKey($ext) -and (Get-FileHash -LiteralPath $item.FullName).Hash -eq $portraits[$ext]
         $font = $item.Name -match '^(LXGWWenKaiGB-Regular|SarasaMonoSC-Regular|SourceHanSansSC-VF\.otf|SourceHanSerifSC-VF\.otf)-[\w-]+\.(ttf|woff2)$'
-        if (($ext -notin '.css', '.gif', '.html', '.js', '.md', '.svg', '.txt' -and !$font) -or
+        if (($ext -notin '.css', '.gif', '.html', '.js', '.md', '.svg', '.txt' -and !$font -and !$portrait) -or
             (!$font -and $item.Length -gt 2MB) -or $item.Name -match $unsafePath) {
             throw "前端构建产物不允许：$($item.Name)"
         }

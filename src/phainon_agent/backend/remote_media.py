@@ -79,7 +79,7 @@ async def avatar(library, character_id: str, timeline: str, emotion: str, recipe
     entry = source['emotions'].get(emotion, {})
     uri = entry.get('preview_96_url') or entry.get('url') or source['static_url']
     if not uri:
-        if character_id == 'phainon' and recipe:
+        if recipe:
             return web.Response(body=await asyncio.to_thread(_portrait, gallery_dir, recipe), content_type='image/jpeg')
         raise FileNotFoundError('当前角色没有配置远程头像')
     scope, _, file = unquote(urlsplit(uri).path.lstrip('/')).partition('/')

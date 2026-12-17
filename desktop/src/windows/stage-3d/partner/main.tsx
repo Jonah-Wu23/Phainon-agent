@@ -93,7 +93,9 @@ function PartnerStage({ assets, session, timeline, paused, fpsLimit, pauseToken,
 
   return <>
     {!powerSaver && renderError === undefined ? <StageScene
-      {...signals} url={url} timeline={timeline} rig={assets.rig} motionManifestUrl={motionManifestUrl}
+      {...signals} url={url} timeline={timeline} themeId={assets.theme_id}
+      characterName={assets.pack.name}
+      rig={assets.rig} motionManifestUrl={motionManifestUrl}
       framing="full" transparent={true} active={!paused} fpsLimit={fpsLimit} onTouch={touch} pauseToken={pauseToken} onPaused={acknowledgePause}
       onReady={snapshot => { snapshot.close(); setReady(true); }}
       onError={cause => { console.error('桌面伙伴渲染失败', cause); setRenderError(errorText(cause)); }}

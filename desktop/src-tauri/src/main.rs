@@ -54,6 +54,7 @@ async fn sidecar_request(
         | "interaction.3d.touch"
         | "conversation.verdict.retry"
         | "library.cards.list"
+        | "library.characters.list"
         | "library.cards.import"
         | "library.cards.export"
         | "library.models.list"

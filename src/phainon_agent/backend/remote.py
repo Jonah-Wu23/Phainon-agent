@@ -293,10 +293,15 @@ class RemoteService:
         if ctx is None:
             return web.json_response({'conversation': None, 'artwork': None})
         history = self.sidecar.store.list_messages(ctx.conversation_id)
+        profile = ctx.character_profile()
+        theme = self.sidecar.library.remote_presentation(profile)
         art = self._artwork
         artwork = {**{k: v for k, v in art.items() if k != 'file'}, 'revision': self._revision} if art else None
         return web.json_response({'conversation': {
             'conversation_id': ctx.conversation_id, 'timeline_id': ctx.timeline_id, 'character_id': ctx.character_id,
+            'character_name': profile.name,
+            'assistant_name': self.sidecar.library.assistant_name(ctx.character_id),
+            'theme_skin': theme['skin'], 'theme_mode': theme['mode'], 'theme_tokens': theme['tokens'],
             'permission_preset': ctx.permission_preset, 'messages': self.event_view.clean(history),
             'event_stream_id': self.sidecar.events.stream_id,
         }, 'artwork': artwork})

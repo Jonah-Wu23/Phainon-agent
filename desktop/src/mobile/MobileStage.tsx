@@ -4,12 +4,10 @@ import type { RemoteArtwork } from '../shared/protocol';
 import type { Conversation } from '../windows/main/state';
 import { paperEdgeMask } from '../windows/stage-pixel/engine/paper-edge';
 import { requestPetMotionPermission, usePetShake } from '../windows/main/pet-motion';
-import idle from '../../../assets/characters/phainon/pixel/composer_pet/idle_1.gif?url';
-import attention from '../../../assets/characters/phainon/pixel/composer_pet/attention.gif?url';
-import working from '../../../assets/characters/phainon/pixel/composer_pet/busy.gif?url';
-import dizzy from '../../../assets/characters/phainon/pixel/composer_pet/dizzy.gif?url';
-import celebrating from '../../../assets/characters/phainon/pixel/composer_pet/celebrate.gif?url';
-import sleeping from '../../../assets/characters/phainon/pixel/composer_pet/sleep.gif?url';
+import { defaultRole } from '../shared/protocol';
+const pets = import.meta.glob('../../../assets/characters/*/pixel/composer_pet/manifest.json', { eager: true, import: 'default' }) as
+  Record<string, { display_name: string; states: Record<string, { files: string[] }> }>;
+const clips = import.meta.glob('../../../assets/characters/*/pixel/composer_pet/*.gif', { eager: true, import: 'default' }) as Record<string,string>;
 
 export function MobileStage({ conversationId, artwork, onError }: {
   conversationId?: string; artwork?: RemoteArtwork & { revision: number }; onError: (message: string) => void;
@@ -48,9 +46,9 @@ export function MobileAvatar({ message, conversation }: {
   const url = '/remote/avatar/' + encodeURIComponent(emotion) + '?' + new URLSearchParams({ conversation_id: conversation.conversation_id });
   const [failed, setFailed] = useState<string>();
   return <span className="character-avatar easel-avatar mobile-avatar" data-avatar-timeline={conversation.timeline_id}
-    data-emotion={emotion} role="img" aria-label="白厄头像">
+    data-emotion={emotion} role="img" aria-label={conversation.character_name + '头像'}>
     <span className="avatar-rim"><span className="avatar-window">
-      {failed === url ? <span className="mobile-avatar-initial">白</span> : <img src={url} alt="" loading="lazy" onError={() => setFailed(url)} />}
+      {failed === url ? <span className="mobile-avatar-initial">{conversation.character_name?.slice(0,1)}</span> : <img src={url} alt="" loading="lazy" onError={() => setFailed(url)} />}
     </span></span>
   </span>;
 }
@@ -70,8 +68,13 @@ export function MobilePet({ conversation, connected, onApproval, onError }: {
   }, [shaken]);
   const activity = !connected ? '休息' : shaken || state === 'ERROR_ALERT' ? '眩晕' : approval ? '等待授权'
     : state === 'CELEBRATE' ? '庆祝' : Object.values(conversation.runs).some(run => run.phase === 'running') ? '工作' : '待机';
-  const source = { 休息: sleeping, 眩晕: dizzy, 等待授权: attention, 庆祝: celebrating, 工作: working, 待机: idle }[activity];
-  return <button type="button" className="remote-pet" aria-label={'奇美拉 · ' + activity} data-motion-error={motionError || undefined} onClick={() => {
+  const action = { 休息: 'sleep', 眩晕: 'dizzy', 等待授权: 'attention', 庆祝: 'celebrate', 工作: 'busy', 待机: 'idle' }[activity];
+  const directory = (id: string) => '../../../assets/characters/' + id + '/pixel/composer_pet/';
+  const requested = directory(conversation.character_id ?? defaultRole);
+  const root = pets[requested + 'manifest.json'] ? requested : directory(defaultRole);
+  const pet = pets[root + 'manifest.json']!;
+  const source = clips[root + pet.states[action]!.files[0]];
+  return <button type="button" className="remote-pet" aria-label={pet.display_name + ' · ' + activity} data-motion-error={motionError || undefined} onClick={() => {
     if (approval) { onApproval(approval); return; }
     const permission = requestPetMotionPermission();
     if (permission) void permission.then(value => {

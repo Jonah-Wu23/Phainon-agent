@@ -14,6 +14,7 @@ export interface SceneState {
   fpsLimit?: 20;
   pauseToken?: string;
   timeline: string;
+  themeId?: string;
   framing?: Framing;
   reducedMotion: boolean;
   pipeline?: StagePipeline;

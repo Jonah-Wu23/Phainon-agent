@@ -91,13 +91,15 @@
 | `CELEBRATE` / `ERROR_ALERT` | `character.verdict.started` | `VERDICT_SPEAKING` |
 | 任意状态 | `turn.cancelled`，或活动执行流程完成收尾 | `IDLE` |
 
-像素工坊已在主窗画架内运行。工坊状态驱动角色工作动作，子代理状态驱动铜枭；对话、具身和语音信号驱动石板前的读信、回信动作。悬停可查看摘要，舞台点击反馈留在本地。回合结束后，画架等朗读结束、鼠标移开再计时，停留 8 秒后回到陪伴画架。场景设计见[像素工坊「麦田小屋」](../design/pixel-workshop-wheat-cottage.md)。
+工坊导演把真实事件转换为角色包的语义节拍。`WAITING_APPROVAL` 触发 `approval.wait`，委派触发 `delegate.collect` 和 `delegate.deliver`，日常工作待机触发 `work.supervise`。`CELEBRATE` 和 `ERROR_ALERT` 对应 `result.celebrate` 和 `result.error`。对话进度与具身事件选择 `dialogue.listen`、`dialogue.think`、`dialogue.reply` 或 `dialogue.gaze.<target>`，日程与招呼使用 `life.sleep` 和 `greet.wave`。
 
-### 2. 情绪头像与小奇美拉
+角色包的 `choreography.json` 为节拍声明站位、动作和时长，`room.json` 声明导航、热区与环境变体，`routines.json` 描述生活和工作日程。白厄的古代机械沿用程序化实现，景元的工造司机巧由图集播放。缺失的节拍映射在加载阶段报错，由画架隔离该舞台。审批与失败热区打开会话中对应的真实记录。
 
-情绪头像已接入：`visual.3d.embodiment` 按 `message_id` 更新对应信纸的情绪与视线。Sidecar 将具身数据写入消息，随后随历史消息返回。白厄可使用对应时间线的内置情绪头像；导入角色缺少对应情绪素材时使用可用的静态头像。
+### 2. 情绪头像与输入框宠物
 
-小奇美拉已接入，由前端根据连接、工坊状态和审批记录选择 GIF。具体播放规则见[小奇美拉设计](../design/easel-letters-main-window.md#十小奇美拉)。
+`visual.3d.embodiment` 按 `message_id` 更新对应信纸的情绪与视线。Sidecar 将具身数据随消息存储。内置角色使用对应角色包的头像，导入角色缺少情绪素材时使用角色卡的静态头像。
+
+前端根据连接、工坊状态与审批记录选择当前角色包中的宠物动画。白厄的小奇美拉与景元的咪咪使用同一组状态。
 
 | 状态 | 触发与交互 |
 | --- | --- |
@@ -113,7 +115,7 @@
 
 ### 3. 陪伴 3D 舞台与桌面伙伴窗（`stage-3d`）
 
-- `library.stage.assets` 已供主窗和设置调用，按角色与时间线返回舞台资产描述，包括当前模型、绑定、动作、服装以及可用的像素、宠物和头像资产。灯光、服装载入与渲染生命周期由资产接口、前端偏好和场景逻辑处理。
+- `library.characters.list` 返回内置角色与导入角色的名称、默认时间线、时间线列表和委派对象。`library.stage.assets` 按角色与时间线返回模型、动作、服装、静息画、像素角色、宠物和头像。返回的 `pack.theme` 提供皮肤、默认模式和明暗变量，`pack.workshop` 提供房间、编舞与日程的资源地址和助手实现。
 - `visual.3d.embodiment` 携带 `message_id`、`emotion`、`motion_tag`、`gaze_target`，可带 `turn_id`、`attempt_id`。3D 舞台据此更新动作、情绪与注视方向，主窗按消息更新头像。
 - `visual.3d.lip_sync` 携带 `message_id`、`energy`（0–1 的语音能量）。朗读开始后发布，3D 舞台只让当前播放的消息驱动口型；能量帧不写 SQLite。
 - `interaction.3d.touch` 已接入主窗画架与伙伴窗。请求携带 `conversation_id`、`character_id`、`hit_zone`（`head`、`face`、`eyes`、`hand`、`shoulder`、`body`）、`gesture`（`tap`、`double_tap`、`long_press`、`drag`）和 `timestamp`（带时区的 ISO 8601 或 Unix 毫秒整数）。舞台先在本地反馈；Sidecar 发布 `user.touch`，合并同批触摸，由角色决定是否出声以及如何表达神态。
@@ -148,3 +150,4 @@
 
 - **桌面**：Sidecar 用 stdio JSONL 收发 RPC 和事件。Tauri 将 stdout 上的事件转发为 `sidecar-event`，主窗和伙伴窗监听；历史通过 `events.list` 查询。`sidecar-status` 是 Tauri 的独立连接状态通知。`remote.status.changed` 提醒桌面远程设置重新查询状态。
 - **手机远程端**：认证后的 WebSocket `/remote/events` 按当前授权会话和 `after` 游标回放，然后推送实时事件。`ready` 和 `replay-complete` 分别标记回放起点与完成游标。[远程事件投影](../../src/phainon_agent/backend/remote_events.py#L4)只投递白名单内的事件与字段，并保护凭据和不可见路径。例如用量、记忆、触摸和语音事件不投递。`remote.artwork.changed` 是带 `revision` 的实时信号，没有持久游标，手机据此刷新当前会话的画作。
+- **共享会话**：认证后的 `/remote/session` 携带当前角色名、委派对象名称、主题皮肤 `theme_skin`、默认明暗模式 `theme_mode` 和明暗变量表 `theme_tokens`。切换共享会话后，手机重新读取会话与角色主题。

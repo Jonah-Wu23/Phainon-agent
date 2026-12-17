@@ -1,0 +1,7 @@
+[data-skin="phainon"] {
+  --seal: var(--gold-dawn);
+  --brass: var(--machine);
+}
+.easel-shell[data-skin="phainon"][data-paper="dark"] .easel[data-artwork-timeline="v36_khaslana"] .easel-empty {
+  background: radial-gradient(ellipse at 75% 47%, #df9a56 0%, #ad603b00 55%), linear-gradient(168deg, #45415a 0%, #5c5064 46%, #795047 72%, #312e41 91%);
+}

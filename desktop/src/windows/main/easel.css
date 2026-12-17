@@ -1,3 +1,4 @@
+@import '../../shared/theme/skins/phainon.css';
 .shell.easel-shell[data-timeline] {
   --paper: #f4efe3; --paper-deep: #eae2d0; --ink: #22303c; --ink-2: #55626e; --ink-3: #6e7781;
   --line: #d8cdb6; --blue: #3f7fb5; --link: #2f6492; --gold: #d4a12e; --gold-ink: #7a5a12;
@@ -20,7 +21,7 @@
   --machine: #7fd3cb; --paper-shade: #9c88e0; --ok: #a9b86a; --bad: #ee7a62; --accent-ink: #282b3a;
   --send: var(--gold); --send-ink: #282b3a; color-scheme: dark;
 }
-.shell.easel-shell[data-character-custom] { --send: var(--custom-accent, var(--link)); }
+.shell.easel-shell[data-skin='custom'] { --send: var(--custom-accent, var(--link)); }
 
 .letter-paper { grid-area: paper; display: flex; flex-direction: column; min-width: 0; min-height: 0; position: relative; }
 .letter-topbar {
@@ -29,6 +30,10 @@
   padding: 0 var(--letter-right) 0 18px; border-bottom: 1px solid var(--line);
 }
 .letter-identity, .letter-topbar .top-actions { position: relative; min-width: 0; }
+.letter-identity { display: flex; align-items: center; gap: 12px; }
+.letter-identity .letter-name + .letter-name { color: var(--ink-2); font-size: 13px; letter-spacing: .02em; }
+.letter-identity .letter-name + .letter-name::before { background: var(--line); width: 1px; }
+@media (max-width: 1100px) { .letter-identity { flex-direction: column; gap: 3px; align-items: start; } }
 .letter-topbar .top-actions { gap: 9px; }
 .letter-topbar .icon-button { padding: 4px; }
 .letter-topbar .icon-button svg { stroke-width: 1.4px; }
@@ -184,7 +189,6 @@
   position: absolute; inset: 0;
   background: radial-gradient(ellipse at 80% 17%, #f8e6ac 0%, #e3c08000 55%), linear-gradient(169deg, #bbcad1 18%, #e8d4a4 58%, #a29368 75%, #c9af6e 100%);
 }
-.easel-shell[data-paper='dark'] .easel[data-artwork-timeline='v36_khaslana'] .easel-empty { background: radial-gradient(ellipse at 75% 47%, #df9a56 0%, #ad603b00 55%), linear-gradient(168deg, #45415a 0%, #5c5064 46%, #795047 72%, #312e41 91%); }
 .easel[data-artwork-timeline='default'] .easel-empty { background: radial-gradient(ellipse at 83% 15%, #fff6d343, transparent 54%), linear-gradient(146deg, var(--paper-deep) 10%, color-mix(in srgb, var(--paper) 84%, var(--shade)) 58%, color-mix(in srgb, var(--paper-deep) 86%, var(--accent))); }
 .easel-label { position: absolute; right: 20px; bottom: 20px; z-index: 3; display: flex; align-items: center; gap: 7px; opacity: 0;
   max-width: min(450px, calc(100% - 56px)); background: color-mix(in srgb, var(--paper) 95%, transparent); color: var(--ink); padding: 5px 8px 5px 12px;

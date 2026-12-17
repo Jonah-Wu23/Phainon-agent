@@ -1,0 +1,132 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>夏夜 · 烟花</title>
+<style>
+  * { box-sizing: border-box; }
+  html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; }
+  body { color: #f7ebda; background: #090e21; font-family: "Songti SC", SimSun, serif; }
+  canvas { position: fixed; inset: 0; width: 100%; height: 100%; }
+  #sky { background: radial-gradient(ellipse at 62% 108%, #39243e, transparent 65%), linear-gradient(#080c1d, #17223b); }
+  #fire { touch-action: manipulation; cursor: crosshair; }
+  #fire:focus-visible { outline: 2px solid #f7d6a2; outline-offset: -7px; }
+  header, footer { position: fixed; pointer-events: none; }
+  header { top: max(30px, env(safe-area-inset-top)); left: clamp(24px, 7vw, 100px); }
+  .label { color: #efc99d; font: 11px system-ui, sans-serif; letter-spacing: .34em; }
+  h1 { font-size: clamp(40px, 8vw, 85px); font-weight: normal; letter-spacing: .14em; margin: .12em 0; }
+  footer { bottom: max(27px, env(safe-area-inset-bottom)); left: 0; width: 100%; text-align: center; padding: 0 16px; }
+  footer p { margin: 0; font-size: 15px; letter-spacing: .14em; }
+  footer small { display: block; margin-top: .65em; color: #cec0ce; font: 12px system-ui, sans-serif; }
+</style>
+</head>
+<body>
+<canvas id="sky" aria-hidden="true"></canvas>
+<canvas id="fire" tabindex="0" role="button" aria-label="绽放烟花" aria-describedby="hint"></canvas>
+<header><span class="label">SUMMER NIGHT</span><h1>夏夜烟花</h1></header>
+<footer id="hint"><p>轻触夜空，放一朵烟花</p><small>也可以按空格键</small></footer>
+<script>
+  const sky = document.querySelector('#sky');
+  const fire = document.querySelector('#fire');
+  const backdrop = sky.getContext('2d');
+  const ctx = fire.getContext('2d');
+  const reduced = matchMedia('(prefers-reduced-motion: reduce)');
+  const tau = Math.PI * 2;
+  const stars = Array.from({length: 160}, () => [Math.random(), Math.random(), Math.random()]);
+  const colors = [37, 350, 194, 270, 155];
+  const bursts = [];
+  let w, h, frame = 0, previous = 0, palette = 0;
+
+  function resize() {
+    w = fire.clientWidth;
+    h = fire.clientHeight;
+    const ratio = Math.min(devicePixelRatio || 1, 2);
+    for (const [canvas, context] of [[sky, backdrop], [fire, ctx]]) {
+      canvas.width = Math.round(w * ratio);
+      canvas.height = Math.round(h * ratio);
+      context.setTransform(ratio, 0, 0, ratio, 0, 0);
+    }
+    for (const [x, y, size] of stars) {
+      backdrop.fillStyle = `rgba(240,230,255,${.15 + size * .48})`;
+      backdrop.beginPath();
+      backdrop.arc(x * w, y * h * .92, .35 + size * 1.05, 0, tau);
+      backdrop.fill();
+    }
+  }
+
+  function bloom(x, y) {
+    const hue = colors[palette++ % colors.length];
+    const still = reduced.matches;
+    const count = still ? 34 : 110;
+    const scale = Math.min(1, Math.max(.52, w / 670));
+    const shape = palette % 3;
+    const sparks = Array.from({length: count}, (_, i) => {
+      const a = tau * i / count + (Math.random() - .5) * .08;
+      const speed = scale * (shape === 0 ? 4.1 + Math.random() * .45 : 1.6 + Math.random() * 4.2);
+      return {x, y, vx: Math.cos(a) * speed, vy: Math.sin(a) * speed,
+        life: 38 + Math.random() * 47, hue: hue + (i % 5 === 0 ? 32 : 0),
+        size: .8 + Math.random() * 1.65};
+    });
+    if (bursts.length >= 20) bursts.shift();
+    bursts.push({x, y, hue, age: 0, still, sparks});
+    if (!frame) frame = requestAnimationFrame(draw);
+  }
+
+  function draw(now) {
+    const dt = previous ? Math.min((now - previous) / 16.667, 2.5) : 1;
+    previous = now;
+    ctx.clearRect(0, 0, w, h);
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.lineCap = 'round';
+    for (let i = bursts.length - 1; i >= 0; i--) {
+      const b = bursts[i];
+      const lifetime = b.still ? 28 : 85;
+      if (b.age >= lifetime) { bursts.splice(i, 1); continue; }
+      if (!b.still && b.age < 15) {
+        const radius = 12 + b.age * 2.6;
+        const glow = ctx.createRadialGradient(b.x, b.y, 0, b.x, b.y, radius);
+        glow.addColorStop(0, `hsla(${b.hue},100%,80%,${.64 * (1 - b.age / 15)})`);
+        glow.addColorStop(1, `hsla(${b.hue},100%,55%,0)`);
+        ctx.fillStyle = glow;
+        ctx.fillRect(b.x - radius, b.y - radius, radius * 2, radius * 2);
+      }
+      for (const p of b.sparks) {
+        if (b.age >= p.life) continue;
+        const fade = b.still ? 1 - b.age / lifetime : (1 - b.age / p.life) ** 1.35;
+        const x = b.still ? b.x + p.vx * 12 : p.x;
+        const y = b.still ? b.y + p.vy * 12 : p.y;
+        const tail = b.still ? 2 : Math.min(b.age + .4, 4);
+        ctx.beginPath();
+        ctx.moveTo(x - p.vx * tail, y - p.vy * tail);
+        ctx.lineTo(x, y);
+        ctx.lineWidth = p.size;
+        ctx.strokeStyle = `hsla(${p.hue},95%,${62 + fade * 20}%,${fade})`;
+        ctx.stroke();
+        if (!b.still) {
+          p.x += p.vx * dt;
+          p.y += p.vy * dt;
+          p.vx *= .975 ** dt;
+          p.vy = p.vy * .975 ** dt + .061 * dt;
+        }
+      }
+      b.age += dt;
+    }
+    if (bursts.length) frame = requestAnimationFrame(draw);
+    else { frame = 0; previous = 0; }
+  }
+
+  fire.addEventListener('click', event => {
+    if (event.detail === 0) bloom(w / 2, h * .48);
+    else bloom(event.clientX, event.clientY);
+  });
+  window.addEventListener('keydown', event => {
+    if (event.code !== 'Space' && !(event.key === 'Enter' && event.target === fire)) return;
+    event.preventDefault();
+    if (!event.repeat) bloom(w / 2, h * .48);
+  });
+  window.addEventListener('resize', resize);
+  resize();
+</script>
+</body>
+</html>

@@ -2,10 +2,10 @@ import { open, save } from '@tauri-apps/plugin-dialog';
 import { Box, Download, ImagePlus, Palette, Plus, Shirt, Upload } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { errorText, request } from '../../shared/protocol';
-import type { Embodiment, StageAssets, TimelineId } from '../../shared/protocol';
+import type { Embodiment, StageAssets } from '../../shared/protocol';
 import { assetUrl } from './avatar-paint';
 import type { CardSummary } from './library';
-import { TIMELINE_TITLES } from './settings-state';
+import { hasGallery, type CharacterSummary, type PhainonTimeline } from '../../shared/protocol';
 import type { DesktopState, StudioRole } from './settings-state';
 import { VoiceBinding } from './voice-settings';
 import { AvatarCrop, avatarFileContent } from './settings-avatar-crop';
@@ -17,16 +17,20 @@ const EMOTIONS: Record<Embodiment['emotion'], string> = {
 export function StudioPage({ current, desktop, connected, canStart, onStart, onTimeline, onAssets }: {
   current: StudioRole; desktop: DesktopState;
   connected: boolean; canStart: boolean; onStart: (card: CardSummary) => void;
-  onTimeline: (timeline: Exclude<TimelineId, 'default'>) => void; onAssets: () => void;
+  onTimeline: (timeline: PhainonTimeline) => void; onAssets: () => void;
 }) {
   const [cards, setCards] = useState<CardSummary[]>();
   const [role, setRole] = useState(current);
+  const [roles, setRoles] = useState<CharacterSummary[]>([]);
+  const builtin = roles.find(item => item.character_id === role.id);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<{ text: string; error?: boolean }>();
   const [revision, setRevision] = useState(0);
   useEffect(() => {
     if (!connected) return;
     let active = true;
+    void request('library.characters.list', {}).then(items => { if (active) setRoles(items.filter(item => item.builtin)); },
+      cause => { if (active) setNotice({ text: errorText(cause), error: true }); });
     void request('library.cards.list', {}).then(items => { if (active) setCards(items); }, cause => {
       if (active) setNotice({ text: errorText(cause), error: true });
     });
@@ -65,10 +69,10 @@ export function StudioPage({ current, desktop, connected, canStart, onStart, onT
   return <>
     <div className="preferences-studio">
       <article className="preferences-feature">
-        <Palette size={23} aria-hidden="true" /><div><span className="preferences-eyebrow">内置角色</span><h3>白厄</h3><p>为两段时间线分别选择服装和音色。</p></div>
-        <div className="preferences-actions">{Object.entries(TIMELINE_TITLES).map(([timeline, name]) => <button key={timeline}
-          className="button quiet" aria-pressed={role.id === 'phainon' && role.timeline === timeline}
-          onClick={() => setRole({ id: 'phainon', timeline: timeline as StudioRole['timeline'] })}>{name}</button>)}</div>
+        <Palette size={23} aria-hidden="true" /><div><h3>内置角色</h3><p>为每段时间线选择服装和音色。</p></div>
+        <div className="preferences-actions">{roles.flatMap(item => item.timelines.map(t => <button key={item.character_id + t.id}
+          className="button quiet" aria-pressed={role.id === item.character_id && role.timeline === t.id}
+          onClick={() => setRole({ id: item.character_id, timeline: t.id })}>{item.name} · {t.label}</button>))}</div>
       </article>
       <div className="preferences-row-heading"><h3>导入角色</h3><button className="button quiet" disabled={!connected || busy} onClick={() => void importCard()}><Plus size={15} />导入角色卡</button></div>
       <p>支持 SillyTavern V2 / V3 的 PNG 和 JSON。编程执行仍由神秘的古代机械负责。</p>
@@ -82,9 +86,9 @@ export function StudioPage({ current, desktop, connected, canStart, onStart, onT
       {notice ? <p role={notice.error ? 'alert' : 'status'}>{notice.text}</p> : null}
     </div>
     <section className="preferences-editor">
-      <header className="preferences-row-heading"><h3>{role.id === 'phainon' && role.timeline !== 'default' ? '白厄 · ' + TIMELINE_TITLES[role.timeline] : selected?.name ?? '角色素材'}</h3>
-        {role.id === 'phainon' && role.timeline !== 'default' && role.timeline !== current.timeline ?
-          <button className="button quiet" disabled={!canStart} onClick={() => onTimeline(role.timeline as Exclude<TimelineId, 'default'>)}>前往这段时间线</button> : null}
+      <header className="preferences-row-heading"><h3>{builtin?.name ?? selected?.name ?? '角色素材'}</h3>
+        {builtin && hasGallery(role.timeline) && role.timeline !== current.timeline ?
+          <button className="button quiet" disabled={!canStart} onClick={() => onTimeline(role.timeline as PhainonTimeline)}>前往这段时间线</button> : null}
       </header>
       {selected ? <div className="preferences-actions">
         <button className="button primary" disabled={!canStart || busy} onClick={() => onStart(selected)}>开始会话</button>
@@ -177,7 +181,7 @@ function RoleAssets({ role, active, onAssets }: { role: StudioRole; active: bool
   const outfitPreview = assets?.outfits.find(item => item.outfit_id === assets.outfit_id)?.preview_url;
   const themeNotice = notice?.theme ? notice : assets?.theme_warning ? { text: assets.theme_warning, error: true } : undefined;
   return <>
-    {role.id !== 'phainon' && assets ? <RoleThemeEditor key={JSON.stringify(assets.theme)} theme={assets.theme}
+    {assets && !assets.pack.builtin ? <RoleThemeEditor key={JSON.stringify(assets.theme)} theme={assets.theme}
       disabled={busy || !active} notice={themeNotice}
       onSave={theme => void act(() => request('library.theme.set', { character_id: role.id, theme }), true)} /> : null}
     <fieldset className="preferences-fields" disabled={busy || !active}>

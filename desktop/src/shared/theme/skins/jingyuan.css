@@ -1,0 +1,37 @@
+[data-skin="jingyuan"] .easel-torn-edge { display: none; }
+[data-skin="jingyuan"] .easel { --easel-paper-edge: none !important; }
+[data-skin="jingyuan"] .letter-paper {
+  background-color: var(--paper);
+  background-image: url("../fibres.svg"), radial-gradient(ellipse at 0 0, color-mix(in srgb,var(--blue) 9%,transparent), transparent 52%);
+}
+[data-skin="jingyuan"] .letter-name { font-family: "STKaiti","KaiTi",serif; font-size: 17px; letter-spacing: .1em; }
+[data-skin="jingyuan"] .letter-topbar { border-bottom: 1px solid var(--line); }
+[data-skin="jingyuan"] .composer {
+  border-radius: 2px; border-block: 3px double var(--gold);
+  background: linear-gradient(110deg,var(--paper-deep),var(--paper));
+}
+[data-skin="jingyuan"] .work-letters .approval-strip {
+  border-left: 2px solid var(--seal);
+}
+[data-skin="jingyuan"] .approval-actions::before {
+  content: ""; width: 22px; height: 22px; border: 1px dashed var(--seal);
+  border-radius: 2px; transform: rotate(-5deg); justify-self: end;
+}
+[data-skin="jingyuan"] .approval-receipt .approval-seal {
+  border: 3px double var(--paper); border-radius: 3px; background: var(--seal);
+  color: var(--paper); rotate: -5deg; font: bold 16px/1 KaiTi,serif;
+}
+[data-skin="jingyuan"] .approval-seal svg { display: none; }
+[data-skin="jingyuan"] .approval-seal::before { content: "准"; }
+[data-skin="jingyuan"] .easel::after {
+  content: ""; position: absolute; inset: 8px; border: 4px double var(--gold);
+  box-shadow: 0 0 0 9px #242d30, inset 0 0 0 2px #242d30; pointer-events: none; z-index: 6;
+  background: linear-gradient(var(--gold),var(--gold)) 12px 0 / 1px 44px no-repeat,
+    linear-gradient(var(--gold),var(--gold)) 0 12px / 44px 1px no-repeat,
+    linear-gradient(var(--gold),var(--gold)) right 12px bottom / 1px 44px no-repeat,
+    linear-gradient(var(--gold),var(--gold)) right bottom 12px / 44px 1px no-repeat;
+}
+@media (prefers-reduced-motion: no-preference) {
+  [data-skin="jingyuan"]:not([data-motion="reduce"]) .letter-paper { animation: open-scroll .68s cubic-bezier(.2,.7,.25,1); }
+}
+@keyframes open-scroll { from { clip-path: inset(0 49%); opacity: .4; } to { clip-path: inset(0); opacity: 1; } }

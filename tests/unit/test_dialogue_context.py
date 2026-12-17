@@ -43,7 +43,7 @@ def test_v1_migration_preserves_rows_and_scopes_model_memories(tmp_path: Path) -
         assert len(saved) == 3
         assert not store.save_memories(context, drafts, conversation_id='original', message_id='m1')
     with sqlite3.connect(database) as upgraded:
-        assert upgraded.execute('PRAGMA user_version').fetchone() == (4,)
+        assert upgraded.execute('PRAGMA user_version').fetchone() == (5,)
     with SQLiteStore(database) as store:
         store.save_conversation('new', {'conversation_id': 'new'})
         update = MemoryDraft(scope='project', key='output preference', content='Use an annotated table.')
@@ -55,10 +55,10 @@ def test_v1_migration_preserves_rows_and_scopes_model_memories(tmp_path: Path) -
         assert store.list_memories(elsewhere, 'global') == [saved[2]]
         assert not store.list_memories(elsewhere, 'character')
         assert not store.list_memories(elsewhere, 'project')
-        later = MemoryContext('phainon', 'v36_khaslana', tmp_path)
+        later = MemoryContext('phainon', 'v36_khaslana', tmp_path, 'khaslana')
         store.save_memories(later, drafts, conversation_id='new', message_id='m3')
-        assert {row['timeline_id'] for row in store.list_memories(later, 'global')} == {'v36_khaslana'}
-        assert {row['timeline_id'] for row in store.list_memories(context, 'global')} == {'pre34'}
+        assert {row['timeline_id'] for row in store.list_memories(later, 'global')} == {'khaslana'}
+        assert {row['timeline_id'] for row in store.list_memories(context, 'global')} == {'shared'}
 
 
 def test_execution_record_follows_dialogue_and_leaves_phi_last(tmp_path: Path) -> None:

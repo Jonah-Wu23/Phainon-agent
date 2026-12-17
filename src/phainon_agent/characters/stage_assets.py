@@ -7,6 +7,7 @@ from typing import Any
 from PIL import Image, ImageOps
 
 from .asset_paths import asset_url, read_object, relative_asset, within
+from .registry import BuiltinPack
 
 _IMAGE_SUFFIXES = {".png", ".gif", ".webp", ".apng", ".jpeg", ".jpg"}
 
@@ -27,9 +28,10 @@ def _choose_file(root: Path, path: Path | None) -> Path | None:
 
 
 def outfit_assets(
-    asset_root: Path, bundle: Path, scope: str = "characters",
+    asset_root: Path, bundle: Path, scope: str = "characters", *,
+    directory: str = "mmd/outfits", manifest_required: bool = False,
 ) -> list[dict[str, Any]]:
-    outfits = within(bundle, bundle / "mmd" / "outfits")
+    outfits = relative_asset(bundle, directory)
     if not outfits.is_dir():
         return []
     assets = []
@@ -37,8 +39,10 @@ def outfit_assets(
         if not folder.is_dir() or folder.name.startswith("."):
             continue
         folder = within(outfits, folder)
-        info = folder / "outfit.json"
-        config = read_object(within(folder, info)) if info.is_file() else {}
+        info = within(folder, folder / "outfit.json")
+        if manifest_required and not info.is_file():
+            continue
+        config = read_object(info) if info.is_file() else {}
         model = _file(relative_asset(folder, config.get("model", "model.pmx")))
         rig = _file(within(folder, folder / "rig.json"))
         preview = _choose_file(folder, folder / "preview.webp")
@@ -51,10 +55,16 @@ def outfit_assets(
     return assets
 
 
-def stage_outfits(root: Path, bundle: Path, bundled_root: Path) -> list[dict[str, Any]]:
-    built_in = (outfit_assets(bundled_root, bundled_root / "characters/phainon", "bundled")
-                if bundle.name == "phainon" else [])
-    merged = {item["outfit_id"]: item for item in (*built_in, *outfit_assets(root, bundle))}
+def stage_outfits(root: Path, bundle: Path, bundled_root: Path, builtin: BuiltinPack | None) -> list[dict[str, Any]]:
+    merged = {}
+    if builtin is not None:
+        packaged = relative_asset(bundled_root, f"characters/{builtin.character_id}")
+        for item in (
+            *outfit_assets(bundled_root, packaged, "bundled"),
+            *outfit_assets(bundled_root, packaged, "bundled", directory="models", manifest_required=True),
+        ):
+            merged[item["outfit_id"]] = item
+    merged.update({item["outfit_id"]: item for item in outfit_assets(root, bundle)})
     return [merged[outfit_id] for outfit_id in sorted(merged)]
 
 
@@ -109,7 +119,8 @@ def _avatar_entries(
 
 def scan_stage(
     root: Path, bundle: Path, bundled_root: Path, extension: dict[str, Any], *,
-    active_outfit: str | None, timeline_id: str, avatar: Path | None,
+    active_outfit: str | None, timeline_id: str, avatar: Path | None, builtin: BuiltinPack | None,
+    surface_defaults: BuiltinPack,
 ) -> dict[str, Any]:
     def pack(binding: dict[str, Any], key: str, default: str) -> Path | None:
         configured = binding.get(key)
@@ -121,8 +132,9 @@ def scan_stage(
         return None
 
     def built_in(relative: str) -> Path:
-        bundled = relative_asset(bundled_root, f"characters/phainon/{relative}")
-        installed = relative_asset(root, f"phainon/{relative}")
+        owner = surface_defaults.character_id
+        bundled = relative_asset(bundled_root, f"characters/{owner}/{relative}")
+        installed = relative_asset(root, f"{owner}/{relative}")
         return installed if installed.is_dir() else bundled
 
     def package_url(path: Path) -> str:
@@ -152,18 +164,18 @@ def scan_stage(
         }}
 
     avatar_pack = pack(extension.get("avatar_binding") or {}, "emotion_pack", "avatar/emotions")
-    built_in_bundle = relative_asset(bundled_root, "characters/phainon") if bundle.name == "phainon" else None
+    built_in_bundle = relative_asset(bundled_root, f"characters/{builtin.character_id}") if builtin else None
     emotions = (_avatar_entries(relative_asset(built_in_bundle, "avatar/emotions"), bundled_root, "bundled")
                 if built_in_bundle is not None else {})
     local_emotions = relative_asset(bundle, "avatar/emotions")
     emotions.update(_avatar_entries(local_emotions, root))
     if avatar_pack is not None and avatar_pack != local_emotions:
         emotions.update(_avatar_entries(avatar_pack, root))
-    outfits = stage_outfits(root, bundle, bundled_root)
+    outfits = stage_outfits(root, bundle, bundled_root, builtin)
     outfits_by_id = {item["outfit_id"]: item for item in outfits}
     mmd = extension.get("mmd_binding") or {}
     chosen = active_outfit or mmd.get("active_outfit_id")
-    if chosen is None and bundle.name == "phainon" and timeline_id in outfits_by_id:
+    if chosen is None and builtin and timeline_id in outfits_by_id:
         chosen = timeline_id
     selected = outfits_by_id.get(chosen) or outfits_by_id.get("default") or next(iter(outfits), None)
     rig = dict(selected["rig"]) if selected else None
@@ -177,10 +189,16 @@ def scan_stage(
             rig["camera_offset"] = camera_offset
     motion = _choose_file(bundle, bundle / "mmd" / "motion-manifest.json")
     if motion is None and built_in_bundle is not None:
-        motion = _choose_file(built_in_bundle, built_in_bundle / "mmd/motion-manifest.json")
+        motion = next((
+            path for directory in ("motions", "mmd")
+            if (path := _choose_file(built_in_bundle, built_in_bundle / directory / "motion-manifest.json"))
+        ), None)
     if motion:
         read_object(motion)
     avatar = _choose_file(bundle, avatar)
+    gallery = {} if built_in_bundle is None else _avatar_entries(
+        relative_asset(built_in_bundle, "easel/gallery"), bundled_root, "bundled",
+    )
     return {
         "outfit_id": selected["outfit_id"] if selected else None,
         "outfits": outfits, "pmx_url": selected["pmx_url"] if selected else None,
@@ -188,8 +206,23 @@ def scan_stage(
         "rig": rig,
         "motion_manifest_url": package_url(motion) if motion else None,
         "pixel": sprite, "composer_pet": pet,
+        "gallery": {key: value["url"] for key, value in gallery.items()},
         "avatar": {"static_url": asset_url("characters", root, avatar) if avatar else None,
                    "emotions": emotions},
+    }
+
+
+def workshop_assets(
+    bundled_root: Path, pack: BuiltinPack,
+) -> dict[str, Any] | None:
+    folder = relative_asset(bundled_root, f"characters/{pack.character_id}/workshop")
+    if not folder.is_dir():
+        return None
+    requirements = {"room": "room.json", "choreography": "choreography.json", "routines": "routines.json"}
+    return {
+        **{f"{key}_url": asset_url("bundled", bundled_root, relative_asset(folder, filename))
+           for key, filename in requirements.items()},
+        "assistant_rig": pack.config["workshop_rig"],
     }
 
 
