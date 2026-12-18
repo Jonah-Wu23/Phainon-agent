@@ -11,7 +11,7 @@
 内置角色由 [角色清单](config/characters) 注册。景元的 [浮生棋局](docs/design/jingyuan-floating-chessboard.md) 支持云庭昼和灯下夜。模型、动作与参考声音由本地打包环境提供，源码仓库不含这些素材。
 
 <p align="center">
-  <a href="https://github.com/Jonah-Wu23/Phainon-agent/releases/tag/v0.2.0"><img src="https://img.shields.io/badge/version-v0.2.0-E8B25C" alt="Version 0.2.0" /></a>
+  <a href="https://github.com/Jonah-Wu23/Phainon-agent/releases/tag/v0.2.1"><img src="https://img.shields.io/badge/version-v0.2.1-E8B25C" alt="Version 0.2.1" /></a>
   <img src="https://img.shields.io/badge/platform-Windows%20x64%20%7C%20Android-2F5D50" alt="Windows x64 | Android" />
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-5B6C8F" alt="Apache License 2.0" /></a>
   <a href="https://jonah-wu23.github.io/Phainon-agent/"><img src="https://img.shields.io/badge/site-jonah--wu23.github.io-E8B25C" alt="Product site" /></a>
@@ -19,8 +19,8 @@
 
 <p align="center">
   <a href="https://jonah-wu23.github.io/Phainon-agent/">项目介绍网站</a> ·
-  <a href="https://github.com/Jonah-Wu23/Phainon-agent/releases/download/v0.2.0/Phainon_0.2.0_x64-setup.exe">Windows 0.2.0</a> ·
-  <a href="https://github.com/Jonah-Wu23/Phainon-agent/releases/download/v0.2.0/Phainon_0.2.0_android.apk">Android 0.2.0</a> ·
+  <a href="https://github.com/Jonah-Wu23/Phainon-agent/releases/download/v0.2.1/Phainon_0.2.1_x64-setup.exe">Windows 0.2.1</a> ·
+  <a href="https://github.com/Jonah-Wu23/Phainon-agent/releases/download/v0.2.1/Phainon_0.2.0_android.apk">Android 0.2.0</a> ·
   <a href="CHANGELOG.md">变更记录</a> ·
   <a href="docs/README.md">文档总索引</a>
 </p>
@@ -37,20 +37,20 @@
 
 ## 安装与首次运行
 
-Windows 桌面版 **0.2.0** 新增景元与云庭棋室。编程执行和订阅对话需要 DeepSeek Harness 0.3.0-rc.2 或 0.3.0-rc.3。第三方订阅插件支持 1.41.1 至 1.47.0 正式版。详见[运行时说明](runtimes/dsh/README.md)和[变更记录](CHANGELOG.md)。
+Windows 桌面版 **0.2.1** 支持一键检测对话与工具。编程执行和订阅对话需要 DeepSeek Harness 0.3.0-rc.3 或 0.3.0-rc.4。第三方订阅插件支持 1.47.0 至 1.51.0 正式版。详见[运行时说明](runtimes/dsh/README.md)和[变更记录](CHANGELOG.md)。
 
-使用 0.1.4 至 0.1.8 时，打开「设置 → 软件更新」即可升级，下载支持暂停和续传。安装前请先完成当前任务和审批。使用 0.1.3 时，请下载下方 Windows 安装包手动升级。
+使用 0.1.4 至 0.2.0 时，打开「设置 → 软件更新」即可升级，下载支持暂停和续传。安装前请先完成当前任务和审批。使用 0.1.3 时，请下载下方 Windows 安装包手动升级。
 
 | 平台               | 安装包                                                       | 大小      | SHA-256                                                      |
 | :----------------- | :----------------------------------------------------------- | :-------- | :----------------------------------------------------------- |
-| Windows 10/11 x64  | [`Phainon_0.2.0_x64-setup.exe`](https://github.com/Jonah-Wu23/Phainon-agent/releases/download/v0.2.0/Phainon_0.2.0_x64-setup.exe) | 280.51 MB | `47c50fa4c6320479aeb50d4f9c6a4add409a4e828732c3a5916100c43595d112` |
-| Android 8.0 及以上 | [`Phainon_0.2.0_android.apk`](https://github.com/Jonah-Wu23/Phainon-agent/releases/download/v0.2.0/Phainon_0.2.0_android.apk) | 1.94 MB   | `cb3fb1abfc5e9719b22a98393b927425a030186f374cde100c1561f347140d69` |
+| Windows 10/11 x64  | [`Phainon_0.2.1_x64-setup.exe`](https://github.com/Jonah-Wu23/Phainon-agent/releases/download/v0.2.1/Phainon_0.2.1_x64-setup.exe) | 278.92 MB | `5ebedbbd9cb43c2e1dc58eac7ab6891da6520d0af34b21ea319c82a9ebdf7a69` |
+| Android 8.0 及以上 | [`Phainon_0.2.0_android.apk`](https://github.com/Jonah-Wu23/Phainon-agent/releases/download/v0.2.1/Phainon_0.2.0_android.apk) | 1.94 MB   | `cb3fb1abfc5e9719b22a98393b927425a030186f374cde100c1561f347140d69` |
 
-Windows 端双击 `Phainon_0.2.0_x64-setup.exe` 安装后即可启动 Phainon。安装包内置白厄与景元的 3D 舞台和像素工坊，运行时无需安装 Python、Node.js 或 Rust。桌面应用会验证更新包签名。安装包没有商业代码签名证书，手动安装时可用上表的 SHA-256 核对文件。
+Windows 端双击 `Phainon_0.2.1_x64-setup.exe` 安装后即可启动 Phainon。安装包内置白厄与景元的 3D 舞台和像素工坊，运行时无需安装 Python、Node.js 或 Rust。桌面应用会验证更新包签名。安装包没有商业代码签名证书，手动安装时可用上表的 SHA-256 核对文件。
 
 首次启动后，点击信纸上的「准备第一封信」可打开本地项目目录并进入连接设置，也可按需调整图库、3D 模型和声音，或用自选图库覆盖内置官图。角色对话支持服务商的标准 API 与本地模型；编程执行复用本机已安装的兼容桌面版 DeepSeek Harness，也可在设置里的「连接」页为它配置标准 API。第三方订阅适配依赖用户自行安装并配置的兼容插件，独立于服务商官方 API，兼容版本见 [DSH 清单](runtimes/dsh/manifest.json)。
 
-Android 0.2.0 更换了签名，请先卸载旧版，再安装 `Phainon_0.2.0_android.apk` 并重新扫码配对。会话、记忆和任务执行都在电脑上。打开电脑设置里的「远程」页，开启局域网或公网隧道并生成二维码与配对码。手机点「扫码连接」或直接填写电脑地址，配对后即可同步查看电脑当前打开的信笺，支持回信、听语音和远程审批。客户端源码说明见 [android](android/README.md)。
+Android 继续使用 0.2.0，已安装该版的用户无需重新配对。从更早版本升级时，因签名变更，请先卸载旧版，再安装 `Phainon_0.2.0_android.apk` 并重新扫码配对。会话、记忆和任务执行都在电脑上。打开电脑设置里的「远程」页，开启局域网或公网隧道并生成二维码与配对码。手机点「扫码连接」或直接填写电脑地址，配对后即可同步查看电脑当前打开的信笺，支持回信、听语音和远程审批。客户端源码说明见 [android](android/README.md)。
 
 应用数据默认存放在 `%LOCALAPPDATA%\PhainonAgent`。安全模式可打开脱敏诊断和日志目录，也可备份设置与会话库后再重新打开主窗。隔离验收使用 [首次运行脚本](scripts/tauri-with-first-run-reset.ps1)。
 
