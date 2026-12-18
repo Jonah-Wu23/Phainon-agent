@@ -412,8 +412,7 @@ async def _test_tools(driver: DshSdkDriver, ref) -> dict:
                     elif event.event_type == 'approval.requested':
                         return _failed(
                             'approval-required',
-                            '工具回合触发了桌面 DSH 原生审批；自检不会自动放行，'
-                            '请前往执行界面人工裁决。',
+                            '工具调用需要 DSH 审批。只读检测已停止，不会自动放行。',
                         )
                     elif event.event_type in ('turn.failed', 'turn.cancelled'):
                         code = event.payload.get('error_code') or event.event_type

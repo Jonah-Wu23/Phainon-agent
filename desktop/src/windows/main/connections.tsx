@@ -1,6 +1,6 @@
 import { open } from '@tauri-apps/plugin-dialog';
 import { ExternalLink, FolderOpen, RefreshCw } from 'lucide-react';
-import { useEffect, useId, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { RuntimeHealth, runtimeSummary, useRuntimeHealth, inspectRuntime } from './runtime-health';
 import { errorText, request } from '../../shared/protocol';
@@ -18,7 +18,7 @@ type Models = Partial<Record<ConnectionTarget, DshModelRoute[]>>;
 type Notice = { text: string; error?: boolean };
 const TEST_NAMES = { dialogue: '文字回复', execution: '执行会话', tools: '只读工具' };
 type TestKind = keyof typeof TEST_NAMES;
-type TestHistory = Partial<Record<TestKind, Notice>>;
+type TestHistory = Partial<Record<TestKind, Notice & { skipped?: boolean }>>;
 
 // 分类取自订阅插件的供应线路指南，未知线路仅显示本机目录提供的标识。
 const NONPUBLIC_ROUTES = new Set(['claude-subscription', 'aws-quick', 'workbuddy-subscription', 'qoder', 'codearts']);
@@ -46,8 +46,8 @@ function checkSummary(result: ConnectionTestResult) {
   const checks = Object.entries(result.checks)
     .filter(([, check]) => check.ok !== null)
     .map(([name, check]) => check.detail ?? `${name} · ${check.status}${check.ok === false ? '（未通过）' : ''}`);
-  if (result.error) return `${result.error.message}；${checks.join(' · ')}`;
-  return `${result.provider} / ${result.model} · ${checks.join(' · ')}`;
+  const details = result.error ? [errorText(result.error), ...checks] : checks;
+  return [`${result.provider} / ${result.model}`, ...details].join(' · ');
 }
 function probeStatus(probe: DshProbeResult) {
   if (!probe.ready) {
@@ -100,6 +100,11 @@ export function ConnectionSettingsPanel({ onSaved, footer }: { onSaved: () => vo
   const busy = !!pending;
   const [notice, setNotice] = useState<Notice>();
   const [results, setResults] = useState<TestHistory>({});
+  const mounted = useRef(false);
+  useEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
   const [reload, setReload] = useState(0);
   const dirty = saved !== draft || Object.keys(keys).length > 0;
   useEffect(() => {
@@ -188,28 +193,55 @@ export function ConnectionSettingsPanel({ onSaved, footer }: { onSaved: () => vo
       setNotice({ text: `已读取 ${rows.filter(selectable).length} 个模型。请检测所选线路的连通性。` });
     });
   }
-  function test(target: ConnectionTarget, tools = false) {
-    const kind = tools ? 'tools' : target;
+  async function check(kind: TestKind) {
+    const target = kind === 'dialogue' ? 'dialogue' : 'execution';
+    const outcome = await request('settings.connections.test', {
+      target, dsh_exe: settings.dsh_exe, tools: kind === 'tools',
+      profile: profile(settings.share_dialogue ? 'dialogue' : target),
+    }).then(
+      result => ({ text: checkSummary(result), error: !result.ok }),
+      cause => ({ text: errorText(cause), error: true }),
+    );
+    setResults(previous => ({ ...previous, [kind]: outcome }));
+    return !outcome.error;
+  }
+  function test(kind: TestKind) {
     const label = TEST_NAMES[kind];
     return perform(`正在检测${label}…`, async () => {
-      const params = {
-        target, dsh_exe: settings.dsh_exe, tools,
-        profile: profile(settings.share_dialogue ? 'dialogue' : target),
-      };
-      setResults(previous => ({ ...previous, [kind]: undefined }));
-      const outcome = await request('settings.connections.test', params).then(
-        result => ({ text: checkSummary(result), error: !result.ok }),
-        cause => ({ text: errorText(cause), error: true }),
-      );
-      setResults(previous => ({ ...previous, [kind]: outcome }));
-      setNotice({ text: label + (outcome.error ? '检测未通过，请查看对应的检测详情。' : '检测通过。'), error: outcome.error });
+      setResults(previous => {
+        const next = { ...previous, [kind]: undefined };
+        if (kind === 'execution' && previous.tools?.skipped) delete next.tools;
+        return next;
+      });
+      const ok = await check(kind);
+      setNotice({ text: label + (ok ? '检测通过。' : '检测未通过，请查看对应的检测详情。'), error: !ok });
+    });
+  }
+  function testAll() {
+    return perform('1 / 3 · 正在检测文字回复…', async () => {
+      setResults({});
+      const failed: string[] = [];
+      if (!await check('dialogue')) failed.push(TEST_NAMES.dialogue);
+      if (!mounted.current) return;
+      setPending('2 / 3 · 正在打开只读执行会话…');
+      if (await check('execution')) {
+        if (!mounted.current) return;
+        setPending('3 / 3 · 正在检测只读工具…');
+        if (!await check('tools')) failed.push(TEST_NAMES.tools);
+      } else {
+        failed.push(TEST_NAMES.execution);
+        setResults(previous => ({ ...previous, tools: { skipped: true, text: '请先解决执行会话的连接问题。' } }));
+      }
+      setNotice(failed.length
+        ? { text: failed.join('、') + '未通过，请展开对应的检测详情。', error: true }
+        : { text: '三项检测全部通过。' });
     });
   }
   function testResult(kind: TestKind) {
     const result = results[kind];
     if (!result) return null;
     return <details key={kind} className="connection-result" open={result.error}>
-      <summary>{TEST_NAMES[kind]} · {result.error ? '未通过' : '通过'}</summary>
+      <summary>{TEST_NAMES[kind]} · {result.skipped ? '未执行' : result.error ? '未通过' : '通过'}</summary>
       <small role={result.error ? 'alert' : undefined}>{result.text}</small>
     </details>;
   }
@@ -268,7 +300,7 @@ export function ConnectionSettingsPanel({ onSaved, footer }: { onSaved: () => vo
         <button type="button" className="button quiet" disabled={!row.model || (target === 'execution' && shareChanged)} onClick={() => void test(target)}>
           {target === 'execution' ? '检测执行（运行时 + SDK）' : '检测文字连通'}
         </button>
-        {target === 'execution' ? <button type="button" className="button quiet" disabled={!row.model || shareChanged} onClick={() => void test(target, true)}>只读工具检测</button> : null}
+        {target === 'execution' ? <button type="button" className="button quiet" disabled={!row.model || shareChanged} onClick={() => void test('tools')}>只读工具检测</button> : null}
         <button type="button" className="button connection-link" disabled={target === 'execution' && shareChanged} onClick={() => void getModels(target)}>读取模型列表</button>
       </div>
       {testResult(target)}
@@ -304,13 +336,18 @@ export function ConnectionSettingsPanel({ onSaved, footer }: { onSaved: () => vo
       </select></label>)}{settings.share_dialogue ? <div className="connection-shared-model"><p>共用模型后，编程任务仍交给角色的编程助手。</p>
         <div className="preferences-actions">
           <button type="button" className="button quiet" disabled={!executionRouteReady() || shareChanged} onClick={() => void test('execution')}>检测执行（运行时 + SDK）</button>
-          <button type="button" className="button quiet" disabled={!executionRouteReady() || shareChanged} onClick={() => void test('execution', true)}>只读工具检测</button>
+          <button type="button" className="button quiet" disabled={!executionRouteReady() || shareChanged} onClick={() => void test('tools')}>只读工具检测</button>
         </div>
         {testResult('execution')}
         {testResult('tools')}
         <small>执行检测只打开只读会话。只读工具检测会调用模型并消耗额度，遇到审批不会自动放行。</small>
       </div> : null}</div>
       {shareChanged && <small role="status">请先保存共用设置，再检测编程执行。</small>}
+      <div className="preferences-actions preferences-connection-actions">
+        <button type="button" className="button quiet" disabled={shareChanged || !settings.dialogue.model.trim() || !executionRouteReady().trim()}
+          onClick={() => void testAll()}>一键检测对话与工具</button>
+        <small>按当前填写的模型依次检测。文字回复和只读工具会消耗额度，遇到审批会停止检测。</small>
+      </div>
     </fieldset>
     <fieldset disabled={busy}>
       <legend>运行环境</legend>
