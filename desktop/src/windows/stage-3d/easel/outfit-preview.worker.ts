@@ -7,6 +7,7 @@ export interface PreviewJob {
   url: string;
   timeline: string;
   aliases?: Record<string, string>;
+  armSpread?: number;
 }
 export type PreviewReply = { url: string; image: string } | { url: string; error: string };
 
@@ -22,7 +23,7 @@ async function render(job: PreviewJob): Promise<Blob> {
   scene.add(loaded.mesh);
   const restore = createAppearance(loaded.mesh, job.timeline);
   const framing = new CameraFraming(loaded.mesh, job.aliases);
-  relaxArms(loaded.mesh);
+  relaxArms(loaded.mesh, job.armSpread);
   framing.resize(WIDTH, HEIGHT, 0, true);
   framing.setShot('half', 0, true);
   const lighting = new StageLighting(scene, framing.box, framing.foot, framing.height);

@@ -24,7 +24,8 @@ export function Wardrobe({ assets, open, onOpen, onChange }: Props) {
     if (!open) return;
     const pending = assets.outfits.flatMap<PreviewJob>(outfit => {
       const url = assetUrl(outfit.pmx_url);
-      return url && !previews.has(timeline + ':' + url) ? [{ url, timeline, aliases: outfit.rig?.bone_aliases }] : [];
+      return url && !previews.has(timeline + ':' + url)
+        ? [{ url, timeline, aliases: outfit.rig?.bone_aliases, armSpread: outfit.rig?.arm_spread }] : [];
     });
     if (!pending.length) return;
     const worker = new Worker(new URL('./outfit-preview.worker.ts', import.meta.url), { type: 'module' });

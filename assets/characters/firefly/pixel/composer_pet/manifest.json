@@ -1,0 +1,101 @@
+{
+  "schema_version": 1,
+  "pack_id": "firefly_drone",
+  "display_name": "萤火无人机",
+  "format": "gif",
+  "states": {
+    "idle": {
+      "files": [
+        "idle.gif"
+      ],
+      "playback": "loop"
+    },
+    "busy": {
+      "files": [
+        "busy.gif"
+      ],
+      "playback": "loop"
+    },
+    "attention": {
+      "files": [
+        "attention.gif"
+      ],
+      "playback": "loop"
+    },
+    "heart": {
+      "files": [
+        "heart.gif"
+      ],
+      "playback": "once_then_idle"
+    },
+    "celebrate": {
+      "files": [
+        "celebrate.gif"
+      ],
+      "playback": "once_then_idle"
+    },
+    "sleep": {
+      "files": [
+        "sleep.gif"
+      ],
+      "playback": "loop"
+    },
+    "dizzy": {
+      "files": [
+        "dizzy.gif"
+      ],
+      "playback": "loop"
+    }
+  },
+  "files": {
+    "idle.gif": {
+      "canvas": [
+        160,
+        160
+      ],
+      "bottom_pad_ratio": 0.125
+    },
+    "busy.gif": {
+      "canvas": [
+        160,
+        160
+      ],
+      "bottom_pad_ratio": 0.125
+    },
+    "attention.gif": {
+      "canvas": [
+        160,
+        160
+      ],
+      "bottom_pad_ratio": 0.125
+    },
+    "heart.gif": {
+      "canvas": [
+        160,
+        160
+      ],
+      "bottom_pad_ratio": 0.125
+    },
+    "celebrate.gif": {
+      "canvas": [
+        160,
+        160
+      ],
+      "bottom_pad_ratio": 0.125
+    },
+    "sleep.gif": {
+      "canvas": [
+        160,
+        160
+      ],
+      "bottom_pad_ratio": 0.125
+    },
+    "dizzy.gif": {
+      "canvas": [
+        160,
+        160
+      ],
+      "bottom_pad_ratio": 0.125
+    }
+  }
+}

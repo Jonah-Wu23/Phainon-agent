@@ -14,7 +14,7 @@ import '../windows/main/avatar.css';
 import '../windows/main/voice.css';
 import './mobile.css';
 import { AssistantName } from '../shared/assistant';
-import '../shared/theme/skins/jingyuan.css';
+import { usePaperMode } from '../shared/theme';
 import type { CSSProperties } from 'react';
 
 const TITLES: Record<string, string> = { pre34: '哀丽秘榭', v36_khaslana: '重逢的黎明' };
@@ -57,7 +57,9 @@ function App() {
   const detail = showRun ? conversation?.runs[showRun] : undefined;
   const latest = conversation?.messages.filter(message => message.role === 'character' && message.timestamp).at(-1);
   const timeline = conversation?.timeline_id ?? 'pre34';
-  const dark = conversation?.theme_tokens?.dark ? matchMedia('(prefers-color-scheme: dark)').matches : timeline === 'v36_khaslana';
+  const presets = conversation?.theme_tokens?.stage;
+  const paper = usePaperMode(conversation?.character_id, presets?.initial);
+  const dark = conversation?.theme_tokens?.dark ? paper.dark : timeline === 'v36_khaslana';
 
   useLayoutEffect(() => {
     if (followChat.current && chat.current) chat.current.scrollTop = chat.current.scrollHeight;
@@ -117,13 +119,19 @@ function App() {
     <div className="letter-paper">
       <header className="letter-topbar">
         <span className="letter-name">{TITLES[timeline] ?? conversation?.character_name}</span>
-        <span className="mobile-letter-title">画架信笺</span>
+        <span className="mobile-letter-title">{presets?.[dark ? 'dark' : 'light'].label ?? '画架信笺'}</span>
         <div className="mobile-top-end">
           <span className={ready ? 'connection connected' : 'connection'} title={LINK_LABELS[link.status]}><i />
             <span className="mobile-visually-hidden">{LINK_LABELS[link.status]}</span>
           </span>
           <details className="mobile-menu"><summary aria-label="信笺菜单"><Ellipsis size={20} /></summary>
-            <div className="letter-menu"><p>{LINK_LABELS[link.status]}</p><button type="button" onClick={() => link.reconnect()}>重新连接</button></div>
+            <div className="letter-menu">
+              <p>{LINK_LABELS[link.status]}</p>
+              {presets && (['light', 'dark'] as const).map(mode =>
+                <button key={mode} type="button" aria-pressed={dark === (mode === 'dark')}
+                  onClick={() => paper.choose(mode)}>{presets[mode].label}</button>)}
+              <button type="button" onClick={() => link.reconnect()}>重新连接</button>
+            </div>
           </details>
         </div>
       </header>

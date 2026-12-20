@@ -80,13 +80,13 @@ export interface StageAssets extends StageRequest {
   pack: Pick<CharacterSummary, 'name' | 'builtin' | 'timelines' | 'assistant'> & {
     voice_reference_available: boolean; workshop: object | null;
     theme: { skin: string; mode: 'light' | 'dark'; tokens: Partial<Record<'light' | 'dark', Record<string, string>>> & {
-      stage?: { shot: 'bust' | 'full' } & Record<'light' | 'dark', { id: string; label: string; lighting: string }>;
+      stage?: { shot: 'bust' | 'full'; initial?: 'light' | 'dark' } & Record<'light' | 'dark', { id: string; label: string; lighting: string }>;
     } };
   };
   theme_id: string; theme: Record<string, string> | null; pmx_url: ScopedAssetUrl | null;
   rig_url: ScopedAssetUrl | null; motion_manifest_url: ScopedAssetUrl | null; outfit_id: string | null;
   outfits: StageOutfit[];
-  rig: { bone_aliases?: Record<string, string>; viseme_morphs?: Record<string, string> } | null;
+  rig: { arm_spread?: number; bone_aliases?: Record<string, string>; viseme_morphs?: Record<string, string> } | null;
   pixel: { manifest_url: ScopedAssetUrl; sheet_url: ScopedAssetUrl } | null;
   composer_pet: { manifest_url: ScopedAssetUrl; states: Record<string, ScopedAssetUrl[]> } | null;
   avatar: { static_url: ScopedAssetUrl | null; emotions: Partial<Record<Embodiment['emotion'], AvatarAsset>> };
@@ -94,7 +94,7 @@ export interface StageAssets extends StageRequest {
 export interface ConversationRef {
   last_message_at?: string | null;
   conversation_id: string; project_path: string; timeline_id: TimelineId; character_id?: string; character_name?: string;
-  assistant_name?: string; theme_skin?: string; theme_tokens?: Partial<Record<'light' | 'dark', Record<string,string>>>;
+  assistant_name?: string; theme_skin?: string; theme_tokens?: StageAssets['pack']['theme']['tokens'];
 }
 export interface ModelRoute { provider: string; model: string }
 export interface DshModelRoute extends ModelRoute {

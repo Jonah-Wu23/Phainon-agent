@@ -1,0 +1,514 @@
+{
+  "frames": {
+    "room": {
+      "frame": {
+        "x": 0,
+        "y": 0,
+        "w": 256,
+        "h": 320
+      },
+      "rotated": false,
+      "trimmed": false
+    },
+    "extension_left": {
+      "frame": {
+        "x": 258,
+        "y": 0,
+        "w": 32,
+        "h": 320
+      },
+      "rotated": false,
+      "trimmed": false
+    },
+    "extension_right": {
+      "frame": {
+        "x": 292,
+        "y": 0,
+        "w": 32,
+        "h": 320
+      },
+      "rotated": false,
+      "trimmed": false
+    },
+    "extension_top": {
+      "frame": {
+        "x": 326,
+        "y": 0,
+        "w": 256,
+        "h": 4
+      },
+      "rotated": false,
+      "trimmed": false
+    },
+    "extension_bottom": {
+      "frame": {
+        "x": 0,
+        "y": 322,
+        "w": 256,
+        "h": 4
+      },
+      "rotated": false,
+      "trimmed": false
+    },
+    "camera": {
+      "frame": {
+        "x": 258,
+        "y": 322,
+        "w": 18,
+        "h": 11
+      },
+      "rotated": false,
+      "trimmed": false
+    },
+    "burst0": {
+      "frame": {
+        "x": 278,
+        "y": 322,
+        "w": 168,
+        "h": 86
+      },
+      "rotated": false,
+      "trimmed": false
+    },
+    "burst1": {
+      "frame": {
+        "x": 448,
+        "y": 322,
+        "w": 168,
+        "h": 86
+      },
+      "rotated": false,
+      "trimmed": false
+    },
+    "burst2": {
+      "frame": {
+        "x": 0,
+        "y": 410,
+        "w": 168,
+        "h": 86
+      },
+      "rotated": false,
+      "trimmed": false
+    },
+    "burst3": {
+      "frame": {
+        "x": 170,
+        "y": 410,
+        "w": 168,
+        "h": 86
+      },
+      "rotated": false,
+      "trimmed": false
+    },
+    "burst4": {
+      "frame": {
+        "x": 340,
+        "y": 410,
+        "w": 168,
+        "h": 86
+      },
+      "rotated": false,
+      "trimmed": false
+    },
+    "burst5": {
+      "frame": {
+        "x": 510,
+        "y": 410,
+        "w": 168,
+        "h": 86
+      },
+      "rotated": false,
+      "trimmed": false
+    },
+    "burst6": {
+      "frame": {
+        "x": 0,
+        "y": 498,
+        "w": 168,
+        "h": 86
+      },
+      "rotated": false,
+      "trimmed": false
+    },
+    "burst7": {
+      "frame": {
+        "x": 170,
+        "y": 498,
+        "w": 168,
+        "h": 86
+      },
+      "rotated": false,
+      "trimmed": false
+    },
+    "burst8": {
+      "frame": {
+        "x": 340,
+        "y": 498,
+        "w": 168,
+        "h": 86
+      },
+      "rotated": false,
+      "trimmed": false
+    },
+    "burst9": {
+      "frame": {
+        "x": 510,
+        "y": 498,
+        "w": 168,
+        "h": 86
+      },
+      "rotated": false,
+      "trimmed": false
+    },
+    "burst10": {
+      "frame": {
+        "x": 0,
+        "y": 586,
+        "w": 168,
+        "h": 86
+      },
+      "rotated": false,
+      "trimmed": false
+    },
+    "burst11": {
+      "frame": {
+        "x": 170,
+        "y": 586,
+        "w": 168,
+        "h": 86
+      },
+      "rotated": false,
+      "trimmed": false
+    },
+    "burst12": {
+      "frame": {
+        "x": 340,
+        "y": 586,
+        "w": 168,
+        "h": 86
+      },
+      "rotated": false,
+      "trimmed": false
+    },
+    "burst13": {
+      "frame": {
+        "x": 510,
+        "y": 586,
+        "w": 168,
+        "h": 86
+      },
+      "rotated": false,
+      "trimmed": false
+    },
+    "burst14": {
+      "frame": {
+        "x": 0,
+        "y": 674,
+        "w": 168,
+        "h": 86
+      },
+      "rotated": false,
+      "trimmed": false
+    },
+    "burst15": {
+      "frame": {
+        "x": 170,
+        "y": 674,
+        "w": 168,
+        "h": 86
+      },
+      "rotated": false,
+      "trimmed": false
+    },
+    "burst16": {
+      "frame": {
+        "x": 340,
+        "y": 674,
+        "w": 168,
+        "h": 86
+      },
+      "rotated": false,
+      "trimmed": false
+    },
+    "burst17": {
+      "frame": {
+        "x": 510,
+        "y": 674,
+        "w": 168,
+        "h": 86
+      },
+      "rotated": false,
+      "trimmed": false
+    },
+    "burst18": {
+      "frame": {
+        "x": 0,
+        "y": 762,
+        "w": 168,
+        "h": 86
+      },
+      "rotated": false,
+      "trimmed": false
+    },
+    "burst19": {
+      "frame": {
+        "x": 170,
+        "y": 762,
+        "w": 168,
+        "h": 86
+      },
+      "rotated": false,
+      "trimmed": false
+    },
+    "burst20": {
+      "frame": {
+        "x": 340,
+        "y": 762,
+        "w": 168,
+        "h": 86
+      },
+      "rotated": false,
+      "trimmed": false
+    },
+    "burst21": {
+      "frame": {
+        "x": 510,
+        "y": 762,
+        "w": 168,
+        "h": 86
+      },
+      "rotated": false,
+      "trimmed": false
+    },
+    "burst22": {
+      "frame": {
+        "x": 0,
+        "y": 850,
+        "w": 168,
+        "h": 86
+      },
+      "rotated": false,
+      "trimmed": false
+    },
+    "burst23": {
+      "frame": {
+        "x": 170,
+        "y": 850,
+        "w": 168,
+        "h": 86
+      },
+      "rotated": false,
+      "trimmed": false
+    },
+    "burst24": {
+      "frame": {
+        "x": 340,
+        "y": 850,
+        "w": 168,
+        "h": 86
+      },
+      "rotated": false,
+      "trimmed": false
+    },
+    "burst25": {
+      "frame": {
+        "x": 510,
+        "y": 850,
+        "w": 168,
+        "h": 86
+      },
+      "rotated": false,
+      "trimmed": false
+    },
+    "burst26": {
+      "frame": {
+        "x": 0,
+        "y": 938,
+        "w": 168,
+        "h": 86
+      },
+      "rotated": false,
+      "trimmed": false
+    },
+    "burst27": {
+      "frame": {
+        "x": 170,
+        "y": 938,
+        "w": 168,
+        "h": 86
+      },
+      "rotated": false,
+      "trimmed": false
+    },
+    "burst": {
+      "frame": {
+        "x": 340,
+        "y": 938,
+        "w": 168,
+        "h": 86
+      },
+      "rotated": false,
+      "trimmed": false
+    }
+  },
+  "animations": {
+    "burst_penacony_dawn": [
+      "burst0",
+      "burst1",
+      "burst2",
+      "burst3",
+      "burst4",
+      "burst5",
+      "burst6",
+      "burst7",
+      "burst8",
+      "burst9",
+      "burst10",
+      "burst11",
+      "burst12",
+      "burst13",
+      "burst14",
+      "burst15",
+      "burst16",
+      "burst17",
+      "burst18",
+      "burst19",
+      "burst20",
+      "burst21",
+      "burst22",
+      "burst23",
+      "burst24",
+      "burst25",
+      "burst26",
+      "burst27"
+    ],
+    "burst_penacony_noon": [
+      "burst0",
+      "burst1",
+      "burst2",
+      "burst3",
+      "burst4",
+      "burst5",
+      "burst6",
+      "burst7",
+      "burst8",
+      "burst9",
+      "burst10",
+      "burst11",
+      "burst12",
+      "burst13",
+      "burst14",
+      "burst15",
+      "burst16",
+      "burst17",
+      "burst18",
+      "burst19",
+      "burst20",
+      "burst21",
+      "burst22",
+      "burst23",
+      "burst24",
+      "burst25",
+      "burst26",
+      "burst27"
+    ],
+    "burst_penacony_afternoon": [
+      "burst0",
+      "burst1",
+      "burst2",
+      "burst3",
+      "burst4",
+      "burst5",
+      "burst6",
+      "burst7",
+      "burst8",
+      "burst9",
+      "burst10",
+      "burst11",
+      "burst12",
+      "burst13",
+      "burst14",
+      "burst15",
+      "burst16",
+      "burst17",
+      "burst18",
+      "burst19",
+      "burst20",
+      "burst21",
+      "burst22",
+      "burst23",
+      "burst24",
+      "burst25",
+      "burst26",
+      "burst27"
+    ],
+    "burst_penacony_dusk": [
+      "burst0",
+      "burst1",
+      "burst2",
+      "burst3",
+      "burst4",
+      "burst5",
+      "burst6",
+      "burst7",
+      "burst8",
+      "burst9",
+      "burst10",
+      "burst11",
+      "burst12",
+      "burst13",
+      "burst14",
+      "burst15",
+      "burst16",
+      "burst17",
+      "burst18",
+      "burst19",
+      "burst20",
+      "burst21",
+      "burst22",
+      "burst23",
+      "burst24",
+      "burst25",
+      "burst26",
+      "burst27"
+    ],
+    "burst_penacony_night": [
+      "burst0",
+      "burst1",
+      "burst2",
+      "burst3",
+      "burst4",
+      "burst5",
+      "burst6",
+      "burst7",
+      "burst8",
+      "burst9",
+      "burst10",
+      "burst11",
+      "burst12",
+      "burst13",
+      "burst14",
+      "burst15",
+      "burst16",
+      "burst17",
+      "burst18",
+      "burst19",
+      "burst20",
+      "burst21",
+      "burst22",
+      "burst23",
+      "burst24",
+      "burst25",
+      "burst26",
+      "burst27"
+    ]
+  },
+  "meta": {
+    "image": "room-atlas.png",
+    "size": {
+      "w": 680,
+      "h": 1024
+    },
+    "scale": "1"
+  }
+}

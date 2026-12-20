@@ -11,6 +11,7 @@
       "resources/bundled-assets/characters/phainon/voice/": "assets/characters/phainon/voice/",
       "resources/bundled-assets/characters/phainon/reference_voices/": "assets/characters/phainon/reference_voices/",
       "resources/bundled-assets/characters/jingyuan/": "assets/characters/jingyuan/",
+      "resources/bundled-assets/characters/firefly/": "assets/characters/firefly/",
       "../../LICENSE": "LICENSE",
       "../../THIRD_PARTY_NOTICES.md": "THIRD_PARTY_NOTICES.md"
     }

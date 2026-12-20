@@ -1,0 +1,67 @@
+[data-skin="firefly"] {
+  --glow: color-mix(in srgb, var(--blue) 65%, white);
+  --film: repeating-linear-gradient(to right, var(--gold) 0 6px, transparent 6px 11px);
+}
+
+[data-skin="firefly"] .easel-torn-edge { display: none; }
+[data-skin="firefly"] .easel { --easel-paper-edge: none !important; }
+[data-skin="firefly"] .easel-paper-base,
+.remote-shell[data-skin="firefly"] .letter-paper {
+  background:
+    radial-gradient(ellipse 80% 44% at 96% 0%, color-mix(in srgb, var(--paper-shade) 17%, transparent), transparent),
+    radial-gradient(ellipse 72% 46% at 0 5%, color-mix(in srgb, var(--gold) 20%, transparent), transparent),
+    radial-gradient(ellipse 100% 36% at 25% 110%, color-mix(in srgb, var(--glow) 24%, transparent), transparent),
+    var(--paper);
+}
+
+[data-skin="firefly"] .letter-topbar::after {
+  content: "";
+  position: absolute;
+  inset: auto 0 0;
+  height: 4px;
+  background: var(--film) center / 100% 100%;
+  mask-image: linear-gradient(90deg, black, transparent 56%);
+  opacity: .64;
+  pointer-events: none;
+}
+
+[data-skin="firefly"] .letter-name:first-child {
+  font-family: var(--font-source-han-sans-sc, sans-serif);
+  letter-spacing: .12em;
+}
+[data-skin="firefly"] .letter-name:first-child::before {
+  width: 8px;
+  height: 12px;
+  border-radius: 100% 0;
+  background: linear-gradient(150deg, var(--glow), var(--blue));
+  box-shadow: 0 0 8px var(--glow);
+}
+.easel-shell[data-skin="firefly"] .composer {
+  border-radius: 16px 4px;
+  background: linear-gradient(110deg, var(--paper-deep), color-mix(in srgb, var(--glow) 10%, var(--paper)));
+}
+.easel-shell[data-skin="firefly"] .letter-send { border-radius: 50%; }
+
+/* 萤火留在画架边缘，工坊内由像素场景接管。 */
+[data-skin="firefly"] .easel:not([data-stage="workshop"])::after,
+[data-skin="firefly"] .mobile-stage::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 3;
+  background:
+    radial-gradient(circle at 12% 72%, white 1px, var(--glow) 2px, transparent 7px),
+    radial-gradient(circle at 8% 76%, var(--glow) 1px, transparent 4px),
+    radial-gradient(circle at 89% 22%, white 1px, var(--gold) 1.5px, transparent 6px),
+    radial-gradient(circle at 92% 16%, var(--glow) 1px, transparent 4px);
+}
+@media (prefers-reduced-motion: no-preference) {
+  [data-skin="firefly"]:not([data-motion="reduce"]) .easel:not([data-stage="workshop"], [data-reduced])::after {
+    animation: firefly-glimmer 5s ease-in-out infinite alternate;
+  }
+}
+@keyframes firefly-glimmer {
+  from { opacity: .38; transform: translateY(4px); }
+  to { opacity: .95; transform: translateY(-6px); }
+}

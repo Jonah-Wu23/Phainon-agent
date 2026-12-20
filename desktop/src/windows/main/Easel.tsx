@@ -384,7 +384,7 @@ export function Easel({ timeline, paused, assets, workshop, workshopHidden, powe
   const pixel = !assets?.pack.builtin && assets?.pixel;
   const manifestUrl = pixel ? assetUrl(pixel.manifest_url) : undefined;
   const stageActions = <>
-      {partner.away && <button className="stage-partner-recall" type="button" disabled={partner.busy} onClick={() => void partner.recall()}>{assets?.pack.name}在桌面上 · 请他回来</button>}
+      {partner.away && <button className="stage-partner-recall" type="button" disabled={partner.busy} onClick={() => void partner.recall()}>{assets?.pack.name}在桌面上 · 回到画架</button>}
       {partner.error && <span role="alert">伙伴窗：{partner.error}</span>}
       {releaseError && <span role="alert">无法切换到像素工坊：{releaseError}</span>}
       {!suspended && showCharacter && characterStatus === 'ready' && <button type="button" onClick={() => void partner.open()}>
@@ -393,7 +393,7 @@ export function Easel({ timeline, paused, assets, workshop, workshopHidden, powe
       {!suspended && !powerSaver && artworkOnly && !partner.away && <button type="button" onClick={() => {
         if (work.shown) work.visit();
         setArtworkChoice(undefined);
-      }}>近一点看他</button>}
+      }}>回到近景</button>}
       {!suspended && !powerSaver && workshop.connected && workshop.session && <button type="button" className="pixel-visit" onClick={() => {
         if (!artworkOnly || !work.shown) work.visit();
         setArtworkChoice(undefined);

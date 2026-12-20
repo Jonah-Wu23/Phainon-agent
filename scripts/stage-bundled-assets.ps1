@@ -120,19 +120,22 @@ try {
         throw "白厄参考语音的 RIFF/WAVE 文件头无效：$($voice.Name)"
     }
 } finally { $stream.Dispose() }
-$court = Get-PlainItem (Join-Path $root 'assets/characters/jingyuan')
-foreach ($required in 'models/default/model.pmx','models/default/rig.json','motions/motion-manifest.json','reference_voices/jingyuan.wav') {
-    $item = Get-PlainItem (Join-Path $court.FullName $required)
-    if (!$item.Length) { throw "景元素材为空 $required" }
-}
-foreach ($group in 'avatar/emotions','models/default','motions','easel/gallery') {
-    foreach ($file in Asset-Files (Get-PlainItem (Join-Path $court.FullName $group))) {
-        if ($file.Extension -notin $mmdExt) { continue }
-        $relative = [IO.Path]::GetRelativePath($court.FullName, $file.FullName)
-        Add-Asset $file "characters/jingyuan/$relative" $mmdExt
+foreach ($id in 'jingyuan','firefly') {
+    $character = Get-PlainItem (Join-Path $root "assets/characters/$id")
+    foreach ($required in 'models/default/model.pmx','models/default/rig.json','motions/motion-manifest.json') {
+        $item = Get-PlainItem (Join-Path $character.FullName $required)
+        if (!$item.Length) { throw "$id 素材为空 $required" }
     }
+    foreach ($group in 'avatar/emotions','models/default','motions','easel/gallery') {
+        foreach ($file in Asset-Files (Get-PlainItem (Join-Path $character.FullName $group))) {
+            if ($file.Extension -notin $mmdExt) { continue }
+            $relative = [IO.Path]::GetRelativePath($character.FullName, $file.FullName)
+            Add-Asset $file "characters/$id/$relative" $mmdExt
+        }
+    }
+    $sample = "reference_voices/$id.wav"
+    Add-Asset (Get-PlainItem (Join-Path $character.FullName $sample)) "characters/$id/$sample" '.wav'
 }
-Add-Asset (Get-PlainItem (Join-Path $court.FullName 'reference_voices/jingyuan.wav')) 'characters/jingyuan/reference_voices/jingyuan.wav' '.wav'
 $resources = Split-Path $destination -Parent
 $null = Get-PlainItem (Split-Path $resources -Parent)
 if (!(Test-Path -LiteralPath $resources)) { New-Item -ItemType Directory -Path $resources | Out-Null }

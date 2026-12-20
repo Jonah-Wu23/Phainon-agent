@@ -1,0 +1,625 @@
+{
+  "frames": {
+    "front": {
+      "frame": {
+        "x": 2,
+        "y": 2,
+        "w": 96,
+        "h": 144
+      },
+      "rotated": false,
+      "trimmed": false
+    },
+    "front_up": {
+      "frame": {
+        "x": 102,
+        "y": 2,
+        "w": 96,
+        "h": 144
+      },
+      "rotated": false,
+      "trimmed": false
+    },
+    "right": {
+      "frame": {
+        "x": 202,
+        "y": 2,
+        "w": 96,
+        "h": 144
+      },
+      "rotated": false,
+      "trimmed": false
+    },
+    "right_up": {
+      "frame": {
+        "x": 302,
+        "y": 2,
+        "w": 96,
+        "h": 144
+      },
+      "rotated": false,
+      "trimmed": false
+    },
+    "back": {
+      "frame": {
+        "x": 402,
+        "y": 2,
+        "w": 96,
+        "h": 144
+      },
+      "rotated": false,
+      "trimmed": false
+    },
+    "back_up": {
+      "frame": {
+        "x": 502,
+        "y": 2,
+        "w": 96,
+        "h": 144
+      },
+      "rotated": false,
+      "trimmed": false
+    },
+    "wave": {
+      "frame": {
+        "x": 2,
+        "y": 150,
+        "w": 96,
+        "h": 144
+      },
+      "rotated": false,
+      "trimmed": false
+    },
+    "wave_up": {
+      "frame": {
+        "x": 102,
+        "y": 150,
+        "w": 96,
+        "h": 144
+      },
+      "rotated": false,
+      "trimmed": false
+    },
+    "photo": {
+      "frame": {
+        "x": 202,
+        "y": 150,
+        "w": 96,
+        "h": 144
+      },
+      "rotated": false,
+      "trimmed": false
+    },
+    "photo_up": {
+      "frame": {
+        "x": 302,
+        "y": 150,
+        "w": 96,
+        "h": 144
+      },
+      "rotated": false,
+      "trimmed": false
+    },
+    "scan": {
+      "frame": {
+        "x": 402,
+        "y": 150,
+        "w": 96,
+        "h": 144
+      },
+      "rotated": false,
+      "trimmed": false
+    },
+    "scan_up": {
+      "frame": {
+        "x": 502,
+        "y": 150,
+        "w": 96,
+        "h": 144
+      },
+      "rotated": false,
+      "trimmed": false
+    },
+    "cake": {
+      "frame": {
+        "x": 2,
+        "y": 298,
+        "w": 96,
+        "h": 144
+      },
+      "rotated": false,
+      "trimmed": false
+    },
+    "cake_up": {
+      "frame": {
+        "x": 102,
+        "y": 298,
+        "w": 96,
+        "h": 144
+      },
+      "rotated": false,
+      "trimmed": false
+    },
+    "nap": {
+      "frame": {
+        "x": 202,
+        "y": 298,
+        "w": 96,
+        "h": 144
+      },
+      "rotated": false,
+      "trimmed": false
+    },
+    "nap_up": {
+      "frame": {
+        "x": 302,
+        "y": 298,
+        "w": 96,
+        "h": 144
+      },
+      "rotated": false,
+      "trimmed": false
+    },
+    "talk": {
+      "frame": {
+        "x": 402,
+        "y": 298,
+        "w": 96,
+        "h": 144
+      },
+      "rotated": false,
+      "trimmed": false
+    },
+    "talk_up": {
+      "frame": {
+        "x": 502,
+        "y": 298,
+        "w": 96,
+        "h": 144
+      },
+      "rotated": false,
+      "trimmed": false
+    },
+    "blink": {
+      "frame": {
+        "x": 2,
+        "y": 446,
+        "w": 96,
+        "h": 144
+      },
+      "rotated": false,
+      "trimmed": false
+    },
+    "blink_up": {
+      "frame": {
+        "x": 102,
+        "y": 446,
+        "w": 96,
+        "h": 144
+      },
+      "rotated": false,
+      "trimmed": false
+    },
+    "walka": {
+      "frame": {
+        "x": 202,
+        "y": 446,
+        "w": 96,
+        "h": 144
+      },
+      "rotated": false,
+      "trimmed": false
+    },
+    "walka_up": {
+      "frame": {
+        "x": 302,
+        "y": 446,
+        "w": 96,
+        "h": 144
+      },
+      "rotated": false,
+      "trimmed": false
+    },
+    "turna": {
+      "frame": {
+        "x": 402,
+        "y": 446,
+        "w": 96,
+        "h": 144
+      },
+      "rotated": false,
+      "trimmed": false
+    },
+    "turna_up": {
+      "frame": {
+        "x": 502,
+        "y": 446,
+        "w": 96,
+        "h": 144
+      },
+      "rotated": false,
+      "trimmed": false
+    },
+    "reara": {
+      "frame": {
+        "x": 2,
+        "y": 594,
+        "w": 96,
+        "h": 144
+      },
+      "rotated": false,
+      "trimmed": false
+    },
+    "reara_up": {
+      "frame": {
+        "x": 102,
+        "y": 594,
+        "w": 96,
+        "h": 144
+      },
+      "rotated": false,
+      "trimmed": false
+    },
+    "walkb": {
+      "frame": {
+        "x": 202,
+        "y": 594,
+        "w": 96,
+        "h": 144
+      },
+      "rotated": false,
+      "trimmed": false
+    },
+    "walkb_up": {
+      "frame": {
+        "x": 302,
+        "y": 594,
+        "w": 96,
+        "h": 144
+      },
+      "rotated": false,
+      "trimmed": false
+    },
+    "turnb": {
+      "frame": {
+        "x": 402,
+        "y": 594,
+        "w": 96,
+        "h": 144
+      },
+      "rotated": false,
+      "trimmed": false
+    },
+    "turnb_up": {
+      "frame": {
+        "x": 502,
+        "y": 594,
+        "w": 96,
+        "h": 144
+      },
+      "rotated": false,
+      "trimmed": false
+    },
+    "rearb": {
+      "frame": {
+        "x": 2,
+        "y": 742,
+        "w": 96,
+        "h": 144
+      },
+      "rotated": false,
+      "trimmed": false
+    },
+    "rearb_up": {
+      "frame": {
+        "x": 102,
+        "y": 742,
+        "w": 96,
+        "h": 144
+      },
+      "rotated": false,
+      "trimmed": false
+    },
+    "sky": {
+      "frame": {
+        "x": 202,
+        "y": 742,
+        "w": 96,
+        "h": 144
+      },
+      "rotated": false,
+      "trimmed": false
+    },
+    "sky_up": {
+      "frame": {
+        "x": 302,
+        "y": 742,
+        "w": 96,
+        "h": 144
+      },
+      "rotated": false,
+      "trimmed": false
+    }
+  },
+  "animations": {
+    "idle_down": [
+      "front",
+      "front",
+      "front",
+      "front",
+      "front",
+      "front",
+      "front",
+      "front",
+      "front",
+      "front",
+      "front",
+      "front",
+      "front",
+      "front",
+      "front_up",
+      "front_up",
+      "front_up",
+      "front_up",
+      "blink"
+    ],
+    "walk_down": [
+      "walka",
+      "walka",
+      "front_up",
+      "walkb",
+      "walkb",
+      "front"
+    ],
+    "idle_side": [
+      "right",
+      "right",
+      "right",
+      "right",
+      "right",
+      "right",
+      "right",
+      "right",
+      "right",
+      "right",
+      "right",
+      "right",
+      "right",
+      "right",
+      "right_up",
+      "right_up",
+      "right_up",
+      "right_up"
+    ],
+    "walk_side": [
+      "turna",
+      "turna",
+      "right_up",
+      "turnb",
+      "turnb",
+      "right"
+    ],
+    "idle_up": [
+      "back",
+      "back",
+      "back",
+      "back",
+      "back",
+      "back",
+      "back",
+      "back",
+      "back",
+      "back",
+      "back",
+      "back",
+      "back",
+      "back",
+      "back_up",
+      "back_up",
+      "back_up",
+      "back_up"
+    ],
+    "walk_up": [
+      "reara",
+      "reara",
+      "back_up",
+      "rearb",
+      "rearb",
+      "back"
+    ],
+    "walk_carry_down": [
+      "photo",
+      "photo",
+      "photo",
+      "photo_up",
+      "photo_up",
+      "photo_up"
+    ],
+    "walk_carry_side": [
+      "photo",
+      "photo",
+      "photo",
+      "photo_up",
+      "photo_up",
+      "photo_up"
+    ],
+    "review": [
+      "photo",
+      "photo",
+      "photo",
+      "photo",
+      "photo",
+      "photo",
+      "photo",
+      "photo",
+      "photo",
+      "scan",
+      "scan",
+      "scan"
+    ],
+    "transmit": [
+      "photo",
+      "photo",
+      "photo",
+      "scan",
+      "scan",
+      "scan",
+      "scan",
+      "scan",
+      "scan",
+      "right",
+      "right",
+      "right"
+    ],
+    "check": [
+      "right",
+      "right",
+      "right",
+      "right",
+      "right",
+      "right",
+      "right_up",
+      "right_up",
+      "right_up",
+      "right",
+      "right",
+      "right"
+    ],
+    "snack": [
+      "front",
+      "front",
+      "front",
+      "cake",
+      "cake",
+      "cake",
+      "cake",
+      "cake",
+      "cake",
+      "blink",
+      "blink",
+      "blink"
+    ],
+    "nap": [
+      "nap",
+      "nap",
+      "nap",
+      "nap",
+      "nap",
+      "nap",
+      "nap",
+      "nap",
+      "nap",
+      "nap_up",
+      "nap_up",
+      "nap_up"
+    ],
+    "sky": [
+      "back",
+      "back",
+      "sky",
+      "sky",
+      "sky",
+      "sky_up",
+      "sky_up",
+      "sky"
+    ],
+    "address": [
+      "front",
+      "front",
+      "front",
+      "front",
+      "front",
+      "front",
+      "blink",
+      "blink",
+      "blink",
+      "front",
+      "front",
+      "front"
+    ],
+    "address_open": [
+      "talk",
+      "talk",
+      "talk",
+      "talk",
+      "talk",
+      "talk",
+      "front",
+      "front",
+      "front",
+      "talk",
+      "talk",
+      "talk"
+    ],
+    "acknowledge": [
+      "front",
+      "front",
+      "front",
+      "wave",
+      "wave",
+      "wave",
+      "wave",
+      "wave",
+      "wave",
+      "front",
+      "front",
+      "front"
+    ],
+    "rise": [
+      "nap",
+      "nap",
+      "nap",
+      "blink",
+      "blink",
+      "blink",
+      "front",
+      "front",
+      "front"
+    ],
+    "emote_joy": [
+      "wave",
+      "wave",
+      "wave",
+      "wave_up",
+      "wave_up",
+      "wave_up"
+    ],
+    "emote_worried": [
+      "blink",
+      "blink",
+      "blink",
+      "photo",
+      "photo",
+      "photo"
+    ],
+    "cheer": [
+      "wave",
+      "wave",
+      "wave",
+      "wave_up",
+      "wave_up",
+      "wave_up",
+      "wave_up",
+      "wave_up",
+      "wave_up",
+      "front",
+      "front",
+      "front"
+    ]
+  },
+  "meta": {
+    "image": "sheet.png",
+    "size": {
+      "w": 600,
+      "h": 888
+    },
+    "scale": "3"
+  },
+  "motion_tags": {
+    "snack": "snack",
+    "sky": "sky",
+    "nap": "nap",
+    "review": "review",
+    "acknowledge": "acknowledge"
+  }
+}

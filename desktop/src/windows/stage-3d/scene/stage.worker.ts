@@ -45,7 +45,7 @@ function start({ canvas, url, loadId, rig, motionManifestUrl, size, state, trans
   const abort = new AbortController();
   const scene = new THREE.Scene();
   const display = new THREE.Group();
-  const yaw = transparent ? 0 : THREE.MathUtils.degToRad(-17);
+  const yaw = transparent ? 0 : THREE.MathUtils.degToRad(rig?.portrait?.yaw ?? -17);
   const vertical = new THREE.Vector3(0, 1, 0);
   const pivotOffset = new THREE.Vector3();
   scene.add(display);
@@ -207,7 +207,7 @@ function start({ canvas, url, loadId, rig, motionManifestUrl, size, state, trans
         settlingPhysics = !profile('physics-prepare', () => physics!.prepareFrame());
       } else {
         // Ammo 在原始 PMX 姿态中构建关节，预热完再放下手臂。
-        if (!ready && model) profile('arm-pose', () => relaxArms(model!));
+        if (!ready && model) profile('arm-pose', () => relaxArms(model!, rig?.arm_spread));
         const engaged = hovered || state.pipeline === 'speaking' || state.pipeline === 'listening' || state.pipeline === 'vad_active';
         const interval = 1000 / (state.fpsLimit ?? (engaged ? 60 : 30));
         const due = state.fpsLimit ? now >= nextCappedFrame - 1 : resizePending || now - lastFrame >= interval - 1;
@@ -291,7 +291,7 @@ function start({ canvas, url, loadId, rig, motionManifestUrl, size, state, trans
     const portrait = rig?.portrait ? await loadPortrait(url, rig.portrait, loaded.mesh, rig.bone_aliases?.head, abort.signal) : undefined;
     restoreAppearance = profile('appearance', () => createAppearance(loaded.mesh, state.timeline, state.themeId, eco, portrait));
     display.add(loaded.mesh);
-    camera = profile('framing', () => new CameraFraming(loaded.mesh, rig?.bone_aliases));
+    camera = profile('framing', () => new CameraFraming(loaded.mesh, rig?.bone_aliases, rig?.portrait?.bust));
     performanceRig = new StagePerformance(model, loaded.morphs, camera, rig, abort.signal, fail);
     if (motionManifestUrl) {
       const manifestUrl = new URL(motionManifestUrl, scope.location.href).href;

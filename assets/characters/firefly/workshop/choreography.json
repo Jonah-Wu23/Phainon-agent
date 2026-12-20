@@ -1,0 +1,19 @@
+{
+  "approval.wait":{"station":"dialogue","action":"review","facing":"up"},
+  "delegate.collect":{"station":"dialogue","action":"review","seconds":0.8},
+  "delegate.deliver":{"station":"assistant","action":"transmit","facing":"right","seconds":1.2,"carrying":true,"single":true},
+  "work.supervise":{"station":"assistant","action":"check","facing":"right"},
+  "result.celebrate":{"station":"assistant","action":"cheer","facing":"down","seconds":1.2,"single":true},
+  "result.error":{"station":"assistant","action":"check","seconds":1.2,"single":true},
+  "result.recover":{"station":"assistant","action":"review","seconds":1.2},
+  "dialogue.listen":{"station":"dialogue","action":"review","seconds":0.5},
+  "dialogue.think":{"station":"dialogue","action":"review"},
+  "dialogue.reply":{"station":"dialogue","action":"address","mouth":"address_open","facing":"down"},
+  "dialogue.gaze.user":{"station":"dialogue","lookAt":"entry","facing":"down","seconds":3},
+  "dialogue.gaze.desk":{"station":"dialogue","lookAt":"desk","facing":"up","seconds":1.2},
+  "dialogue.gaze.assistant":{"station":"dialogue","lookAt":"assistant","seconds":1.2},
+  "dialogue.gaze.away":{"station":"dialogue","lookAt":"away","seconds":1.2},
+  "life.sleep":{"station":"rest","action":"nap"},
+  "life.wake":{"action":"rise","seconds":0.9},
+  "greet.wave":{"action":"acknowledge","facing":"down","seconds":1.2,"single":true}
+}
