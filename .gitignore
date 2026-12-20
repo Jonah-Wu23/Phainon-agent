@@ -10,6 +10,8 @@ logs/
 output/
 evidence/
 .archive/
+/deliverables/v[0-9]*/
+/deliverables/.archive-*/
 .tmp/
 tmp/
 TEMP/
