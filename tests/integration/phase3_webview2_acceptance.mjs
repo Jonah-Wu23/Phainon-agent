@@ -335,7 +335,7 @@ async function main(executable, isolation, mode) {
       await waitFor('对话输入框', () => page.evaluate(selector => !!document.querySelector(selector + ':enabled'), composer));
       if (await page.evaluate(s => [...document.querySelectorAll(s)].some(b => b.textContent === '只看画'), stagePicker)) await click(page, stagePicker, '只看画');
     };
-    const reloadModel = () => click(page, stagePicker, '近一点看他');
+    const reloadModel = () => click(page, stagePicker, '回到近景');
     const switchTimeline = async text => {
       await click(page, '.letter-name');
       await click(page, '.timeline-menu button[aria-pressed="false"]', text);

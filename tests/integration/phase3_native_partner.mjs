@@ -133,7 +133,7 @@ export async function verifyPartner({ page, port, click, waitFor, connect, captu
         assert(row.controls.pickerHeight < 100 && row.controls.reachable, '画签遮住了召回入口');
         await capture();
       }
-      if (index === 1) await click(page, '.stage-partner-recall', '请他回来');
+      if (index === 1) await click(page, '.stage-partner-recall', '回到画架');
       else await click(partner, 'button[aria-label="回到窗口里"]');
     } finally {
       partner.close();

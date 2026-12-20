@@ -54,16 +54,84 @@ const outfit = `
   outgoingLight += edgeColor * rim * (.23+.67*steel);
 `;
 
+// StellarToon 的明暗图按 UV 标注高光、遮蔽和材质编号。色阶表每两行代表一种材质。
+const stellarLight = `
+  vec4 mask = texture2D(uLightMap,vMapUv);
+  vec3 sun = normalize(mix(vec3(-.08,.28,1.),vec3(-.52,.24,.86),lamp));
+  float facing = dot(normal,sun);
+  float halfLambert = facing*.5 + mask.g - .5;
+  float diffuseBand = smoothstep(-.025,.025,halfLambert);
+  float row = 1. - (floor(mask.a*8. + .02)+.5)/8.;
+  vec2 rampUV = vec2(clamp(halfLambert+.51,.01,.99),mix(row,.5,isHair));
+  vec3 ramp = mix(texture2D(uWarm,rampUV).rgb, texture2D(uCool,rampUV).rgb,lamp);
+  vec3 dye = mix(ramp,vec3(1.),diffuseBand);
+`;
+const stellarHair = stellarLight + `
+  float crown = smoothstep(-.98,.50,rest.y);
+  vec3 under = mix(vec3(.99,.94,1.),vec3(.75,.82,.97),lamp);
+  vec3 silver = mix(vec3(1.19,1.18,1.16),vec3(1.09,1.08,1.08),smoothstep(.55,1.65,rest.y));
+  outgoingLight = base*dye*mix(under,silver,crown);
+  float gloss = smoothstep(.4,.65,mask.b)*smoothstep(-.12,.3,facing);
+  outgoingLight += vec3(1.,.977,.835)*.30*gloss;
+  outgoingLight += vec3(.877,.832,.838)*smoothstep(.65,.95,edge)*.085;
+`;
+const stellarCloth = stellarLight + `
+  float gloss = dot(normal,normalize(V+sun));
+  float spec = smoothstep(.88,.97,gloss)*mask.b;
+  float gold = smoothstep(.02,.15,base.r-base.b);
+  vec3 foil = mix(vec3(.96,.95,1.),vec3(1.,.84,.53),gold);
+  outgoingLight = base*dye*mix(.99,1.11,diffuseBand);
+  outgoingLight += foil*spec*(.035+.12*metal)*smoothstep(.04,.30,base.r);
+  outgoingLight += edgeColor*rim*.045;
+`;
+const stellarFace = `
+  vec3 faceKey = normalize(vec3(-.14-.42*lamp,0.,1.));
+  float side = dot(uRight,faceKey);
+  float angle = acos(clamp(dot(uHead,faceKey),-1.,1.))/3.141593;
+  vec2 sdf = vec2(texture2D(uFaceMap,vMapUv).a,texture2D(uFaceMap,vec2(1.-vMapUv.x,vMapUv.y)).a);
+  // 越过主光方向时交叉淡化两侧阴影，避免鼻翼和眼下的暗面突然跳边。
+  float blend = smoothstep(-.10,.10,side);
+  vec2 shades = 1.-smoothstep(angle-.02,angle+.02,sdf);
+  float shade = mix(shades.x,shades.y,blend);
+  // 鼻翼跟随模型鼻尖和鼻底，转头时保留迎光侧的亮面，避免反向的 SDF 在鼻侧形成白斑。
+  vec2 nose = vec2(rest.x,rest.y+.346);
+  vec2 wings = 1.-smoothstep(.03,.16,sdf);
+  float wing = (1.-smoothstep(.105,.19,length(nose))) * mix(wings.x,wings.y,blend);
+  float shadow = mix(smoothstep(.12,.46,angle),shade,smoothstep(.14,.34,length(nose)))*.28;
+  vec3 skin = base * vec3(1.155,1.122,1.113);
+  outgoingLight = skin * mix(vec3(1.),vec3(.955,.875,.86),shadow);
+  outgoingLight *= mix(vec3(1.),vec3(.997,.814,.76),wing);
+`;
+
+// Goo 的 Set Depth 把眼部深度前移 0.1 个 Blender 单位。只改变深度检测，保持蒙皮后的屏幕坐标。
+const seeThrough = `
+  vec2 eyeMask = texture2D(uFaceMap,vMapUv).rg;
+  float forward = smoothstep(.12,.96,uHead.z);
+  diffuseColor.a *= .30 * eyeMask.g * (1.-max(eyeMask.r-eyeMask.g,0.)) * forward;
+  if (diffuseColor.a < .002) discard;
+  float depth = max(vViewPosition.z - 1.25,.01);
+  gl_FragDepth = .5 * (1. - projectionMatrix[2][2] + projectionMatrix[3][2] / depth);
+`;
+
 export function portraitShader(material: MeshToonMaterial, surface: Surface, portrait: Portrait,
   lamp: boolean, overlay = false) {
   const { rig, direction, right, map } = portrait;
-  material.customProgramCacheKey = () => ['portrait',surface,lamp,overlay].join(':');
+  const layers = surface === 'hair' ? portrait.hair :
+    surface === 'cloth' || surface === 'metal' ? portrait.body : undefined;
+  material.customProgramCacheKey = () => ['portrait',!!rig.stellar,surface,lamp,overlay].join(':');
   material.onBeforeCompile = shader => {
     Object.assign(shader.uniforms, { uHead: { value: direction }, uRight: { value: right },
       uFaceMap: { value: map }, uEyeY: { value: rig.eyesY }, uRadius: { value: rig.headRadius } });
     shader.vertexShader = 'varying vec3 rest; uniform float uEyeY,uRadius;\n' + shader.vertexShader.replace(
       '#include <begin_vertex>', '#include <begin_vertex>\nrest=(position-vec3(0.,uEyeY,0.))/uRadius;');
-    const pigment = surface === 'face' ? face : surface === 'hair' ? hair :
+    if (layers) Object.assign(shader.uniforms, {
+      uLightMap: { value: layers[0] }, uWarm: { value: layers[1] }, uCool: { value: layers[2] },
+    });
+    const pigment = rig.stellar ? (
+      surface === 'hair' ? stellarHair : layers ? stellarCloth : surface === 'face' ? stellarFace :
+      surface === 'skin' ? 'outgoingLight=base*mix(vec3(1.13),vec3(1.01,.88,.87),smoothstep(-1.6,-1.15,rest.y));' :
+      surface === 'brow' ? 'outgoingLight=base*.86+vec3(.062,.055,.055);' : 'outgoingLight=base*1.14;'
+    ) : surface === 'face' ? face : surface === 'hair' ? hair :
       surface === 'metal' || surface === 'cloth' ? outfit :
       surface === 'skin' ? 'outgoingLight=base*mix(vec3(.98,.76,.69),vec3(1.15,1.09,1.02),band);' :
       surface === 'iris' ? 'outgoingLight=base*vec3(1.21,1.13,.98)+vec3(.036,.014,.0);' :
@@ -71,6 +139,7 @@ export function portraitShader(material: MeshToonMaterial, surface: Surface, por
     const code = `
       const float lamp=${lamp ? '1.' : '0.'};
       const float metal=${surface === 'metal' ? '1.' : '0.'};
+      const float isHair=${surface === 'hair' ? '1.' : '0.'};
       vec3 V=normalize(vViewPosition);
       vec3 key=normalize(mix(vec3(-.49,.49,.83),vec3(-.81,.28,.58),lamp));
       vec3 base=diffuseColor.rgb;
@@ -80,9 +149,11 @@ export function portraitShader(material: MeshToonMaterial, surface: Surface, por
       float rim=smoothstep(.25,.81,edge)*smoothstep(-.18,.56,dot(normal,vec3(.9,.36,-.3)));
       vec3 edgeColor=mix(vec3(.86,.91,.97),vec3(.43,.69,.84),lamp);
       ${pigment}
-      ${overlay ? 'diffuseColor.a *= smoothstep(.64,.94,uHead.z)*.46;' : ''}
+      ${rig.stellar ? 'outgoingLight*=mix(vec3(1.),vec3(.86,.90,1.),lamp);' : ''}
+      ${overlay ? rig.stellar ? seeThrough : 'diffuseColor.a *= smoothstep(.64,.94,uHead.z)*.46;' : ''}
     `;
-    shader.fragmentShader = 'varying vec3 rest; uniform vec3 uHead,uRight; uniform sampler2D uFaceMap;\n' +
+    shader.fragmentShader = (overlay && rig.stellar ? 'uniform mat4 projectionMatrix;\n' : '') +
+      'varying vec3 rest; uniform vec3 uHead,uRight; uniform sampler2D uFaceMap,uLightMap,uWarm,uCool;\n' +
       shader.fragmentShader.replace('#include <opaque_fragment>',code+'\n#include <opaque_fragment>');
   };
 }

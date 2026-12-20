@@ -14,6 +14,7 @@ export async function pickProject() {
 
 const paintings = import.meta.glob('../../../../assets/characters/*/easel/gallery/portrait.webp', { eager: true, import: 'default' }) as Record<string,string>;
 const plates = import.meta.glob('../../../../assets/characters/*/easel/collection/portrait.png', { eager: true, import: 'default' }) as Record<string,string>;
+const covers = import.meta.glob('../../../../assets/characters/*/easel/collection/portrait.webp', { eager: true, import: 'default' }) as Record<string,string>;
 export function painting(id: string) {
   return paintings['../../../../assets/characters/' + id + '/easel/gallery/portrait.webp'];
 }
@@ -34,7 +35,8 @@ export function Album({ roles, active, recent, project, onClose, onSelect, worki
   const page = useStageAssets(id, timeline, true);
   const avatar = page?.assets?.avatar.static_url;
   const plate = plates['../../../../assets/characters/' + id + '/easel/collection/portrait.png'];
-  const art = plate ?? painting(id) ?? (hasGallery(timeline)
+  const cover = covers['../../../../assets/characters/' + id + '/easel/collection/portrait.webp'];
+  const art = plate ?? cover ?? painting(id) ?? (hasGallery(timeline)
     ? assetUrl('phainon-asset://localhost/backdrops/' + portraitRecipe(timeline, 'neutral')[0])
     : avatar ? assetUrl(avatar) : undefined);
   const theme = applyTheme(page?.assets, page?.assets?.pack.theme.mode === 'dark');

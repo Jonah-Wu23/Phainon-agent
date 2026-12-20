@@ -60,7 +60,8 @@ export class CameraFraming {
   private goal = new THREE.Vector4();
   private changedAt = 0;
 
-  constructor(mesh: THREE.SkinnedMesh, aliases?: Record<string, string>) {
+  constructor(mesh: THREE.SkinnedMesh, aliases?: Record<string, string>,
+    private readonly bust?: import('./portrait').PortraitRig['bust']) {
     mesh.updateMatrixWorld(true);
     mesh.computeBoundingBox();
     this.box = mesh.boundingBox!.clone().applyMatrix4(mesh.matrixWorld);
@@ -135,9 +136,9 @@ export class CameraFraming {
     if (this.shot === 'bust') {
       // 先完整保留发饰，再按胸口确定下缘；眼睛在画面中的高度随头部比例变化。
       span = THREE.MathUtils.clamp((this.crown.y - this.breast) / .88, this.height * .26, this.height * .32);
-      span = Math.max(span, this.height * .19 / aspect);
+      span = Math.max(span * (this.bust?.scale ?? 1), this.height * .19 / aspect);
       z = this.eye.z;
-      y = this.crown.y - .38 * (span + SPAN_PER_DISTANCE * (z - this.crown.z));
+      y = this.crown.y - (.5 - (this.bust?.headroom ?? .12)) * (span + SPAN_PER_DISTANCE * (z - this.crown.z));
     } else if (this.shot === 'half') {
       const upperBody = THREE.MathUtils.clamp(this.crown.y - this.waist, this.height * .43, this.height * .59);
       span = Math.max(upperBody / .86, this.height * .31 / aspect);
@@ -153,7 +154,8 @@ export class CameraFraming {
     }
     const x = this.eye.x;
     this.start.copy(this.current);
-    this.goal.set(x - span * aspect * .035, y, span, z);
+    const offset = this.shot === 'bust' && this.bust ? this.bust.center - .5 : .035;
+    this.goal.set(x - span * aspect * offset, y, span, z);
     this.changedAt = now;
     if (immediate) this.start.copy(this.goal);
     this.update(now);
@@ -177,15 +179,15 @@ function aimBone(bone: THREE.Bone, tip: THREE.Bone, direction: THREE.Vector3) {
   bone.quaternion.multiply(new THREE.Quaternion().setFromUnitVectors(rest, direction));
 }
 
-export function relaxArms(mesh: THREE.SkinnedMesh) {
+export function relaxArms(mesh: THREE.SkinnedMesh, armSpread = 0) {
   for (const [prefix, side] of [['左', 1], ['右', -1]] as const) {
     const arm = findBone(mesh, [prefix + '腕', prefix + '肩']);
     const elbow = findBone(mesh, [prefix + 'ひじ', prefix + '肘']);
     const wrist = findBone(mesh, [prefix + '手首']);
     if (!arm || !elbow || !wrist) continue;
     // 用手肘和手腕的位置求旋转，经过腕捩、手捩时也不依赖骨骼的局部轴向。
-    aimBone(arm, elbow, new THREE.Vector3(side * .16, -1, -.04));
-    aimBone(elbow, wrist, new THREE.Vector3(-side * .05, -1, .16));
+    aimBone(arm, elbow, new THREE.Vector3(side * (.16 + armSpread), -1, -.04));
+    aimBone(elbow, wrist, new THREE.Vector3(side * (armSpread - .05), -1, .16));
   }
   mesh.updateMatrixWorld(true);
 }

@@ -1,6 +1,7 @@
 import type { Embodiment, StageTouchInput } from '../../../shared/protocol';
 
 export interface StageRig {
+  arm_spread?: number;
   portrait?: import('./portrait').PortraitRig;
   bone_aliases?: Record<string, string>;
   viseme_morphs?: Record<string, string>;

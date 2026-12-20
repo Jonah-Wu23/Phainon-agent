@@ -1,0 +1,64 @@
+schema_version: 1
+pair_id: firefly_glow_drone
+builtin: true
+default_timeline: penacony
+
+character:
+  id: firefly
+  name: 流萤
+  english_name: Firefly
+  aliases: [萨姆, AR-26710, 萨缪尔]
+  timelines:
+    penacony:
+      label: 匹诺康尼 · 秘密基地
+      summary: 在筑梦边境的天台上，流萤给你留了一个能看见整片晚霞的位置。
+      prompt_file: config/characters/firefly/penacony.md
+      phi_file: config/characters/firefly/dialogue.md
+      worldbook_files:
+        - config/characters/firefly/penacony.yaml
+      memory_realm: shared
+      default_theme: secret_base_dusk
+  voice:
+    provider: dashscope
+    voice_id: null
+    reference_audio: assets/characters/firefly/reference_voices/firefly.wav
+    reference_text: 嗯，已经走了这么远的路，就让我和你们一起走完匹诺康尼的旅途吧。很高兴最后我们能并肩而立，这确实是最好的结局了。
+
+assistant:
+  id: glow_drone
+  name: 萤火无人机
+  prompt_file: config/characters/firefly/assistant.md
+  tts_eligible: false
+
+visual:
+  default_theme: secret_base_dusk
+  skin: firefly
+  available_themes:
+    secret_base_dusk:
+      label: 秘密基地 · 暮霞
+      mode: light
+      accent: "#24766F"
+      gold: "#E9998D"
+      seal: "#AA4559"
+      surface: "#FFF8F4"
+      panel: "#F6E5E3"
+      assistant: "#865272"
+    secret_base_night:
+      label: 秘密基地 · 流光
+      mode: dark
+      accent: "#83E5D1"
+      gold: "#FFB3A6"
+      seal: "#FF94A5"
+      surface: "#1C2038"
+      panel: "#14182C"
+      assistant: "#BDB3FF"
+  stage_3d:
+    default_lighting: secret_base_dusk
+    supported_lighting: [secret_base_dusk, secret_base_night, minimal_eco]
+  stage_pixel:
+    room_preset: secret_base
+    companion: glow_drone
+
+pack:
+  skin: firefly
+  workshop_rig: atlas

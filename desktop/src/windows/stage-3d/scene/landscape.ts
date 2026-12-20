@@ -232,7 +232,7 @@ export class Landscape {
     const court = themeId?.startsWith('floating_chessboard_');
     this.sky.uniforms.uDawn!.value = dawn ? 1 : 0;
     this.sky.uniforms.uCourt!.value = court ? 1 : 0;
-    this.sky.uniforms.uLamp!.value = court && themeId === 'floating_chessboard_night' ? 1 : 0;
+    this.sky.uniforms.uLamp!.value = themeId === 'floating_chessboard_night' || themeId === 'secret_base_night' ? 1 : 0;
     this.paint.uniforms.uShade!.value.set(dawn ? '#55436e' : court ? '#3e6370' : '#697f8d');
     this.paint.uniforms.uAccent!.value.set(dawn ? '#edb45d' : court ? '#d7cbaa' : '#e7c87c');
     this.revision++;

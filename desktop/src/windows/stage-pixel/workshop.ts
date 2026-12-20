@@ -84,7 +84,7 @@ export function useWorkshopStage(status: WorkshopStatus, hovered: boolean) {
     return () => clearTimeout(timer);
   }, [session, connected, working, hovered, speaking, recent]);
   const shown = !!session && connected && away !== session && (working || recent === session || visiting === session);
-  return { shown, label: shown ? (working ? `看看${status.characterName ?? '角色'}` : '近一点看他') : (working ? '回工坊' : '去工坊看看'),
+  return { shown, label: shown ? (working ? `看看${status.characterName ?? '角色'}` : '回到近景') : (working ? '回工坊' : '去工坊看看'),
     visit: () => {
       if (shown) { setVisiting(undefined); setRecent(undefined); setAway(working ? session : undefined); }
       else { setAway(undefined); setVisiting(working ? undefined : session); }
