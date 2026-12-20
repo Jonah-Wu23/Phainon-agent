@@ -66,6 +66,10 @@ function versionList(version: Record<string, string>) {
     .join(' · ');
 }
 
+function catalogFailed(route: DshModelRoute) {
+  return route.status === 'error' || route.status === 'timeout';
+}
+
 function selectable(route: DshModelRoute) {
   return route.registered && route.status === 'ok' && !!route.model;
 }
@@ -93,6 +97,7 @@ export function ConnectionSettingsPanel({ onSaved, footer }: { onSaved: () => vo
   const [directory, setDirectory] = useState<DshModelRoute[]>();
   const [query, setQuery] = useState('');
   const [onlyListed, setOnlyListed] = useState(false);
+  const [errorsOnly, setErrorsOnly] = useState(false);
   const [imagesOnly, setImagesOnly] = useState(false);
   const [boundOnly, setBoundOnly] = useState(false);
   const [probe, setProbe] = useRuntimeHealth(!!draft, draft?.dsh_exe);
@@ -131,6 +136,7 @@ export function ConnectionSettingsPanel({ onSaved, footer }: { onSaved: () => vo
   function clearFilters() {
     setQuery('');
     setOnlyListed(false);
+    setErrorsOnly(false);
     setImagesOnly(false);
     setBoundOnly(false);
   }
@@ -309,11 +315,14 @@ export function ConnectionSettingsPanel({ onSaved, footer }: { onSaved: () => vo
     </fieldset>;
   }
   const grouped = new Map<string, DshModelRoute[]>();
-  const term = query.trim().toLowerCase();
+  const terms = query.toLowerCase().split(/\s+/).filter(Boolean);
+  const failedProviders = new Set(directory?.filter(catalogFailed).map(route => route.provider));
   const visible = (directory ?? []).filter(route => (!onlyListed || selectable(route)) &&
+    (!errorsOnly || catalogFailed(route)) &&
     (!imagesOnly || route.input_modalities?.includes('image')) &&
     (!boundOnly || boundTargets(route).length > 0) &&
-    [route.provider, route.display_name, route.model, route.name].some(value => value?.toLowerCase().includes(term)));
+    terms.every(term => [route.provider, route.display_name, route.model, route.name]
+      .some(value => value?.toLowerCase().includes(term))));
   for (const route of visible) {
     const group = grouped.get(route.provider);
     if (group) group.push(route);
@@ -406,21 +415,29 @@ export function ConnectionSettingsPanel({ onSaved, footer }: { onSaved: () => vo
           })}><RefreshCw size={13} />读取本机线路</button>
         </div>
         {directory ? <details open><summary>{grouped.size} 条线路 · {modelCount} 个已注册模型</summary>
-          <label>搜索线路或模型<input type="search" value={query} onChange={event => setQuery(event.target.value)}
+          <label>搜索线路或模型<input type="search" placeholder="用空格分开线路和模型名" value={query} onChange={event => setQuery(event.target.value)}
             onKeyDown={event => { if (event.key === 'Enter' && !event.nativeEvent.isComposing) event.preventDefault(); }} /></label>
           <label className="settings-check"><input type="checkbox" checked={onlyListed}
-            onChange={event => setOnlyListed(event.target.checked)} />仅显示已注册且有模型的线路</label>
+            onChange={event => { setOnlyListed(event.target.checked); setErrorsOnly(false); }} />仅显示已注册且有模型的线路</label>
+          {(failedProviders.size > 0 || errorsOnly) && <label className="settings-check">
+            <input type="checkbox" checked={errorsOnly} onChange={event => {
+              setOnlyListed(false);
+              setImagesOnly(false);
+              setBoundOnly(false);
+              setErrorsOnly(event.target.checked);
+            }} />只看读取失败的线路（{failedProviders.size}）</label>}
           <label className="settings-check"><input type="checkbox" checked={imagesOnly}
-            onChange={event => setImagesOnly(event.target.checked)} />仅显示声明支持图片输入的模型</label>
+            onChange={event => { setImagesOnly(event.target.checked); setErrorsOnly(false); }} />仅显示声明支持图片输入的模型</label>
           {!!subscriptions.length && <label className="settings-check"><input type="checkbox" checked={boundOnly}
-            onChange={event => setBoundOnly(event.target.checked)} />只看当前选择</label>}
-          {(query || onlyListed || imagesOnly || boundOnly) &&
+            onChange={event => { setBoundOnly(event.target.checked); setErrorsOnly(false); }} />只看当前选择</label>}
+          {(query || onlyListed || imagesOnly || boundOnly || errorsOnly) &&
             <button type="button" className="button connection-link" onClick={clearFilters}>清除筛选</button>}
           {!visible.length && <p role="status">{directory.length ? '没有匹配的线路，请调整筛选条件。' : '本机目录为空。'}</p>}
           <ul className="preferences-failures">
           {[...grouped].map(([provider, list]) => <li key={provider}><strong>{provider === 'catalog-error' ? '可配置线路目录' : provider}</strong><small>{routeRisk(provider)}</small>
             {list.map(route => <small className="connection-route" key={route.provider + ':' + route.model}>
               <strong>{route.model || '（无模型）'}</strong>
+              {route.name && route.name !== route.model && <> · {route.name}</>}
               {boundTargets(route).map(target => <b className="connection-bound" key={target}>
                 {settings.share_dialogue ? '对话与执行共用' : TARGETS[target] + '已选'}
               </b>)}

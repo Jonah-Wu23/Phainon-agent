@@ -17,8 +17,8 @@
   ],
   "pluginCatalog": {
     "package": "@eddyskywalker/dsh-chatgpt-subscription",
-    "previousVersion": "1.47.0",
-    "version": "1.51.0",
+    "previousVersion": "1.51.0",
+    "version": "1.53.1",
     "source": "subscription-plugin-public-readme",
     "providers": [
       "codex-chatgpt", "claude-subscription", "claude-api", "chatgpt-api", "kimi-code",
