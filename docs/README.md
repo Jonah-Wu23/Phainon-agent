@@ -1,6 +1,14 @@
 # 文档总索引
 
-本目录按渐进式披露组织：从此处进入对应专题，避免在无关实现细节中迷失全局。新增文档必须归入对应子目录并同步更新本索引。
+使用方法和安装包见[项目首页](../README.md)。开发时可从[角色体验包](architecture/system-architecture.md#四角色体验包与导入角色)了解三位内置角色如何切换与共享项目记忆。新增文档请归入对应子目录并同步更新本索引。
+
+## 内置角色
+
+| 角色清单 | 场景与主题 | 工坊助手 |
+| --- | --- | --- |
+| [白厄](../config/characters/phainon/character.yaml) | [画架信笺](design/easel-letters-main-window.md)与[麦田小屋](design/pixel-workshop-wheat-cottage.md) | 神秘的古代机械 |
+| [景元](../config/characters/jingyuan/character.yaml) | [浮生棋局](design/jingyuan-floating-chessboard.md)与[云庭棋室](design/pixel-workshop-cloud-court.md) | 工造司机巧 |
+| [流萤](../config/characters/firefly/character.yaml) | [秘密基地的暮霞与流光](../desktop/README.md#流萤的秘密基地)与[像素天台](../assets/characters/firefly/workshop) | 萤火无人机 |
 
 ## 架构设计 (`docs/architecture/`)
 

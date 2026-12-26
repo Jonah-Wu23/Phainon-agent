@@ -1,7 +1,7 @@
 # ADR-001：白厄 Agent 桌面端底层架构选型裁决书
 
 - **状态**：已拍板（Accepted，2026-11-28 修订窗口形态为「画架内嵌互斥舞台 + 可选 `stage-3d` 桌面伙伴窗」）
-- **决策对象**：融合 `HSR Partner Harness` 与 `anima-companion`，构建内置唯一白厄、开放酒馆卡 + MMD 模型导入、具备「左侧信纸 + 右侧画架（静息官图 / 陪伴 3D / 并肩像素工坊）+ 可选 3D 桌面伙伴窗」的 Windows 桌面端应用。
+- **决策对象**。融合 `HSR Partner Harness` 与 `anima-companion`，构建以白厄为默认角色的 Windows 桌面端应用。主窗左侧为信纸，右侧画架承载静息画、3D 陪伴和像素工坊。用户可弹出桌面伙伴窗，也可导入酒馆角色卡与 MMD 模型。
 
 ---
 
@@ -13,7 +13,7 @@
 - **否决「Fork `t3code` 重构底座」**：方向性错配 50 分方案。`t3code` 是纯编码控制面（无 LLM 直连层、无角色卡/记忆/语音/3D、国内订阅支持薄弱），用编码 CLI 跑 VAD 语音角色聊天会造成高首字延迟与系统提示词冲突（OOC），且 1.37 万+ commit 的 Effect-TS Electron Monorepo 会吞噬 90% 的开发精力。
 - **否决「Phase 1 并行直连外部官方 ACP v1」**：官方 ACP v1 规范明确不支持中途插入式发送（`session/prompt` 单回合阻塞，运行中并发请求直接报错，仅靠暴力 `session/cancel` 砍回合重发无法实现无损纠偏），且各家外部 CLI 无法统一支持 DSH 原生四档权限与 `auto-review`。
 - **确立唯一最优解（95 分架构）**：
-  1. 以 `HSR Partner Harness` 的 **Tauri v2 + React 19 + Python Sidecar + SQLite** 为桌面主壳，保留成熟的双轨编排、酒馆 v2/v3 卡引擎、审批条、语音主链路与手机远程能力，将内置角色精简为**仅留白厄**。
+  1. 以 `HSR Partner Harness` 的 **Tauri v2 + React 19 + Python Sidecar + SQLite** 为桌面主壳，保留双轨编排、酒馆 v2/v3 卡引擎、审批、语音与手机远程能力。最初以白厄验证的桌面架构现由景元和流萤共用，角色差异见[角色体验包](system-architecture.md#四角色体验包与导入角色)。
   2. 抽离 `anima-companion` 的 Three.js MMD 3D 渲染、触摸射线、注视跟随、表情/口型同步与换装能力，剥离 Next.js 后封装为独立舞台模块，默认挂载在主窗右侧画架上，并支持一键弹出为无边框透明桌面伙伴窗 `stage-3d`。
   3. 用 **PixiJS** 构建协作像素工坊模块 `stage-pixel`，挂载于主窗右侧画架，由白厄委派事件自动覆笔切入、完全由归一化语义事件流驱动（不再单独开窗）。
   4. 执行层收口为 **`DshSdkDriver`（唯一主力，基于 `ExecutionDriver` 抽象端口）**：
