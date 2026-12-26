@@ -20,7 +20,7 @@ flowchart TB
         Bus["JSONL / WebSocket 服务 + 多窗口 EventFanout"]
         Orch["双轨编排器 (Orchestrator)\n审批裁决 · 文件沙箱 · 在场节拍 · 白盒裁决"]
         VSM["统一视觉状态机 (VisualStateMachine)\n输出归一化 VisualStageEvent"]
-        CharEngine["角色注册与素材库\n白厄、景元、SillyTavern v2/v3"]
+        CharEngine["角色注册与素材库\n白厄、景元、流萤、SillyTavern v2/v3"]
         Voice["语音子系统\nPTT + Silero VAD · DashScope 默认 · 可选本地 SenseVoice/GPT-SoVITS"]
         Store["SQLite 持久化\n会话 · 消息 · 多维作用域长期记忆 · 资产索引"]
     end
@@ -113,7 +113,7 @@ flowchart TB
 
 ## 四、角色体验包与导入角色
 
-白厄为默认角色，委派对象为神秘的古代机械。景元的委派对象为工造司机巧。导入的酒馆角色卡采用古代机械。所有角色沿用同一对话、执行、审批与裁决链路。
+白厄为默认角色，委派对象为神秘的古代机械。景元委派给工造司机巧，流萤委派给萤火无人机。导入的酒馆角色卡采用古代机械。所有角色沿用同一对话、执行、审批与裁决链路。
 
 ### 1. 内置角色体验包
 
@@ -121,7 +121,9 @@ flowchart TB
 
 表达素材随安装包分发，放在 `assets/characters/<id>/`。主题由明暗变量 `theme/tokens.json` 与桌面内置皮肤组成。工坊由 `workshop/room.json`、图集、编舞、日程和助手实现组成。像素角色与输入框宠物位于 `pixel/`，头像和静息画分别位于 `avatar/emotions/` 与 `easel/gallery/`。本地 3D 模型与动作依相对路径读取。
 
-SQLite v5 按角色与时间线保存私人记忆。项目记忆按记忆域和项目共享，并记录写入者；全局记忆按记忆域共享。白厄 `pre34`、景元与导入角色使用 `shared`，白厄 `v36_khaslana` 使用独立的 `khaslana`。旧项目和全局记忆迁移时，同域、同目标、同键保留较新的记录。会话历史按会话独立保存。
+[流萤的清单](../../config/characters/firefly/character.yaml)在 `penacony` 时间线下默认使用 `secret_base_dusk`。切换至 `secret_base_night` 时，主题和舞台光照随之变化，会话、记忆域与音色绑定保持不变。桌面和手机各自在本地按角色保存明暗偏好。
+
+SQLite v5 按角色与时间线保存私人记忆。项目记忆按记忆域和项目共享，并记录写入者。全局记忆按记忆域共享。白厄 `pre34`、景元、流萤与导入角色使用 `shared`，白厄 `v36_khaslana` 使用独立的 `khaslana`。旧项目和全局记忆迁移时，同域、同目标、同键保留较新的记录。会话历史按会话独立保存。
 
 ### 2. 导入角色目录
 

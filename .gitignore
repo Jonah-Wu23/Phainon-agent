@@ -10,8 +10,16 @@ logs/
 output/
 evidence/
 .archive/
-/deliverables/v[0-9]*/
-/deliverables/.archive-*/
+/deliverables/
+/.firefly/
+/~/.cache/
+
+# 本地宣传片、剪辑工程与制作提示词
+/EP01_roughcut.mp4
+/ep01-work/
+/roughcut-work/
+/docs/plans/V0.2.0-RELEASE-PROMPT.md
+/docs/plans/V0.2.0-VIDEO-EXECUTOR-PROMPT.md
 .tmp/
 tmp/
 TEMP/

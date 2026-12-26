@@ -93,13 +93,13 @@
 
 工坊导演把真实事件转换为角色包的语义节拍。`WAITING_APPROVAL` 触发 `approval.wait`，委派触发 `delegate.collect` 和 `delegate.deliver`，日常工作待机触发 `work.supervise`。`CELEBRATE` 和 `ERROR_ALERT` 对应 `result.celebrate` 和 `result.error`。对话进度与具身事件选择 `dialogue.listen`、`dialogue.think`、`dialogue.reply` 或 `dialogue.gaze.<target>`，日程与招呼使用 `life.sleep` 和 `greet.wave`。
 
-角色包的 `choreography.json` 为节拍声明站位、动作和时长，`room.json` 声明导航、热区与环境变体，`routines.json` 描述生活和工作日程。白厄的古代机械沿用程序化实现，景元的工造司机巧由图集播放。缺失的节拍映射在加载阶段报错，由画架隔离该舞台。审批与失败热区打开会话中对应的真实记录。
+角色包的 `choreography.json` 为节拍声明站位、动作和时长，`room.json` 声明导航、热区与环境变体，`routines.json` 描述生活和工作日程。白厄的古代机械沿用程序化实现，景元的工造司机巧和流萤的萤火无人机使用各自的助手图集。缺失的节拍映射在加载阶段报错，由画架隔离该舞台。审批与失败热区打开会话中对应的真实记录。
 
 ### 2. 情绪头像与输入框宠物
 
 `visual.3d.embodiment` 按 `message_id` 更新对应信纸的情绪与视线。Sidecar 将具身数据随消息存储。内置角色使用对应角色包的头像，导入角色缺少情绪素材时使用角色卡的静态头像。
 
-前端根据连接、工坊状态与审批记录选择当前角色包中的宠物动画。白厄的小奇美拉与景元的咪咪使用同一组状态。
+前端根据连接、工坊状态与审批记录选择当前角色包中的宠物动画。白厄的小奇美拉、景元的咪咪和流萤的[萤火无人机](../../assets/characters/firefly/pixel/composer_pet/manifest.json)使用同一组状态。
 
 | 状态 | 触发与交互 |
 | --- | --- |
