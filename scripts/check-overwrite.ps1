@@ -94,7 +94,16 @@ function Test-InstalledWindow([string]$Path) {
 }
 
 $saved = $null
-foreach ($version in '0.2.0','0.2.1') {
+# 跳过本次候选版，依次覆盖安装前两次发布的正式版本。
+$changelog = [IO.File]::ReadAllText((Join-Path $PSScriptRoot '../CHANGELOG.md'))
+$versions = [regex]::Matches($changelog, '(?m)^##\s+\[(\d+\.\d+\.\d+)\]') |
+    Select-Object -First 3 | ForEach-Object { $_.Groups[1].Value }
+$candidate = ([IO.File]::ReadAllText((Join-Path $PSScriptRoot '../desktop/package.json')) | ConvertFrom-Json).version
+if ($versions.Count -ne 3 -or $versions[0] -ne $candidate -or
+    [version]$versions[2] -ge [version]$versions[1] -or [version]$versions[1] -ge [version]$candidate) {
+    throw '无法从变更记录确定覆盖安装的两个前序版本'
+}
+foreach ($version in $versions[2], $versions[1]) {
     $name = "Phainon_${version}_x64-setup.exe"
     $release = Invoke-RestMethod "https://api.github.com/repos/Jonah-Wu23/Phainon-agent/releases/tags/v$version"
     $asset = $release.assets | Where-Object name -eq $name

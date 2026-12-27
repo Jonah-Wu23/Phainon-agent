@@ -97,9 +97,13 @@ export async function run(mode = 'serve', patchFiles = []) {
       plugin.dshRange = typeof dshRange === 'string' ? semver.validRange(dshRange) : null;
       const pluginStatus = pluginVersions.status(plugin.version);
       if (packageBody.name !== subscription || pluginStatus === 'invalid' || pluginStatus === 'out-of-range') {
-        plugin.error = `请在 DSH 安装订阅插件 ${previousVersion} 或 ${version}。`;
+        plugin.error = `请在 DSH 安装订阅插件 ${version}。`;
       } else if (!plugin.dshRange || !matches(host.version, plugin.dshRange)) {
-        plugin.error = `插件与 DSH ${host.version} 不兼容，请使用 ${supported}。`;
+        const alternatives = lock.runtimes.map(row => row.baseline)
+          .filter(v => plugin.dshRange && matches(v, plugin.dshRange));
+        const upgrade = plugin.version === version ? '请检查插件安装。' : `请将插件升级至 ${version}。`;
+        const keep = alternatives.length ? `保留当前插件可选择 DSH ${alternatives.join(' 或 ')}。` : '';
+        plugin.error = `与 DSH ${host.version} 不兼容。${upgrade}${keep}`;
       } else if (typeof nodeRange !== 'string' || !matches(node.version, nodeRange)) {
         plugin.error = `插件不支持内置 Node ${node.version}，请检查桌面 DSH 版本。`;
       } else {

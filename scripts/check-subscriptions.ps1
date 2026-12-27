@@ -32,17 +32,16 @@ try {
         $links.Add($junction.FullName)
     }
     $env:PYTHONPATH = "$root;$root/src"
-    $failures = @()
-    foreach ($provider in ($Providers | Select-Object -Unique)) {
-        if ($provider -notin $catalog.providers -or $provider -in 'codex-chatgpt','chatgpt-api') { continue }
-        $PSNativeCommandUseErrorActionPreference = $false
-        python "$root/tests/integration/release_subscription.py" --runtime $target --exe $PreviousExe $CurrentExe --provider $provider
-        $PSNativeCommandUseErrorActionPreference = $true
-        if ($LASTEXITCODE -eq 0) { Write-Host "四组订阅验收通过 $provider"; return }
-        if ($LASTEXITCODE -ne 3) { throw "订阅环境故障，退出码 $LASTEXITCODE" }
-        $failures += $provider
-    }
-    throw "候选线路均未通过，请检查已授权线路：$($failures -join ', ')"
+    $candidates = @($Providers | Where-Object {
+        $_ -cin $catalog.providers -and $_ -notin 'codex-chatgpt','chatgpt-api'
+    } | Select-Object -Unique)
+    if (!$candidates.Count) { throw '没有可供验收的订阅线路' }
+    $PSNativeCommandUseErrorActionPreference = $false
+    python "$root/tests/integration/release_subscription.py" --runtime $target --exe $PreviousExe $CurrentExe --providers @candidates
+    $PSNativeCommandUseErrorActionPreference = $true
+    if ($LASTEXITCODE -eq 3) { throw '订阅验收未全部通过，请查看 results.jsonl 中的失败组合与诊断。' }
+    if ($LASTEXITCODE -ne 0) { throw "订阅环境故障，退出码 $LASTEXITCODE" }
+    Write-Host '四组订阅验收通过'
 } finally {
     $env:PYTHONPATH = $oldPath
     foreach ($path in $links) {

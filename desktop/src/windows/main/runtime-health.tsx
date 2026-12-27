@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { errorText, request, type DshProbeResult } from '../../shared/protocol';
+import { errorText, request, type ConnectionSettings, type DshProbeResult } from '../../shared/protocol';
 import './runtime-health.css';
 
 const pending = new Map<string, Promise<DshProbeResult>>();
@@ -50,13 +50,32 @@ export function runtimeSummary(probe?: DshProbeResult) {
   return 'DSH 版本符合要求，请测试所选线路。';
 }
 
-export function RuntimeHealth({ probe }: { probe?: DshProbeResult }) {
+function RouteImpact({ probe, settings }: { probe: DshProbeResult; settings: ConnectionSettings }) {
+  const execution = settings.share_dialogue ? settings.dialogue : settings.execution;
+  const describe = (profile: ConnectionSettings['dialogue'], dialogue: boolean) => {
+    if (dialogue && profile.channel === 'standard_api') return '标准 API 独立连接，不受 DSH 影响';
+    if (!probe.ready) return '需要先连接桌面 DSH';
+    if (profile.channel === 'standard_api') return '通过 DSH 使用标准 API，无需订阅插件';
+    return '订阅插件不可用，原生线路可在本机目录核对';
+  };
+  return <div className="runtime-impact" role="status">
+    <strong>当前设置对连接的影响</strong>
+    <dl>
+      <dt>角色对话</dt><dd>{describe(settings.dialogue, true)}</dd>
+      <dt>编程执行</dt><dd>{describe(execution, false)}</dd>
+    </dl>
+  </div>;
+}
+
+export function RuntimeHealth({ probe, settings }: { probe?: DshProbeResult; settings: ConnectionSettings }) {
   if (!probe) return <p role="status">正在检查本机运行环境…</p>;
   const plugin = probe.plugin;
   const version = probe.version?.['@deepseek-ai/dsh'];
   const current = plugin?.version === plugin?.catalogVersion || plugin?.version === plugin?.minimum;
   const unverified = probe.warnings?.some(item => item.package === '@deepseek-ai/dsh');
-  return <div className="runtime-health" role="status">
+  const subscriptions = settings.dialogue.channel === 'dsh_subscription' ||
+    (!settings.share_dialogue && settings.execution.channel === 'dsh_subscription');
+  return <><div className="runtime-health" role="status">
     <div data-problem={!probe.ready}>
       <strong>DeepSeek Harness <small>编程与订阅需要</small></strong>
       <span>{version} {probe.ready ? unverified ? '兼容范围内 · 未完整验证' : '符合版本要求' : probe.error?.message}</span>
@@ -66,7 +85,12 @@ export function RuntimeHealth({ probe }: { probe?: DshProbeResult }) {
     <div data-problem={!!plugin?.version && !plugin.available}>
       <strong>订阅插件 <small>可选</small></strong>
       <span>{!plugin ? '等待检查 DSH' : plugin.available ? `${plugin.version} · ${current ? '符合版本要求' : '兼容范围内 · 未完整验证'}` : <>{plugin.version} {plugin.error}</>}</span>
-      <small>{plugin ? `支持 ${plugin.minimum} 至 ${plugin.catalogVersion} 的正式版。读取模型列表可核对已注册的线路。` : '使用标准 API 无需安装。'}</small>
+      <small>{plugin?.version && !plugin.available
+        ? '使用标准 API 仍可聊天。更改版本后请重新检测，再读取本机线路。'
+        : plugin ? `插件范围 ${plugin.minimum} 至 ${plugin.catalogVersion}，仅限与当前 DSH 兼容的正式版。`
+          : '使用标准 API 无需安装。'}</small>
     </div>
-  </div>;
+  </div>
+    {(!probe.ready || (subscriptions && !plugin?.available)) && <RouteImpact settings={settings} probe={probe} />}
+  </>;
 }

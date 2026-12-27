@@ -26,6 +26,8 @@ const SUBSCRIPTION_ROUTES = new Set(['codex-chatgpt', 'kimi-code', 'minimax-code
   'step-code', 'command-code', 'cline-pass', 'opendesign', 'qianwen-token-plan']);
 function routeRisk(provider: string) {
   if (provider === 'relayone') return 'MOSBRIDGE · 第三方中转线路，使用前请核对数据处理条款';
+  if (provider === 'vercel-token-pass') return 'Vercel Token Pass · 通过 AI Gateway 使用，费用按账户套餐计算';
+  if (provider === 'composio') return 'Composio Arena · 实验线路，使用前请核对会话授权与数据处理条款';
   if (provider === 'catalog-error') return '可配置线路目录读取失败 · 实际可用线路可能少于公开目录';
   if (provider === 'antigravity-acp') return 'Google 官方 ACP · 需本机 agy 登录 · 保留原生权限与拒审边界';
   if (provider === 'ollama') return 'Ollama Cloud 线路；不等同于本机 Ollama，密钥要求以线路为准';
@@ -168,9 +170,12 @@ export function ConnectionSettingsPanel({ onSaved, footer }: { onSaved: () => vo
     else setDraft({ ...settings, [target]: { channel, provider: '', model: '', base_url: '', api_key_set: false, reasoning_effort: null } });
   }
   function setDshPath(path: string) {
+    if (path === settings.dsh_exe) return;
     if (settings.dialogue.channel === 'dsh_subscription') setResults({});
     else invalidate('execution');
-    setDraft({ ...settings, dsh_exe: path });
+    const pathOnly = saved && saved.dialogue === settings.dialogue && saved.execution === settings.execution
+      && saved.share_dialogue === settings.share_dialogue;
+    setDraft(pathOnly && saved.dsh_exe === path ? saved : { ...settings, dsh_exe: path });
     setProbe(undefined);
     setDirectory(undefined);
     clearFilters();
@@ -360,11 +365,14 @@ export function ConnectionSettingsPanel({ onSaved, footer }: { onSaved: () => vo
     </fieldset>
     <fieldset disabled={busy}>
       <legend>运行环境</legend>
-      <RuntimeHealth probe={probe} />
-      <p><small>所有编程执行（标准 API、本地模型或订阅线路）都依赖本机桌面 DSH；共用只复用模型连接。标准 HTTP 角色对话不依赖 DSH。</small></p>
+      <RuntimeHealth probe={probe} settings={settings} />
       <label>DSH 路径<input value={settings.dsh_exe} placeholder="留空时自动查找" onChange={event => setDshPath(event.target.value)} /></label>
       <div className="preferences-actions preferences-connection-actions">
         <button type="button" className="button quiet" onClick={() => void probeRuntime()}>重新检测</button>
+        {saved && saved.dsh_exe !== settings.dsh_exe &&
+          <button type="button" className="button quiet" onClick={() => setDshPath(saved.dsh_exe)}>
+            恢复已保存的 DSH 路径
+          </button>}
         {probe?.ready && !probe.plugin?.available && <button type="button" className="button connection-link" onClick={() => void perform('正在打开插件说明…', async () => {
           await request('settings.connections.open_destination', { destination: 'plugin' });
         })}><ExternalLink size={13} />查看插件安装方法</button>}

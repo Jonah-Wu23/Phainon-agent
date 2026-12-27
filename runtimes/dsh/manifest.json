@@ -4,21 +4,21 @@
   "source_profile": "desktop",
   "phase0_spike_verified": true,
   "packages": {
-    "@deepseek-ai/dsh": "0.3.0-rc.3",
-    "@deepseek-ai/dsh-base": "0.3.0-rc.3",
-    "@deepseek-ai/dsh-sdk-app": "0.3.0-rc.3",
-    "@deepseek-ai/dsh-sdk-jsonrpc-server": "0.3.0-rc.3",
-    "@deepseek-ai/dsh-sdk-protocol": "0.3.0-rc.3",
-    "@deepseek-ai/dsh-experimental-auto-review": "0.3.0-rc.3"
+    "@deepseek-ai/dsh": "0.3.0-rc.4",
+    "@deepseek-ai/dsh-base": "0.3.0-rc.4",
+    "@deepseek-ai/dsh-sdk-app": "0.3.0-rc.4",
+    "@deepseek-ai/dsh-sdk-jsonrpc-server": "0.3.0-rc.4",
+    "@deepseek-ai/dsh-sdk-protocol": "0.3.0-rc.4",
+    "@deepseek-ai/dsh-experimental-auto-review": "0.3.0-rc.4"
   },
   "runtimes": [
-    { "baseline": "0.3.0-rc.3", "node": "^24.22.3 || >=26.13.1" },
-    { "baseline": "0.3.0-rc.4", "node": "^24.22.3 || >=26.13.1" }
+    { "baseline": "0.3.0-rc.4", "node": "^24.22.3 || >=26.13.1" },
+    { "baseline": "0.4.0-rc.1", "node": "^24.22.3 || >=26.13.1" }
   ],
   "pluginCatalog": {
     "package": "@eddyskywalker/dsh-chatgpt-subscription",
-    "previousVersion": "1.53.1",
-    "version": "1.55.0",
+    "previousVersion": "1.55.0",
+    "version": "2.9.1",
     "source": "subscription-plugin-public-readme",
     "providers": [
       "codex-chatgpt", "claude-subscription", "claude-api", "chatgpt-api", "kimi-code",
@@ -26,11 +26,11 @@
       "qoder", "opendesign", "workbuddy-subscription", "qianwen-token-plan", "relayone",
       "sub2api", "ollama", "antigravity-acp", "aws-quick", "opencode-go", "copilot",
       "volcengine-ark", "qianfan-token-plan", "longcat", "xiaomi-mimo", "tencent-tokenhub",
-      "alibaba-token-plan", "opencode-zen", "grok", "codearts"
+      "alibaba-token-plan", "opencode-zen", "grok", "codearts", "vercel-token-pass", "composio"
     ]
   },
   "bundledBridgeSha256": {
-    "desktop-sdk.mjs": "7debe2857004ff1699104b9a5666bf26b3f277884541029ebe7ff3fc45659aa4",
+    "desktop-sdk.mjs": "3c81606e1965f0e66aafe2a1053b8de0e0a522f3fe1db6330b75b37c21696d5d",
     "desktop-sdk-catalog.mjs": "8ddfd5503b521157a134d6c353c61030509f6ad9e408f7a665d08ff9e720fd95",
     "desktop-sdk-version.mjs": "dc0ed543f08d342cc13230b20e4560c5e338a32ece2ab6633e34e27bffa6a5b3",
     "dialogue-bridge.mjs": "cec06ebd1c691b6a218360f5027731fc7fc98bbb3db22ccaf9a079a2b80b3053",
